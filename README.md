@@ -2,6 +2,14 @@
 
 Espacio de trabajo de química computacional asistido por IA, que corre en el navegador. Cada archivo lleva su procedencia (hash SHA-256, de qué herramienta salió y a partir de qué) y cada número que cita el asistente apunta al archivo y la línea de donde salió.
 
+## Qué es
+
+Combina dos diseños que ya probaron funcionar, más una parte propia (descripción acordada con Dimas el 31-dic-2026).
+
+- **De NotebookLM:** el chat trabaja sobre las fuentes de la campaña y cita de dónde sale cada número. Lo que el auditor rechaza o no puede respaldar no se cita.
+- **De GitHub:** cada archivo tiene hash, versión y linaje. La IA propone cambios y el usuario los acepta o rechaza con una nota; queda el historial completo, incluido lo rechazado. El archivo de criterios no se borra y nada lo cambia sin confirmación del usuario.
+- **Lo propio:** controles que bloquean el cálculo. Si la ionización no está declarada o el cálculo no converge, no hay número.
+
 La primera versión la generó el app builder de Google AI Studio a partir de una especificación. El primer commit de este repositorio es esa exportación, sin tocar.
 
 ## Foco del proyecto: solubilidad
