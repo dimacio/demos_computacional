@@ -189,6 +189,7 @@ describe('revisar una propuesta de ionización', () => {
     const p = crearPropuestaIonizacion({ files, fileId: 'f_mol', decisions: { acido_carboxilico: 'neutro' }, motivo: 'm', ahora: AHORA });
     expect(p.estado).toBe('invalida'); // el SMILES de la etiqueta coincide; el molfile (etilamina) no
     expect(p.notaResolucion).toMatch(/minimiz/);
+    expect(p.notaResolucion).toMatch(/no decide el estado/);
   });
 
   test('comparación genérica: si la ventana mostraría otros grupos, inválida (contexto sustituido)', async () => {
@@ -284,6 +285,12 @@ describe('la ventana de S1 sin propuesta es la de antes', () => {
 
 describe('manual y README', () => {
   const manual = readFileSync(join(RAIZ, 'src', 'data', 'helpManual.ts'), 'utf8');
+
+  test('el manual no promete cambios del usuario sobre una propuesta de ionización y dice qué se confirma', () => {
+    expect(manual).not.toMatch(/si cambiaste algo/);
+    expect(manual).toMatch(/se confirma el estado de la especie dibujada tal como lo propuso la IA/i);
+  });
+
   const readme = readFileSync(join(RAIZ, 'README.md'), 'utf8');
 
   test('describen las tres propuestas y dicen que la IA no aplica', () => {
