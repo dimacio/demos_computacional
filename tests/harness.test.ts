@@ -496,11 +496,19 @@ describe('la app calcula sólo a través del harness', () => {
   const app = readFileSync(join(RAIZ, 'src', 'App.tsx'), 'utf8');
 
   test('App.tsx no llama a los motores sin gobernar', () => {
-    for (const crudo of ['generate3DConformerMol(', 'minimizeGeometry3D(', 'computeElectronicProperties(']) {
+    for (const crudo of ['generate3DConformerMol(', 'minimizeGeometry3D(', 'computeElectronicProperties(', 'computeDescriptorsFromSmiles(']) {
       expect(app, crudo).not.toContain(crudo);
     }
-    for (const gobernado of ['calcularGeometria3D(', 'minimizarGeometria(', 'calcularElectronica(']) {
-      expect(app, gobernado).toContain(gobernado);
+    expect(app).toContain('ejecutarPaso(');
+  });
+
+  test('el ejecutor de pasos calcula sólo con las funciones gobernadas', () => {
+    const ejecutor = readFileSync(join(RAIZ, 'src', 'lib', 'experimentos', 'ejecutor.ts'), 'utf8');
+    for (const gobernado of ['calcularGeometria3D(', 'minimizarGeometria(', 'calcularElectronica(', 'calcularDescriptores(']) {
+      expect(ejecutor, gobernado).toContain(gobernado);
+    }
+    for (const crudo of ['generate3DConformerMol(', 'minimizeGeometry3D(', 'computeElectronicProperties(', 'computeDescriptorsFromSmiles(']) {
+      expect(ejecutor, crudo).not.toContain(crudo);
     }
   });
 

@@ -19,15 +19,9 @@ import {
   inferFileKind,
   textToBytes,
 } from './lib/provenance';
-import { computeDescriptorsFromSmiles } from './lib/chemistry';
-import {
-  calcularElectronica,
-  calcularGeometria3D,
-  contextoDeclaracion,
-  declaracionDeArchivo,
-  minimizarGeometria,
-  smilesDeArchivo,
-} from './lib/calculos';
+import { contextoDeclaracion, declaracionDeArchivo } from './lib/calculos';
+import { ejecutarPaso, PasoBloqueado, sanitizeBaseName, TIPOS_ADMITIDOS } from './lib/experimentos/ejecutor';
+import type { IdHerramienta } from './lib/experimentos/formato';
 import {
   asegurarArchivosBase,
   crearCampanaVacia,
@@ -72,13 +66,15 @@ import { CheckCircle2, XCircle, HelpCircle, ShieldCheck } from 'lucide-react';
 type TopSection = 'workspace' | 'audit';
 type CenterView = 'chat' | 'inspector';
 
-function sanitizeBaseName(name: string): string {
-  return name
-    .replace(/\.[^.]+$/, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '_')
-    .replace(/^_|_$/g, '')
-    .slice(0, 36) || 'ligando';
+const MENSAJE_SIN_LIGANDO: Record<IdHerramienta, string> = {
+  descriptors: 'No hay un archivo de ligando en el árbol.',
+  geometry_3d: 'Seleccioná un ligando para generar su confórmero 3D.',
+  minimize: 'Seleccioná un ligando para minimizar.',
+  electronic: 'Seleccioná un ligando para el cálculo electrónico.',
+};
+
+function esHerramientaDeCalculo(id: string): id is IdHerramienta {
+  return Object.hasOwn(MENSAJE_SIN_LIGANDO, id);
 }
 
 /** Resumen de los veredictos del harness para el linaje del archivo de salida. */
@@ -318,8 +314,6 @@ export default function App() {
     [activeCampaign, createWorkspaceFile, appendFileToCampaign, notify]
   );
 
-  const resolveLigandSmiles = smilesDeArchivo;
-
   // Core local + AI tool executor (used by BOTH the editable-prompt right panel AND Gemini function calling!)
   const executeToolAction = useCallback(
     async (
@@ -373,112 +367,34 @@ export default function App() {
           return { createdFile: wf, summary: `Estructura 2D guardada como ${wf.name}` };
         }
 
-        // 2. Descriptors
-        if (tool.id === 'descriptors') {
-          const lig = pickFile(payload.ligandFileId, ['smiles', 'mol3d']);
-          if (!lig) throw new Error('No hay un archivo de ligando en el árbol.');
-          const smiles = resolveLigandSmiles(lig);
-          const desc = computeDescriptorsFromSmiles(smiles);
-          const outName = `${sanitizeBaseName(lig.name)}_descriptores.json`;
-          const wf = await createWorkspaceFile(
-            outName,
-            'descriptors',
-            textToBytes(JSON.stringify(desc, null, 2) + '\n'),
-            { type: 'generated', toolId: tool.id, toolLabel: tool.name, parentFileIds: [lig.id], promptUsed: prompt },
-            files,
-            true
-          );
-          appendFileToCampaign(wf, openOutputInInspector);
-          return {
-            createdFile: wf,
-            summary: `MW ${desc.molecularWeight} Da, cLogP ${desc.clogP}, TPSA ${desc.tpsa} Å², MR ${desc.molarRefractivity}`,
-          };
-        }
-
-        // 3. Geometry 3D (MMFF94)
-        if (tool.id === 'geometry_3d') {
-          const lig = pickFile(payload.ligandFileId, ['smiles', 'mol3d']);
-          if (!lig) throw new Error('Seleccioná un ligando para generar su confórmero 3D.');
-          ligandoEnCurso = lig;
-          const smiles = resolveLigandSmiles(lig);
-          const base = sanitizeBaseName(lig.name);
-          const conf = calcularGeometria3D(smiles, base, { files, declaracion: declaracionDeArchivo(lig) });
-          const wf = await createWorkspaceFile(
-            `${base}_conf3d.mol`,
-            'mol3d',
-            textToBytes(conf.molBlock),
-            { type: 'generated', toolId: tool.id, toolLabel: tool.name, parentFileIds: [lig.id], promptUsed: prompt },
-            files,
-            true
-          );
-          wf.lineageNotes = [notaVeredictos(conf.veredictos)];
-          appendFileToCampaign(wf, openOutputInInspector, 'ligand3d');
-          return {
-            createdFile: wf,
-            summary: `Confórmero 3D MMFF94 generado (${conf.atoms.length} átomos, con hidrógenos; carga ${conf.cargaUsada})`,
-          };
-        }
-
-        // 4. Minimize
-        if (tool.id === 'minimize') {
-          const lig = pickFile(payload.ligandFileId, ['mol3d', 'smiles']);
-          if (!lig) throw new Error('Seleccioná un ligando para minimizar.');
-          ligandoEnCurso = lig;
-          const base = sanitizeBaseName(lig.name);
-          const minRes = minimizarGeometria(bytesToText(lig.bytes), lig.kind, `${base}_min`, lig.name, {
-            files,
-            declaracion: declaracionDeArchivo(lig),
-          });
-          const wf = await createWorkspaceFile(
-            `${base}_minimizado.mol`,
-            'mol3d',
-            textToBytes(minRes.molBlock),
-            { type: 'generated', toolId: tool.id, toolLabel: tool.name, parentFileIds: [lig.id], promptUsed: prompt },
-            files,
-            true
-          );
-          wf.lineageNotes = [notaVeredictos(minRes.veredictos)];
-          appendFileToCampaign(wf, openOutputInInspector, 'ligand3d');
-          return {
-            createdFile: wf,
-            summary: `Energía ${minRes.initialEnergy} → ${minRes.finalEnergy} kcal/mol (ΔE ${minRes.deltaEnergy}, RMSD ${minRes.rmsdShift} Å)`,
-          };
-        }
-
-        // 5. Electronic energies (HOMO / LUMO / Gap / Dipole)
-        if (tool.id === 'electronic') {
-          const lig = pickFile(payload.ligandFileId, ['smiles', 'mol3d']);
-          if (!lig) throw new Error('Seleccioná un ligando para el cálculo electrónico.');
-          ligandoEnCurso = lig;
-          const smiles = resolveLigandSmiles(lig);
-          const abort = new AbortController();
-          electronicAbortRef.current = abort;
-          let el: Awaited<ReturnType<typeof calcularElectronica>>;
-          try {
-            el = await calcularElectronica(smiles, {
-              files,
-              declaracion: declaracionDeArchivo(lig),
-              signal: abort.signal,
-            });
-          } finally {
-            if (electronicAbortRef.current === abort) electronicAbortRef.current = null;
+        // 2-5. Cálculos (descriptores, geometría 3D, minimización, electrónica): los corre el ejecutor de pasos.
+        if (esHerramientaDeCalculo(tool.id)) {
+          const lig = pickFile(payload.ligandFileId, TIPOS_ADMITIDOS[tool.id]);
+          if (!lig) throw new Error(MENSAJE_SIN_LIGANDO[tool.id]);
+          // Descriptores no tiene interlocks: no hay intento bloqueado que registrar.
+          if (tool.id !== 'descriptors') ligandoEnCurso = lig;
+          let abort: AbortController | undefined;
+          if (tool.id === 'electronic') {
+            abort = new AbortController();
+            electronicAbortRef.current = abort;
           }
-          const outName = `${sanitizeBaseName(lig.name)}_electronica.json`;
+          let paso: Awaited<ReturnType<typeof ejecutarPaso>>;
+          try {
+            paso = await ejecutarPaso(tool.id, lig, { tipo: 'muestra' }, { files, signal: abort?.signal });
+          } finally {
+            if (abort && electronicAbortRef.current === abort) electronicAbortRef.current = null;
+          }
           const wf = await createWorkspaceFile(
-            outName,
-            'electronic',
-            textToBytes(JSON.stringify(el, null, 2) + '\n'),
+            paso.archivo.nombre,
+            paso.archivo.kind,
+            paso.archivo.bytes,
             { type: 'generated', toolId: tool.id, toolLabel: tool.name, parentFileIds: [lig.id], promptUsed: prompt },
             files,
             true
           );
-          wf.lineageNotes = [notaVeredictos(el.harness.veredictos)];
-          appendFileToCampaign(wf, openOutputInInspector);
-          // S3: calcularElectronica ya falló si el SCF no convergió; acá siempre hay convergencia.
-          return {
-            createdFile: wf,
-            summary: `HOMO ${el.homoEv} eV, LUMO ${el.lumoEv} eV, Gap ${el.gapEv} eV, Dipolo ${el.dipoleDebye} D (${el.method}; carga ${el.charge})`,
-          };
+          if (tool.id !== 'descriptors') wf.lineageNotes = [notaVeredictos(paso.veredictos)];
+          appendFileToCampaign(wf, openOutputInInspector, tool.id === 'geometry_3d' || tool.id === 'minimize' ? 'ligand3d' : undefined);
+          return { createdFile: wf, summary: paso.resumen };
         }
 
         // 6. Herramientas de cuaderno con IA (Resumen, Informe, Guía de estudio, Línea de tiempo, Mapa mental, Preguntas frecuentes)
@@ -551,7 +467,9 @@ export default function App() {
         }
 
         throw new Error(`Herramienta no reconocida: ${tool.id}`);
-      } catch (err) {
+      } catch (e) {
+        // El ejecutor envuelve el control que frenó el paso; para la interfaz sigue siendo el InterlockError.
+        const err = e instanceof PasoBloqueado ? e.causa : e;
         if (err instanceof InterlockError && ligandoEnCurso) {
           const ligId = ligandoEnCurso.id;
           updateActiveCampaign((c) => ({
