@@ -11,8 +11,8 @@ interface MindMapViewerProps {
 const GROUP_STROKE: Record<string, string> = {
   target: '#684d5e',
   ligand: '#63b4db',
-  docking: '#684d5e',
-  interaction: '#63b4db',
+  descriptor: '#684d5e',
+  electronic: '#63b4db',
   audit: '#a0523a',
   design: '#684d5e',
 };

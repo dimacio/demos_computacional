@@ -46,7 +46,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         rows: [
           ['Archivos (Sources)', 'Izquierda', 'Lista de tus archivos. La casilla tildada decide qué lee la IA.'],
           ['Chat / Inspector', 'Centro', 'Conversás con la IA o inspeccionás un archivo (3D, tablas, texto, auditoría).'],
-          ['Herramientas', 'Derecha', 'Botones de cálculo local (descriptores, clusters, contactos) y cuaderno.'],
+          ['Herramientas', 'Derecha', 'Botones de cálculo local (descriptores, geometría 3D, electrónica) y cuaderno.'],
         ],
       },
       {
@@ -61,17 +61,17 @@ export const HELP_TOPICS: HelpTopic[] = [
     chapterId: 'inicio',
     chapterTitle: '1. Inicio rápido',
     title: 'Flujo mínimo en 5 pasos',
-    keywords: ['flujo', 'pasos', 'rapido', 'tutorial', 'empezar', 'tp'],
-    summary: 'Secuencia directa para evaluar un ligando sin perderse.',
+    keywords: ['flujo', 'pasos', 'rapido', 'tutorial', 'empezar'],
+    summary: 'Secuencia directa para caracterizar un ligando sin perderse.',
     blocks: [
       {
         type: 'steps',
         items: [
-          'Subí tus archivos (.pdb, .pdbqt, .dlg o .smi) con el botón «Subir» o usá la campaña precargada.',
-          'Hacé clic sobre un archivo .dlg para ver al instante su ΔG elegida, población, centro de caja y vista 3D.',
-          'En el panel derecho corré «Leer resultados» → «Ver interacciones» → «Mapa de contactos».',
-          'Corré «Comparar con el control nulo» para verificar si el sitio activo gana contra el fondo inespecífico.',
-          'Pedile al chat (o usá «Proponer modificaciones») qué cambiar para acercarte al brazo 162–167.',
+          'Subí tus archivos (.smi, .mol o .toml) con el botón «Subir», bajalos de PubChem o dibujá el ligando con «Dibujar / pegar SMILES».',
+          'Hacé clic sobre el archivo .smi para ver su estructura 2D y sus accesos rápidos.',
+          'En el panel derecho corré «Descriptores» para masa, cLogP, TPSA y Lipinski.',
+          'Corré «Geometría 3D» y «Minimizar» (MMFF94) y mirá el confórmero en el visor 3D.',
+          'Corré «Energías electrónicas» (GFN2-xTB) y pedile al chat un resumen con citas.',
         ],
       },
       {
@@ -79,7 +79,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         text: 'No hace falta acordarse comandos. Podés apretar el botón a la derecha o pedirlo en castellano en el chat.',
       },
     ],
-    seeAlso: ['que_es', 'leer_dlg', 'control_nulo'],
+    seeAlso: ['que_es', 'herramientas_calculo', 'visor_3d'],
   },
 
   // ==========================================================
@@ -99,9 +99,8 @@ export const HELP_TOPICS: HelpTopic[] = [
         rows: [
           ['.smi', 'Cadena SMILES del ligando', 'Estructura 2D y accesos a descriptores / 3D'],
           ['.mol / .sdf', 'Geometría 3D del ligando', 'Visor 3D (3Dmol.js) en sticks por elemento'],
-          ['.pdb / .pdbqt', 'Receptor o ligando preparado', 'Visor 3D + auditoría de cargas en cabecera'],
-          ['.dlg', 'Salida de AutoDock-GPU o Vina', 'Resumen de clusters, ΔG elegida, tabla y visor 3D'],
-          ['.json', 'Cajas, descriptores, clusters, contactos', 'Tablas, matrices o cajas 3D según el tipo'],
+          ['.json', 'Descriptores o propiedades electrónicas', 'Tarjetas de métricas con cita a su línea exacta'],
+          ['.toml', 'Criterios de la campaña', 'Editor con validación y hash SHA-256'],
           ['.html', 'Este manual de ayuda (CHM)', 'Visor de ayuda integrado + descarga offline'],
         ],
       },
@@ -134,8 +133,8 @@ export const HELP_TOPICS: HelpTopic[] = [
         headers: ['Punto', 'Veredicto', 'Significado práctico'],
         rows: [
           ['Celeste', 'Acepta', 'Formato válido y contenido coherente con el nombre del archivo.'],
-          ['Terracota', 'Rechaza', 'Contradicción entre nombre y contenido (ej. dice _null pero cae en sitio activo, o dice Gasteiger y trae Mulliken).'],
-          ['Gris', 'No verificable acá', 'Falta un dato clave (ej. .dlg sin centro de caja) o es un cálculo externo (DM / MM-GBSA).'],
+          ['Terracota', 'Rechaza', 'Contradicción entre lo que dice el nombre y lo que declara el contenido, o archivo inválido.'],
+          ['Gris', 'No verificable acá', 'Falta un dato clave para verificar el archivo por contenido.'],
         ],
       },
       {
@@ -143,7 +142,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         text: 'Nunca se confía en el nombre del archivo. Si el punto está en terracota, abrí la pestaña «Auditoría y linaje» antes de usar ese dato.',
       },
     ],
-    seeAlso: ['control_nulo', 'trazabilidad'],
+    seeAlso: ['trazabilidad', 'panel_archivos'],
   },
   {
     id: 'trazabilidad',
@@ -167,190 +166,29 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
 
   // ==========================================================
-  // 3. LEER RESULTADOS (.DLG)
-  // ==========================================================
-  {
-    id: 'leer_dlg',
-    chapterId: 'dlg',
-    chapterTitle: '3. Leer resultados (.dlg)',
-    title: 'Formatos .dlg soportados (AutoDock-GPU y Vina)',
-    keywords: ['dlg', 'autodock', 'gpu', 'vina', 'docked', 'rmsd table', 'grid center', 'poses'],
-    summary: 'Detecta el formato automáticamente leyendo el contenido del archivo.',
-    blocks: [
-      {
-        type: 'table',
-        headers: ['Motor', 'Qué busca adentro del .dlg', 'Qué extrae'],
-        rows: [
-          ['AutoDock-GPU / AD4', 'DOCKED:, Estimated Free Energy of Binding, RMSD TABLE, Grid center', 'Las N corridas (ej. 100), clusters, centro de caja y coordenadas 3D'],
-          ['AutoDock Vina', 'MODEL, VINA RESULT:, BOX_CENTER', 'Todas las poses, afinidades, RMSD y centro de caja'],
-          ['Otro / corrupto', 'Ninguno de los anteriores', 'Devuelve «No verificable acá» en lugar de inventar poses'],
-        ],
-      },
-      {
-        type: 'note',
-        text: 'El centro de caja se lee de la línea «Grid center» (AutoDock-GPU) o «BOX_CENTER» (Vina). Ese dato permite distinguir sitio activo vs. control nulo.',
-      },
-    ],
-    seeAlso: ['regla_clusters', 'sin_poblacion', 'control_nulo'],
-  },
-  {
-    id: 'regla_clusters',
-    chapterId: 'dlg',
-    chapterTitle: '3. Leer resultados (.dlg)',
-    title: 'Agrupamiento (1,0 Å) y criterio de elección de pose',
-    keywords: ['cluster', 'rmsd', '1.0', '2.0', 'poblacion', '10%', 'rank', 'elegida', 'comp05'],
-    summary: 'Regla fija de Química Medicinal: corte 1,0 Å de RMSD y filtro mínimo de 10% de población.',
-    blocks: [
-      {
-        type: 'screenshot',
-        screenshotId: 'inspector_dlg_clusters',
-        caption: 'Inspector de .dlg: arriba, caso con cluster ≥ 10% (comp05.dlg → #11); abajo, caso sin población suficiente (XT7 → #1 sin bajar).',
-      },
-      {
-        type: 'steps',
-        items: [
-          'Si la RMSD TABLE del .dlg ya está agrupada a ≤ 1,0 Å, se usa tal cual viene.',
-          'Si la RMSD TABLE vino con el corte por omisión de 2,0 Å (demasiado ancho), se reagrupa automáticamente a 1,0 Å sobre átomos pesados y se declara arriba de la tabla.',
-          'Entre todos los clusters con población ≥ 10% de las corridas (ej. ≥ 10 de 100), se elige el de menor ΔG.',
-          'Si querés ver la tabla sin reagrupar (2,0 Å), tildá la casilla «Usar RMSD TABLE original sin reagrupar» en la barra del .dlg.',
-        ],
-      },
-      {
-        type: 'note',
-        text: 'Ejemplo real: si rank 1 tiene -6,68 kcal/mol pero sólo 4/100 corridas y rank 11 tiene -5,15 kcal/mol con 10/100, la pose elegida es rank 11 (-5,15 kcal/mol).',
-      },
-    ],
-    seeAlso: ['sin_poblacion', 'leer_dlg'],
-  },
-  {
-    id: 'sin_poblacion',
-    chapterId: 'dlg',
-    chapterTitle: '3. Leer resultados (.dlg)',
-    title: 'Qué pasa cuando NINGÚN cluster llega al 10%',
-    keywords: ['sin poblacion', 'insuficiente', '10%', 'rank 1', 'menor dg', 'fallback', 'disperso'],
-    summary: 'Se elige igual el de menor ΔG de todos (rank 1) y se marca «sin población suficiente».',
-    blocks: [
-      {
-        type: 'bullets',
-        items: [
-          'Si ningún cluster alcanza el 10% de las corridas, el programa NO baja por la lista buscando un cluster peor con 2 o 3 corridas.',
-          'Elige directamente el cluster de menor ΔG (rank 1) y muestra la alerta «Sin población suficiente» en terracota.',
-          'Interpretación química: el docking no convergió en un modo dominante; tratá esa ΔG con cautela.',
-        ],
-      },
-      {
-        type: 'table',
-        headers: ['Situación', 'Cluster elegido', 'Etiqueta'],
-        rows: [
-          ['Hay al menos un cluster ≥ 10%', 'Menor ΔG entre los ≥ 10%', 'Con población suficiente'],
-          ['Ningún cluster llega al 10%', 'Menor ΔG total (rank 1)', 'Sin población suficiente'],
-        ],
-      },
-    ],
-    seeAlso: ['regla_clusters', 'leer_dlg'],
-  },
-
-  // ==========================================================
-  // 4. CONTROL NULO Y AUDITORÍA
-  // ==========================================================
-  {
-    id: 'control_nulo',
-    chapterId: 'auditoria',
-    chapterTitle: '4. Control nulo y auditoría',
-    title: 'Cómo funciona la comparación contra el control nulo',
-    keywords: ['control nulo', 'null', 'ddg', 'margen', 'caja', 'senuelo', 'comparar', 'veredicto'],
-    summary: 'Comprueba si tu ligando realmente prefiere el sitio activo frente a una superficie control.',
-    blocks: [
-      {
-        type: 'screenshot',
-        screenshotId: 'control_nulo_auditoria',
-        caption: 'Comparación contra control nulo: veredicto Acepta con ΔΔG y distancia entre cajas (arriba) vs. Rechaza ante un falso _null (abajo).',
-      },
-      {
-        type: 'steps',
-        items: [
-          'Asegurate de tener dos archivos .dlg en el árbol: uno del sitio activo y otro del control nulo.',
-          'Hacé clic en «Comparar con el control nulo» en el panel derecho.',
-          'El programa lee el centro de caja dentro de cada .dlg, calcula la distancia entre cajas (Å) y el margen ΔΔG = ΔG(activo) − ΔG(nulo).',
-        ],
-      },
-      {
-        type: 'table',
-        headers: ['Chequeo', 'Si falla pasa esto'],
-        rows: [
-          ['Discrepancia de caja (falso _null)', 'Veredicto RECHAZA. Frena la comparación.'],
-          ['Falta Grid center en algún .dlg', 'Veredicto NO VERIFICABLE ACÁ.'],
-          ['ΔΔG más negativo que el fondo', 'Muestra el margen real con citas a ambos .dlg.'],
-        ],
-      },
-    ],
-    seeAlso: ['ocho_interlocks', 'puntos_color', 'leer_dlg'],
-  },
-  {
-    id: 'ocho_interlocks',
-    chapterId: 'auditoria',
-    chapterTitle: '4. Control nulo y auditoría',
-    title: 'Los nueve interlocks y la vista «Selección para MD»',
-    keywords: ['interlock', 'seleccion md', 'md', 'protonacion', 'ph', 'sitio catalitico', 'control positivo', 'redocking', 'spearman', 'le', 'caja nula', 'replicas', 'asimetria', 'interpenetra', 'no fisica', '2.2'],
-    summary: 'Nueve controles automáticos antes de enviar compuestos a dinámica molecular, más exportación con hashes SHA-256.',
-    blocks: [
-      {
-        type: 'table',
-        headers: ['#', 'Interlock', 'Criterio que frena'],
-        rows: [
-          ['I1', 'Protonación', 'Grupo ionizable (pKa 6–10) y q_total = Σ q_i ≈ 0 sin declarar → «protonación no declarada».'],
-          ['I2', 'Etiqueta vs. contenido', 'Cargas o centro de caja internos contradicen el nombre del archivo → «Rechaza».'],
-          ['I3', 'Sitio catalítico', 'Distancia d = ‖c − r‖ entre centro de caja y residuo catalítico > 15 Å → «la caja no cubre el sitio catalítico».'],
-          ['I4', 'Control positivo', 'Kᵢ = exp(ΔG/RT) difiere > 2 órdenes de magnitud (> 100×) contra IC50/Ki → «ΔG incoherente con la actividad conocida».'],
-          ['I5', 'Criterio de pose', 'Clusters a 1,0 Å, filtro ≥ 10%; si ninguno llega, elige menor ΔG global marcado «sin población suficiente».'],
-          ['I6', 'Sesgo de tamaño', 'Spearman ρ(ΔG, HA) con |ρ| > 0,5 → «el ranking está dominado por el tamaño; ordenar por LE» (LE = ΔG / HA).'],
-          ['I7', 'Control de sitio nulo', 'Sin .dlg nulo → «sin control de sitio». Si ningún cluster del nulo llega al 10% → «control nulo no evaluable: el docking no converge ahí».'],
-          ['I8', 'Réplicas', 'Exige n, estadístico y longitud (ns); bloquea cita sin ellos, alerta n = 1 y asimetría > 20%.'],
-          ['I9', 'Distancias físicas', 'Cualquier distancia no enlazada < 2,2 Å en interacciones o poses → «pose no física: interpenetra el receptor».'],
-        ],
-      },
-      {
-        type: 'note',
-        text: 'En la pestaña superior «Selección MD» ves los 9 campos juntos (Ligando, ΔG, %, HA, LE, ΔG nulo, Δ, Protonación y Veredicto) y podés exportar el informe con todos los controles y hashes SHA-256 en .md o .json. Si falta un dato para evaluar un control, el veredicto es siempre «no evaluable», nunca «apto».',
-      },
-    ],
-    seeAlso: ['control_nulo', 'regla_clusters', 'errores_comunes'],
-  },
-
-  // ==========================================================
-  // 5. VISOR 3D (3DMOL.JS)
+  // 3. VISOR 3D (3DMOL.JS)
   // ==========================================================
   {
     id: 'visor_3d',
     chapterId: 'visor3d',
-    chapterTitle: '5. Visor 3D (3Dmol.js)',
+    chapterTitle: '3. Visor 3D (3Dmol.js)',
     title: 'Controles, estilos y atajos del visor molecular',
-    keywords: ['3d', '3dmol', 'visor', 'cartoon', 'stick', 'agua', 'hoh', 'superficie', 'etiquetas', 'camara', 'raton'],
-    summary: 'Visor molecular nativo con 3Dmol.js sobre archivos PDB, PDBQT y MOL reales.',
+    keywords: ['3d', '3dmol', 'visor', 'stick', 'hidrogenos', 'camara', 'raton', 'conformero'],
+    summary: 'Visor molecular nativo con 3Dmol.js sobre los archivos .mol del confórmero.',
     blocks: [
-      {
-        type: 'screenshot',
-        screenshotId: 'visor_3dmol',
-        caption: 'Visor 3Dmol.js: receptor en cartoon gris claro, ligando en sticks CPK, etiquetas sólo en residuos en contacto y agua oculta por omisión.',
-      },
       {
         type: 'table',
         headers: ['Elemento', 'Representación por omisión'],
         rows: [
-          ['Receptor (proteína)', 'Cartoon gris claro, opacidad completa'],
-          ['Brazo 162–167', 'Cartoon destacado en terracota (opcional)'],
-          ['Residuos del sitio activo', 'Sticks finos secundarios (≤ 5 Å del ligando o en contacto)'],
-          ['Ligando', 'Sticks gruesos coloreados por elemento (CPK)'],
-          ['Agua (HOH)', 'Oculta por omisión (tildá «Agua» para verla)'],
-          ['Etiquetas', 'Sólo sobre los residuos que hacen contacto con el ligando'],
+          ['Molécula', 'Sticks gruesos coloreados por elemento (CPK)'],
+          ['Hidrógenos', 'Visibles; se ocultan destildando «Hidrógenos»'],
         ],
       },
       {
         type: 'bullets',
         items: [
           'Rotar: arrastrá con botón izquierdo. Zoom: ruedita del mouse. Mover (pan): botón derecho o Ctrl + arrastre.',
-          'Botones de foco abajo: «Sitio activo», «Brazo 162–167», «Ver cajas» y botón de reinicio.',
-          'Casillas de capas: Receptor, Superficie, Brazo 162–167, Interacciones, Cajas, Agua, Superponer poses y Etiquetas.',
+          'Abajo: «Encuadrar molécula», botón de reinicio de cámara y casilla de hidrógenos.',
         ],
       },
     ],
@@ -358,14 +196,14 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
 
   // ==========================================================
-  // 6. HERRAMIENTAS DE CÁLCULO Y DISEÑO
+  // 4. HERRAMIENTAS DE CÁLCULO
   // ==========================================================
   {
     id: 'herramientas_calculo',
     chapterId: 'herramientas',
-    chapterTitle: '6. Herramientas y diseño',
+    chapterTitle: '4. Herramientas de cálculo',
     title: 'Qué hace cada botón del panel derecho',
-    keywords: ['herramientas', 'smiles', 'descriptores', 'lipinski', 'minimizar', 'electronica', 'pdbqt', 'interacciones', 'contactos', 'modificaciones'],
+    keywords: ['herramientas', 'smiles', 'descriptores', 'lipinski', 'minimizar', 'electronica', 'cuaderno'],
     summary: 'Todas las herramientas locales corren en el navegador y dejan un archivo trazado en el árbol.',
     blocks: [
       {
@@ -376,17 +214,12 @@ export const HELP_TOPICS: HelpTopic[] = [
           ['Geometría 3D / Minimizar', '.smi o .mol', 'Confórmero 3D relajado (.mol)'],
           ['Descriptores', '.smi', 'MW, cLogP, TPSA, HBD, HBA, rotables, Lipinski'],
           ['Energías electrónicas', '.smi / .mol', 'HOMO, LUMO, gap y momento dipolar'],
-          ['Preparar para docking', '.smi / .mol', '.pdbqt con cargas declaradas y torsiones'],
-          ['Dockear (deshabilitada, #16)', 'Ligando + receptor + caja', 'No se ofrece: el motor no es AutoDock Vina. Los .dlg ya existentes se siguen leyendo'],
-          ['Leer resultados', '.dlg', 'Clusters a 1,0 Å y pose elegida'],
-          ['Ver interacciones', '.dlg + receptor', 'Puentes H, hidrofóbicos, π–π, halógenos, salinos'],
-          ['Mapa de contactos', '.dlg + receptor', 'Matriz átomo × residuo y distancia al brazo 162–167'],
-          ['Proponer modificaciones', 'Ligando + contactos + pose', '3 análogos con SMILES, ganancia esperada y riesgo'],
+          ['Cuaderno (resumen, informe, guía, línea de tiempo, mapa mental, preguntas)', 'Archivos tildados', 'Documento con citas a archivo y línea'],
         ],
       },
       {
         type: 'note',
-        text: 'Dinámica molecular (DM) y MM-GBSA no corren en el navegador: generan un paquete externo con SHA-256 marcado «No verificable acá» hasta que importes el resultado.',
+        text: 'Todo lo que la app muestra sale de un motor que corre de verdad en el navegador: OpenChemLib (2D, descriptores, MMFF94) y GFN2-xTB (occjs). Si un método no corre, no aparece como botón.',
       },
     ],
     seeAlso: ['flujo_5_pasos', 'visor_3d'],
@@ -394,7 +227,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   {
     id: 'manual_rag',
     chapterId: 'herramientas',
-    chapterTitle: '6. Herramientas y diseño',
+    chapterTitle: '4. Herramientas de cálculo',
     title: 'Cómo usar este manual dentro del chat (RAG) o sin conexión',
     keywords: ['manual', 'chm', 'html', 'descargar', 'offline', 'rag', 'preguntar', 'ayuda'],
     summary: 'Tres formas de usarlo, siempre con el mismo contenido.',
@@ -412,14 +245,14 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
 
   // ==========================================================
-  // 7. PROBLEMAS FRECUENTES
+  // 5. PROBLEMAS FRECUENTES
   // ==========================================================
   {
     id: 'errores_comunes',
     chapterId: 'problemas',
-    chapterTitle: '7. Problemas frecuentes',
+    chapterTitle: '5. Problemas frecuentes',
     title: 'Solución rápida a problemas comunes',
-    keywords: ['error', 'problema', 'no aparece', 'cero poses', 'no lee', 'chat', 'agua', 'cartoon', 'solucion'],
+    keywords: ['error', 'problema', 'no aparece', 'no lee', 'chat', 'solucion'],
     summary: 'Qué mirar primero cuando algo no da lo esperado.',
     blocks: [
       {
@@ -427,43 +260,40 @@ export const HELP_TOPICS: HelpTopic[] = [
         headers: ['Síntoma', 'Causa más común', 'Solución'],
         rows: [
           ['La IA dice que no ve mi archivo', 'La casilla izquierda está destildada', 'Tildá el archivo en el panel Archivos y preguntá de nuevo.'],
-          ['El .dlg marca «Sin población suficiente»', 'Ningún cluster llegó al 10% a 1,0 Å', 'Es normal en dockings dispersos: el programa usa rank 1 (menor ΔG) y te avisa.'],
-          ['Un archivo aparece con punto terracota', 'Nombre y contenido se contradicen', 'Abrí «Auditoría y linaje»: revisá cargas (Gasteiger/Mulliken) o centro de caja.'],
-          ['No veo el ligando en el visor 3D', 'Cámara alejada o receptor sin poses', 'Hacé clic en «Sitio activo» abajo del visor 3D.'],
-          ['Quiero empezar de cero el TP', 'Campaña modificada en el navegador', 'Botón «Campañas» arriba a la derecha → restaurar campaña TP.'],
+          ['Un archivo aparece con punto terracota', 'Nombre y contenido se contradicen', 'Abrí «Auditoría y linaje» y revisá los hallazgos del auditor.'],
+          ['No veo la molécula en el visor 3D', 'Cámara alejada', 'Hacé clic en «Encuadrar molécula» abajo del visor 3D.'],
+          ['Quiero empezar de cero', 'Campaña modificada en el navegador', 'Botón «Campañas» arriba a la derecha → crear campaña nueva.'],
         ],
       },
     ],
-    seeAlso: ['puntos_color', 'sin_poblacion', 'visor_3d'],
+    seeAlso: ['puntos_color', 'trazabilidad', 'visor_3d'],
   },
 
   // ==========================================================
-  // 8. GLOSARIO MÍNIMO
+  // 6. GLOSARIO MÍNIMO
   // ==========================================================
   {
     id: 'glosario',
     chapterId: 'glosario',
-    chapterTitle: '8. Glosario mínimo',
+    chapterTitle: '6. Glosario mínimo',
     title: 'Términos clave en una línea',
-    keywords: ['glosario', 'definicion', 'dg', 'ddg', 'rmsd', 'smiles', 'tpsa', 'clogp', 'sha256', 'pdbqt'],
+    keywords: ['glosario', 'definicion', 'smiles', 'tpsa', 'clogp', 'sha256', 'mmff94', 'homo', 'lumo'],
     summary: 'Referencia ultracorta de siglas y términos usados en la pantalla.',
     blocks: [
       {
         type: 'table',
         headers: ['Término', 'Qué significa acá'],
         rows: [
-          ['ΔG (kcal/mol)', 'Energía libre estimada de unión. Más negativa = mejor afinidad predicha.'],
-          ['ΔΔG', 'Diferencia ΔG(sitio activo) − ΔG(control nulo). Mide selectividad sobre el fondo.'],
-          ['RMSD (Å)', 'Distancia media entre dos poses del ligando. Se agrupa a ≤ 1,0 Å.'],
-          ['Población (%)', 'Fracción de corridas que caen en el mismo cluster. Umbral de confianza: ≥ 10%.'],
-          ['Brazo 162–167', 'Hebra Met162–Leu167 del bolsillo catalítico usada como objetivo de diseño en el TP.'],
+          ['MMFF94', 'Campo de fuerzas de OpenChemLib con el que se relaja el confórmero 3D.'],
+          ['RMSD (Å)', 'Distancia media entre dos geometrías de la misma molécula.'],
+          ['HOMO / LUMO / gap', 'Orbitales frontera y su diferencia, calculados con GFN2-xTB.'],
           ['SMILES', 'Fórmula química en una línea de texto (ej. c1ccccc1 = benceno).'],
           ['cLogP / TPSA', 'Lipofilia calculada y área superficial polar topológica (Å²).'],
           ['SHA-256', 'Huella digital del archivo: cambia si se altera aunque sea un solo byte.'],
         ],
       },
     ],
-    seeAlso: ['regla_clusters', 'control_nulo', 'trazabilidad'],
+    seeAlso: ['herramientas_calculo', 'trazabilidad'],
   },
 ];
 

@@ -14,9 +14,9 @@ interface ChatPanelProps {
 }
 
 const STARTER_PROMPTS = [
-  '¿Cuál es el clogP, TPSA y refractividad de ligando_base_tp.smi?',
-  '¿Qué le falta a esta molécula para llegar al brazo 162–167?',
-  'Compará docking_sitio_activo.dlg contra docking_control_nulo.dlg y dame el veredicto.',
+  '¿Cuál es el clogP, TPSA y refractividad del ligando que tengo tildado?',
+  '¿Cumple los criterios de Lipinski? Citá la línea exacta de cada cifra.',
+  'Generá la geometría 3D del ligando y contame cuánto bajó la energía MMFF94.',
 ];
 
 export const ChatPanel: React.FC<ChatPanelProps> = ({

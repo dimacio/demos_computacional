@@ -1,8 +1,8 @@
 import type { ToolDefinition } from '../types/workspace';
 
 /**
- * Herramientas deshabilitadas por id → motivo. Hoy no hay ninguna: el docking,
- * la única que estaba deshabilitada, se quitó entera (issue #19). El mecanismo
+ * Herramientas deshabilitadas por id → motivo. Hoy no hay ninguna: la única que
+ * estaba deshabilitada se quitó entera del catálogo (issue #19). El mecanismo
  * queda porque el despachador y el panel lo consultan.
  */
 export const HERRAMIENTAS_DESHABILITADAS: Readonly<Record<string, string>> = {};

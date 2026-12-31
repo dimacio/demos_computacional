@@ -80,97 +80,7 @@ const CHEMISTRY_TOOLS = [
       required: ['fileId'],
     },
   },
-  {
-    type: 'function' as const,
-    name: 'run_prepare_pdbqt',
-    description: 'Prepara un archivo PDBQT con las cargas parciales que percibe Open Babel (declaradas en cabecera como Gasteiger; son idénticas al modelo Gasteiger de Open Babel en moléculas neutras pero en iones difieren de él, hasta 0,31 e medidos) y árbol de torsiones.',
-    parameters: {
-      type: 'object',
-      properties: {
-        fileId: { type: 'string', description: 'ID del archivo de ligando.' },
-      },
-      required: ['fileId'],
-    },
-  },
-  {
-    type: 'function' as const,
-    name: 'run_read_results',
-    description: 'Analiza un archivo .dlg generando clusters por RMSD, poblaciones y pose elegida.',
-    parameters: {
-      type: 'object',
-      properties: {
-        dlgFileId: { type: 'string', description: 'ID del archivo .dlg a analizar.' },
-      },
-      required: ['dlgFileId'],
-    },
-  },
-  {
-    type: 'function' as const,
-    name: 'run_interactions',
-    description: 'Detecta interacciones no covalentes (puentes de H, hidrofóbicos, π–π, halógenos y puentes salinos) entre la pose elegida y el receptor.',
-    parameters: {
-      type: 'object',
-      properties: {
-        dlgFileId: { type: 'string', description: 'ID del archivo .dlg con las poses.' },
-        receptorFileId: { type: 'string', description: 'ID del archivo PDB del receptor.' },
-      },
-      required: ['dlgFileId', 'receptorFileId'],
-    },
-  },
-  {
-    type: 'function' as const,
-    name: 'run_contact_map',
-    description: 'Construye la matriz de contactos ligando × residuo del receptor con distancias exactas en Å.',
-    parameters: {
-      type: 'object',
-      properties: {
-        dlgFileId: { type: 'string', description: 'ID del archivo .dlg.' },
-        receptorFileId: { type: 'string', description: 'ID del archivo PDB del receptor.' },
-      },
-      required: ['dlgFileId', 'receptorFileId'],
-    },
-  },
-  {
-    type: 'function' as const,
-    name: 'run_compare_null',
-    description: 'Compara el docking del sitio activo contra un control nulo, auditando centros de caja desde el contenido del archivo y emitiendo un veredicto triestado.',
-    parameters: {
-      type: 'object',
-      properties: {
-        activeDlgFileId: { type: 'string', description: 'ID del archivo .dlg del sitio activo.' },
-        nullDlgFileId: { type: 'string', description: 'ID del archivo .dlg del control nulo.' },
-      },
-      required: ['activeDlgFileId', 'nullDlgFileId'],
-    },
-  },
-  {
-    type: 'function' as const,
-    name: 'run_rank_ligands',
-    description:
-      'Construye el ranking de todos los archivos .dlg del sitio activo calculando LE = ΔG/HA, correlación de Spearman ρ(ΔG, HA) (Interlock #6) y verificando presencia y convergencia de control nulo (Interlock #7).',
-    parameters: {
-      type: 'object',
-      properties: {},
-    },
-  },
-  {
-    type: 'function' as const,
-    name: 'get_interlocks_status',
-    description:
-      'Consulta el estado estructurado actual de los ocho interlocks de la campaña (protonación, auditoría nombre vs contenido, distancia al sitio catalítico, validez de controles positivos, sesgo de tamaño Spearman ρ, ausencia de caja nula y réplicas/asimetrías de resultados externos).',
-    parameters: {
-      type: 'object',
-      properties: {},
-    },
-  },
 ];
-
-interface FileCitationPolicyPayload {
-  citable: boolean;
-  mustDeclareDiscrepancy: boolean;
-  blockedReason?: string;
-  warnings: string[];
-}
 
 interface SelectedFilePayload {
   id: string;
@@ -181,157 +91,36 @@ interface SelectedFilePayload {
   auditVerdict: string;
   auditFindings: string[];
   numberedPreview: string;
-  citationPolicy?: FileCitationPolicyPayload;
 }
 
-interface InterlocksSummaryPayload {
-  catalyticResidueDeclared?: boolean;
-  catalyticResidueLabel?: string;
-  coCrystalWarnings?: string[];
-  rankingHasNullControl?: boolean;
-  rankingActiveCount?: number;
-  rankingNullCount?: number;
-  rankingSpearmanRhoSize?: number | null;
-  rankingSizeBiasAlert?: boolean;
-  invalidPositiveControls?: Array<{ fileName: string; reason: string }>;
-  incompleteProtonationFiles?: string[];
-  nonPhysicalPoseFiles?: Array<{ fileName: string; minDistance: number; clashCount: number }>;
-  nonConvergentNullFiles?: string[];
-  rankingConvergentNullCount?: number;
-  externalMissingReplicates?: string[];
-  externalSingleReplicateFiles?: string[];
-  externalAsymmetries?: Array<{ message: string }>;
-  rejectedFiles?: Array<{ fileName: string; discrepancies: string[] }>;
-}
-
-function formatInterlocksBlock(interlocks?: InterlocksSummaryPayload): string {
-  if (!interlocks) return '';
-  const lines: string[] = ['ESTADO ACTUAL DE LOS 9 INTERLOCKS DE LA CAMPAÑA (LEER ANTES DE RESPONDER):'];
-  lines.push(
-    `- I1 Protonación no declarada: ${
-      interlocks.incompleteProtonationFiles?.length
-        ? interlocks.incompleteProtonationFiles.join(', ')
-        : 'ninguno'
-    }`
-  );
-  lines.push(
-    `- I2 Discrepancias etiqueta vs. contenido (RECHAZA): ${
-      interlocks.rejectedFiles?.length
-        ? interlocks.rejectedFiles.map((r) => `${r.fileName} (${r.discrepancies.join('; ')})`).join(' | ')
-        : 'ninguna'
-    }`
-  );
-  lines.push(
-    `- I3 Sitio catalítico declarado: ${
-      interlocks.catalyticResidueDeclared ? interlocks.catalyticResidueLabel : 'SIN DECLARAR (no evaluable)'
-    }${
-      interlocks.coCrystalWarnings?.length
-        ? ` | ALERTAS >15 Å: ${interlocks.coCrystalWarnings.join(' | ')}`
-        : ''
-    }`
-  );
-  lines.push(
-    `- I4 Controles positivos incoherentes (> 2 órdenes de magnitud): ${
-      interlocks.invalidPositiveControls?.length
-        ? interlocks.invalidPositiveControls.map((p) => `${p.fileName}: ${p.reason}`).join(' | ')
-        : 'ninguno'
-    }`
-  );
-  lines.push(
-    `- I6 Sesgo de tamaño (Spearman ρ ΔG vs HA): ${
-      interlocks.rankingSpearmanRhoSize !== null && interlocks.rankingSpearmanRhoSize !== undefined
-        ? `${interlocks.rankingSpearmanRhoSize.toFixed(3)}${
-            interlocks.rankingSizeBiasAlert ? ' [ALERTA |ρ| > 0,5: el ranking está dominado por el tamaño; ordenar por LE]' : ' [OK]'
-          }`
-        : 'N < 3 ligandos'
-    }`
-  );
-  lines.push(
-    `- I7 Caja de control nulo: ${
-      interlocks.rankingHasNullControl
-        ? `convergente (${interlocks.rankingConvergentNullCount ?? interlocks.rankingNullCount ?? 0} nulo convergente vs ${interlocks.rankingActiveCount ?? 0} activo)`
-        : interlocks.nonConvergentNullFiles?.length
-        ? `NO CONVERGE (${interlocks.nonConvergentNullFiles.join(', ')}) — control nulo no evaluable: el docking no converge ahí (NO cuenta como aprobado)`
-        : `AUSENTE (${interlocks.rankingActiveCount ?? 0} activo, 0 nulo) — sin control de sitio`
-    }`
-  );
-  lines.push(
-    `- I8 Resultados externos: sin réplicas (BLOQUEADOS para cita): ${
-      interlocks.externalMissingReplicates?.length
-        ? interlocks.externalMissingReplicates.join(', ')
-        : 'ninguno'
-    } | única réplica (n=1): ${
-      interlocks.externalSingleReplicateFiles?.length
-        ? interlocks.externalSingleReplicateFiles.join(', ')
-        : 'ninguno'
-    }${
-      interlocks.externalAsymmetries?.length
-        ? ` | ASIMETRÍA >20%: ${interlocks.externalAsymmetries.map((a) => a.message).join(' | ')}`
-        : ''
-    }`
-  );
-  lines.push(
-    `- I9 Distancias físicamente posibles (< 2,2 Å = pose no física): ${
-      interlocks.nonPhysicalPoseFiles?.length
-        ? interlocks.nonPhysicalPoseFiles
-            .map((p) => `${p.fileName} (d_min=${p.minDistance.toFixed(2)} Å, ${p.clashCount} choques — pose no física: interpenetra el receptor)`)
-            .join(' | ')
-        : 'ninguna interpenetración detectada'
-    }`
-  );
-  return lines.join('\n');
-}
-
-function buildSystemInstruction(
-  selectedFiles: SelectedFilePayload[],
-  interlocks?: InterlocksSummaryPayload
-): string {
+function buildSystemInstruction(selectedFiles: SelectedFilePayload[]): string {
   const fileContext =
     selectedFiles.length === 0
       ? 'NO HAY ARCHIVOS SELECCIONADOS EN EL CONTEXTO. No adivines contenidos ni valores: indica claramente al usuario que marque las casillas de los archivos relevantes en el panel izquierdo o indique qué herramienta correr.'
       : selectedFiles
-          .map((f) => {
-            const policyTag = f.citationPolicy
-              ? !f.citationPolicy.citable
-                ? `POLÍTICA DE CITA: BLOQUEADO (${f.citationPolicy.blockedReason ?? 'Interlock activo'}) — PROHIBIDO CITAR CIFRAS DE ESTE ARCHIVO.\n`
-                : f.citationPolicy.mustDeclareDiscrepancy
-                ? `POLÍTICA DE CITA: PROHIBIDO CITAR SIN DECLARAR DISCREPANCIA (${f.citationPolicy.warnings.join(' | ')})\n`
-                : f.citationPolicy.warnings.length > 0
-                ? `ALERTAS DE INTERLOCK EN ESTE ARCHIVO: ${f.citationPolicy.warnings.join(' | ')}\n`
-                : ''
-              : '';
-            return (
+          .map(
+            (f) =>
               `=== ARCHIVO: ${f.name} (id=${f.id}, tipo=${f.kind}, sha256=${f.sha256.slice(0, 12)}, origen=${f.origin}, auditoría=${f.auditVerdict}) ===\n` +
-              policyTag +
               (f.auditFindings.length > 0 ? `Hallazgos de auditoría: ${f.auditFindings.join(' | ')}\n` : '') +
               `${f.numberedPreview}`
-            );
-          })
+          )
           .join('\n\n');
-
-  const interlocksBlock = formatInterlocksBlock(interlocks);
 
   return `Eres la IA coordinadora del "Entorno de Diseño de Ligandos" (Cátedra de Química Medicinal, FFyB-UBA).
 Tu rol es coordinar el análisis y diseño de ligandos exclusivamente a partir de los archivos seleccionados en el árbol izquierdo y las herramientas de cálculo locales disponibles.
 
-REGLAS INQUEBRANTABLES DE PROCEDENCIA, LOS 9 INTERLOCKS Y RIGOR CIENTÍFICO:
-1. PROHIBIDO DAR NÚMEROS DE MEMORIA. Si el usuario pregunta por un descriptor (clogP, MW, TPSA, refractividad), energía electrónica (HOMO/LUMO/gap/dipolo), población de cluster, distancia a un residuo (por ejemplo al brazo 162-167), interacciones, ranking o comparación contra control nulo, y ese dato NO figura explícitamente en los archivos seleccionados, DEBES invocar la herramienta correspondiente mediante function calling en vez de estimarlo.
+REGLAS INQUEBRANTABLES DE PROCEDENCIA Y RIGOR CIENTÍFICO:
+1. PROHIBIDO DAR NÚMEROS DE MEMORIA. Si el usuario pregunta por un descriptor (clogP, MW, TPSA, refractividad) o una energía electrónica (HOMO/LUMO/gap/dipolo) y ese dato NO figura explícitamente en los archivos seleccionados, DEBES invocar la herramienta correspondiente mediante function calling en vez de estimarlo.
 2. CITA OBLIGATORIA EN CADA CIFRA: Todo valor numérico que menciones respaldado por un archivo seleccionado DEBE escribirse exactamente con la sintaxis:
    [[valor_con_unidad|nombre_archivo|numero_linea|expresion_breve]]
-   Ejemplo: [[-8.42 kcal/mol|docking_sitio_activo.dlg|14|cluster1_min_energy]] o [[3.12|descriptores_ligando.json|6|WildmanCrippen_cLogP]].
+   Ejemplo: [[3.12|descriptores_ligando.json|6|WildmanCrippen_cLogP]] o [[-5.81 eV|ligando_electronica.json|9|homo_ev]].
    Usa exactamente el nombre de archivo y el número de línea del contexto provisto. Así la interfaz convierte cada cifra en un enlace clicable que abre el archivo en esa línea.
 3. CONJETURAS EXPLÍCITAS: Si necesitas mencionar una cifra hipotética, un umbral orientativo no presente en los archivos o una estimación sin herramienta detrás, DEBES envolverla como {{CONJETURA: texto}} para que la interfaz la marque visualmente como conjetura y nunca como resultado verificado.
-4. VEREDICTOS ESTRICTOS: Si falta un dato para evaluar un control, el veredicto es "no evaluable", nunca "apto". Si falla un control, nombra explícitamente cuál falló en esas palabras (nunca un "no apto" genérico).
-5. ORIGEN POR CONTENIDO Y LOS 9 INTERLOCKS:
-   - I9 (Distancias < 2,2 Å): Si una pose tiene distancias entre átomos no enlazados menores a 2,2 Å, DEBES declararla "pose no física: interpenetra el receptor" y nunca aprobarla.
-   - I7(b) (Control nulo que no converge): Si ningún cluster del .dlg nulo llega al 10 %, DEBES indicar "control nulo no evaluable: el docking no converge ahí" y nunca contarlo como aprobado.
-   - I8 (Réplicas): Si un archivo tiene POLÍTICA DE CITA: BLOQUEADO, TIENES PROHIBIDO citar números suyos: indica qué campos faltan (n, estadístico, longitud en ns). Si n = 1, aclara que es muestra de tamaño uno.
-   - I2 / I4: Si un archivo tiene auditoría "rechaza" o control positivo "ΔG incoherente con la actividad conocida" (> 2 órdenes de magnitud), TIENES PROHIBIDO citar sus cifras sin declarar primero la falla.
-   - I6 (Sesgo de tamaño): Si |ρ| > 0,5, advierte "el ranking está dominado por el tamaño; ordenar por LE" y reporta LE = ΔG / HA.
-6. DOCKING DESHABILITADO: la herramienta de docking está deshabilitada en esta app (el motor no es AutoDock Vina; issue #16). (las energías de docking sólo se pueden leer de archivos .dlg existentes citados; nunca se calculan ni se estiman). NO ofrezcas correr docking ni generes energías de docking nuevas: si te lo piden, decí que está deshabilitado. Sí podés leer y analizar archivos .dlg que ya existen con las demás herramientas.
-7. Idioma: Español académico claro y conciso (estilo cátedra de Química Medicinal, voseo o trato técnico natural). Responde directo al grano, con precisión estructural (residuos, distancias, interacciones, grupos funcionales).
+4. VEREDICTOS ESTRICTOS: Si falta un dato para evaluar algo, el veredicto es "no evaluable", nunca "apto". Si un archivo tiene auditoría "rechaza", TIENES PROHIBIDO citar sus cifras sin declarar primero la discrepancia.
+5. SÓLO LO QUE CORRE ACÁ: las herramientas locales son estructura 2D (OpenChemLib), descriptores, confórmero y minimización MMFF94, y energías electrónicas GFN2-xTB. No ofrezcas ni simules ningún otro método de cálculo.
+6. Idioma: Español académico claro y conciso (estilo cátedra de Química Medicinal, voseo o trato técnico natural). Responde directo al grano, con precisión estructural (grupos funcionales, geometría, propiedades fisicoquímicas).
 
-${interlocksBlock ? interlocksBlock + '\n\n' : ''}ARCHIVOS SELECCIONADOS ACTUALMENTE POR EL USUARIO (${selectedFiles.length}):
+ARCHIVOS SELECCIONADOS ACTUALMENTE POR EL USUARIO (${selectedFiles.length}):
 ${fileContext}`;
 }
 
@@ -342,17 +131,15 @@ app.post('/api/chat', async (req, res) => {
       userMessage,
       history = [],
       selectedFiles = [],
-      interlocks,
       continuationSteps,
     }: {
       userMessage?: string;
       history?: Array<{ role: 'user' | 'assistant'; content: string }>;
       selectedFiles?: SelectedFilePayload[];
-      interlocks?: InterlocksSummaryPayload;
       continuationSteps?: unknown[];
     } = req.body;
 
-    const systemInstruction = buildSystemInstruction(selectedFiles, interlocks);
+    const systemInstruction = buildSystemInstruction(selectedFiles);
 
     // Build stateless turn input preserving prior conversation and any tool continuation steps
     const inputSteps: unknown[] = [];
@@ -425,73 +212,16 @@ app.post('/api/agent', async (req, res) => {
       toolId,
       prompt,
       selectedFiles = [],
-      interlocks,
       extraContext = '',
     }: {
       toolId: string;
       prompt: string;
       selectedFiles: SelectedFilePayload[];
-      interlocks?: InterlocksSummaryPayload;
       extraContext?: string;
     } = req.body;
 
-    const systemInstruction = buildSystemInstruction(selectedFiles, interlocks);
+    const systemInstruction = buildSystemInstruction(selectedFiles);
     const fullPrompt = extraContext ? `${prompt}\n\nDATOS ESTRUCTURALES ADICIONALES:\n${extraContext}` : prompt;
-
-    if (toolId === 'propose_modifications') {
-      const interaction = await ai.interactions.create({
-        model: MODEL_ID,
-        input: fullPrompt,
-        system_instruction:
-          systemInstruction +
-          '\n\nDevuelve estrictamente JSON válido siguiendo el esquema solicitado. Todos los SMILES propuestos deben ser químicamente válidos, realistas y sintéticamente accesibles en química medicinal, derivados del ligando base.',
-        generation_config: { thinking_level: 'medium' },
-        store: false,
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema: {
-            type: 'object',
-            properties: {
-              summary: { type: 'string', description: 'Diagnóstico estructural breve citando archivos y distancias con sintaxis [[valor|archivo|linea|expr]].' },
-              targetRegionDiagnosis: { type: 'string', description: 'Qué le falta al ligando actual para alcanzar el sub-bolsillo objetivo (ej. brazo 162-167).' },
-              proposals: {
-                type: 'array',
-                items: {
-                  type: 'object',
-                  properties: {
-                    name: { type: 'string', description: 'Nombre corto del análogo (ej. Análogo 1 — extensión amida hacia Glu166).' },
-                    smiles: { type: 'string', description: 'SMILES canónico y químicamente válido derivado del ligando original.' },
-                    modificationVector: { type: 'string', description: 'Posición o sustituyente modificado respecto al ligando base.' },
-                    targetResidues: {
-                      type: 'array',
-                      items: { type: 'string' },
-                      description: 'Residuos objetivo (ej. Glu166, Leu167, Met165).',
-                    },
-                    gainedInteraction: { type: 'string', description: 'Tipo de contacto concreto que busca ganar y geometría esperada.' },
-                    riskOfLoss: { type: 'string', description: 'Qué contacto existente, propiedad ADME o penalización entrópica se arriesga a perder.' },
-                    structuralRationale: { type: 'string', description: 'Justificación detallada en química medicinal citando archivos de entrada.' },
-                  },
-                  required: [
-                    'name',
-                    'smiles',
-                    'modificationVector',
-                    'targetResidues',
-                    'gainedInteraction',
-                    'riskOfLoss',
-                    'structuralRationale',
-                  ],
-                },
-              },
-            },
-            required: ['summary', 'targetRegionDiagnosis', 'proposals'],
-          },
-        },
-      });
-
-      const rawJson = interaction.output_text?.trim() || '{}';
-      return res.json({ status: 'completed', format: 'json', data: JSON.parse(rawJson) });
-    }
 
     if (toolId === 'notebook_mindmap') {
       const interaction = await ai.interactions.create({
@@ -517,7 +247,7 @@ app.post('/api/agent', async (req, res) => {
                   properties: {
                     id: { type: 'string' },
                     label: { type: 'string' },
-                    group: { type: 'string', description: 'target | ligand | docking | interaction | audit | design' },
+                    group: { type: 'string', description: 'target | ligand | descriptor | electronic | audit | design' },
                     detail: { type: 'string' },
                     sourceFile: { type: 'string' },
                   },
