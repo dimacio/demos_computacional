@@ -40,7 +40,7 @@ import type { VeredictoInterlock } from './lib/harnessContenido';
 import { DeclaracionIonizacionModal, type PedidoDeclaracionIonizacion } from './components/InterlockModals';
 import { armarArchivoParaModelo } from './lib/contextoArchivos';
 import { verificarHerramientaHabilitada } from './lib/herramientas';
-import { despacharPropuestaDelModelo } from './lib/propuestas';
+import { despacharPropuestaDelModelo, trazaDePropuesta } from './lib/propuestas';
 import { TOOL_CATALOG, createHelpManualFile } from './data/herramientas-catalogo';
 import {
   apartarArchivosRetirados,
@@ -710,12 +710,7 @@ export default function App() {
             );
             if (despacho) {
               updateActiveCampaign((c) => ({ ...c, propuestas: [...(c.propuestas ?? []), despacho.propuesta] }));
-              toolTraces.push({
-                toolName: call.name,
-                label: `Propuesta (${despacho.propuesta.tipo})`,
-                status: 'ok',
-                summary: despacho.respuestaAlModelo,
-              });
+              toolTraces.push(trazaDePropuesta(call.name, despacho));
               resultSteps.push({
                 type: 'function_result',
                 call_id: call.id,

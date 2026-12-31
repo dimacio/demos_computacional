@@ -1,4 +1,5 @@
 import type {
+  ChatToolTrace,
   IonizableGroupType,
   ProtonationDeclaration,
   ProtonationStateChoice,
@@ -520,6 +521,10 @@ export function normalizarPropuestas(crudo: unknown): { propuestas: Propuesta[];
 
 const FUNCIONES_QUE_PROPONEN = new Set(['proponer_ionizacion', 'proponer_criterio', 'proponer_regla']);
 
+/** Máximo de caracteres por campo de texto libre que manda el modelo. */
+export const TOPE_TEXTO_LIBRE = 4000;
+const CAMPOS_DE_TEXTO_LIBRE = ['motivo', 'titulo', 'queControlar', 'errorQueEvita', 'valor', 'clave'] as const;
+
 /**
  * Convierte la lista `[{grupo, estado}]` que manda el modelo al `Record` que
  * espera `crearPropuestaIonizacion`. Devuelve `null` y los problemas si la lista
@@ -559,8 +564,28 @@ export function despacharPropuestaDelModelo(
   ahora: string
 ): { propuesta: Propuesta; respuestaAlModelo: string } | null {
   if (!FUNCIONES_QUE_PROPONEN.has(llamada.name)) return null;
-  const args = esObjeto(llamada.args) ? llamada.args : {};
+  const crudos = esObjeto(llamada.args) ? llamada.args : {};
   const problemas: string[] = [];
+
+  // Omitir es saltear el control y lo decide sólo el usuario: un campo con
+  // cualquier nombre que lo sugiera invalida la propuesta, aunque lo demás valga.
+  // «omis» cubre «omision»/«motivoOmision», que no contienen «omit».
+  for (const k of Object.keys(crudos)) {
+    if (/omit|omis|bypass/i.test(k)) problemas.push(`la IA no puede proponer omitir (campo recibido: ${k}).`);
+  }
+
+  // Tope por campo de texto libre: se informa cuántos caracteres llegaron y se guarda recortado.
+  const args: Record<string, unknown> = { ...crudos };
+  for (const campo of CAMPOS_DE_TEXTO_LIBRE) {
+    const v = args[campo];
+    if (typeof v === 'string' && v.length > TOPE_TEXTO_LIBRE) {
+      problemas.push(
+        `el campo «${campo}» trae ${v.length} caracteres y el máximo es ${TOPE_TEXTO_LIBRE}; se guardó recortado.`
+      );
+      args[campo] = v.slice(0, TOPE_TEXTO_LIBRE);
+    }
+  }
+
   const motivo = typeof args.motivo === 'string' ? args.motivo.trim() : '';
   if (!motivo) problemas.push('falta el motivo de la propuesta.');
 
@@ -608,4 +633,20 @@ export function despacharPropuestaDelModelo(
       ? `Propuesta registrada (id ${propuesta.id}). Queda pendiente de que el usuario la confirme; no se aplicó nada.`
       : `Propuesta inválida, registrada (id ${propuesta.id}): ${propuesta.notaResolucion}`;
   return { propuesta, respuestaAlModelo };
+}
+
+/**
+ * Traza que el chat muestra de una llamada de propuesta. Una propuesta inválida
+ * figura como error: no se registró nada que el usuario pueda confirmar.
+ */
+export function trazaDePropuesta(
+  toolName: string,
+  despacho: { propuesta: Propuesta; respuestaAlModelo: string }
+): ChatToolTrace {
+  return {
+    toolName,
+    label: `Propuesta (${despacho.propuesta.tipo})`,
+    status: despacho.propuesta.estado === 'invalida' ? 'error' : 'ok',
+    summary: despacho.respuestaAlModelo,
+  };
 }
