@@ -10,7 +10,7 @@ Desde el 31-dic-2026 el trabajo de este repositorio se orienta a **problemas de 
 
 - **Qué sirve de lo que ya hay:** la geometría 3D y la minimización con MMFF94 (OpenChemLib) y el cálculo electrónico con GFN2-xTB (occjs), los dos contrastados contra una implementación independiente (ver la tabla de estado), y el harness: procedencia con hash, auditoría por contenido y cita por archivo.
 - **Qué no existe todavía:** ninguna herramienta de solubilidad. No está decidido qué método se usa ni contra qué datos experimentales se valida; cuando se decida, entra con las mismas reglas que los motores: referencia externa citada en el test y tolerancia declarada antes de correr.
-- **Qué quedó de la etapa anterior:** el harness de campañas (árbol de archivos con casillas de contexto, inspector, chat con herramientas, auditoría por contenido y el archivo de criterios en TOML). Los umbrales de `criterios_campana.toml` son los de la etapa anterior y hoy no gobiernan ningún control: quedan pendientes de rehacer para solubilidad.
+- **Qué quedó de la etapa anterior:** el harness de campañas (árbol de archivos con casillas de contexto, inspector, chat con herramientas y auditoría por contenido). Los criterios de go/no-go en TOML también salieron: todos sus umbrales eran de la etapa anterior y ya no gobernaban ningún control. Si la solubilidad necesita criterios configurables, se escriben de nuevo.
 
 ## Estado: qué se puede usar y qué no
 
@@ -21,7 +21,7 @@ Al leer el código exportado se encontró que cinco herramientas no corrían el 
 | Geometría 3D | MMFF94 | **Reemplazado:** confórmero de OpenChemLib minimizado con MMFF94 (`ForceFieldMMFF94`) | `src/engines/ocl3d.ts` |
 | Minimizar | `MMFF94_steepest_descent_140_steps` | **Reemplazado:** MMFF94 de OpenChemLib; si no converge, falla | `src/engines/ocl3d.ts` |
 | Energías electrónicas | «GFN2-xTB proxy local» | **Reemplazado:** GFN2-xTB real (occjs 0.9.7) sobre la geometría MMFF94, con la carga formal de la estructura; si el SCF no converge no informa HOMO ni LUMO | `src/engines/xtb.ts` |
-| Preparación de archivos para acoplamiento | Cargas Gasteiger o Mulliken | **Quitada** (#19): sólo servía para el acoplamiento, que se descartó. Con ella salió el motor de Open Babel (WebAssembly) | antes en `src/engines/obabel.ts` y `public/lib/openbabel/` |
+| Preparación de archivos para acoplamiento | Cargas Gasteiger o Mulliken | **Reemplazada primero y quitada después.** El 31-dic-2026 se reemplazó por Open Babel real (WebAssembly, en su propio worker) sobre la geometría MMFF94, contrastado átomo por átomo contra Open Babel 3.1.0 nativo (ibuprofeno a pH 7,4 y 2,0, y benceno); la opción Mulliken se había quitado porque ningún motor la calculaba. Ese mismo día, con el acoplamiento descartado, quedó sin consumidor y salió entera (#19) junto con el motor de Open Babel | antes en `src/engines/obabel.ts` y `public/lib/openbabel/` |
 | Acoplamiento molecular | «VINA 1.2.3 (Motor compatible en navegador)» | **Quitado** (#16, #19): era una función de puntaje reescrita en TypeScript, no AutoDock Vina. Se fue con todo lo que dependía de él (lectura de resultados, clusters, interacciones, mapa de contactos, control nulo, ranking, interlocks de campaña y selección para dinámica molecular) | antes en `src/lib/chemistry.ts` y `src/lib/interlocks.ts` |
 
 Lo que sí funciona como dice y no depende de esos motores: la procedencia con hash, el auditor que contrasta el nombre de un archivo con su contenido, la cita por archivo y línea, el visor 3D (3Dmol.js) y el chat con herramientas.
