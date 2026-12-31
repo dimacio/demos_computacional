@@ -149,6 +149,10 @@ describe('F2 con los motores reales: el experimento se puede repetir y guardar c
     expect(rep.pasos.map((p) => p.estado)).toEqual(['ok']);
     expect(rep.pasos[0].entradaArchivo).toEqual({ nombre: 'etanol_conf3d_rep1.mol', sha256: sha(repReal.bytes) });
     expect(rep.pasos[0].comparacion!.every((x) => x.identico)).toBe(true);
+    // F8: la salida de la repetición está en la campaña con el nombre y el hash que registra el paso.
+    const enArbol = r.campana.files.filter((f) => f.name === rep.pasos[0].salida!.nombre);
+    expect(enArbol.map((f) => f.sha256)).toEqual([rep.pasos[0].salida!.sha256]);
+    expect(rep.pasos[0].salida!.nombre).toBe('etanol_conf3d_rep1_minimizado_rep2.mol');
 
     // El experimento de la muestra no quedó sin poder repetirse.
     const raiz = leido(c.files, 'etanol.experimento.toml');
