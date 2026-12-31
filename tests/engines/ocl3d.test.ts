@@ -9,21 +9,30 @@ import {
   type Geometry3D,
 } from '../../src/engines/ocl3d';
 
-// Valores esperados: NUNCA salen de este módulo. Fuentes externas:
-//  - Benceno, r(C–C) = 1,397 Å (experimental, NIST CCCBDB «Experimental
-//    geometry», benceno D6h; también CRC Handbook, «Bond lengths in organic
-//    compounds»: C–C aromático 1,395–1,399 Å).
-//  - Etano, r(C–C) = 1,526 Å (equilibrio, Harmony et al., J. Phys. Chem. Ref.
-//    Data 1979; NIST CCCBDB) y ∠HCH = 107,7° (NIST CCCBDB, etano).
-// Tolerancias declaradas ANTES de correr:
-//  - C–C aromático: 1,397 ± 0,02 Å (MMFF94 reproduce longitudes de enlace
-//    con error típico < 0,02 Å: Halgren, J. Comput. Chem. 1996, 17, 490).
-//  - C–C alifático: 1,50–1,54 Å (1,526 ± 0,014 Å, misma justificación).
-//  - ∠HCH: 105°–112° (107,7° experimental; los ángulos de MMFF94 se
-//    desvían típicamente < 2°, y el rango deja margen de 3 a 4°).
-const BENCENO_CC = { min: 1.38, max: 1.41 };
-const ETANO_CC = { min: 1.5, max: 1.54 };
-const ETANO_HCH = { min: 105, max: 112 };
+// Qué se valida acá: la IMPLEMENTACIÓN de MMFF94 de OpenChemLib, no el campo de
+// fuerzas contra el experimento. Por eso la referencia de la geometría
+// minimizada es otra implementación independiente del mismo método:
+//   RDKit 2026.09.3, AllChem.MMFFOptimizeMolecule(m, mmffVariant='MMFF94',
+//   maxIters=2000) tras EmbedMolecule(randomSeed=42) sobre la molécula con H,
+//   convergido en ambos casos (valores provistos por la revisión de la Tarea 1):
+//     benceno  C–C (las seis iguales) = 1,3948 Å
+//     etano    C–C = 1,5121 Å ; H–C–H = 108,35°
+// Tolerancias declaradas antes de correr: ±0,005 Å y ±0,5°. Dos optimizadores
+// distintos que llegan al mismo mínimo del mismo campo de fuerzas sólo difieren
+// por el criterio de convergencia del gradiente, que mueve las longitudes en
+// el orden de 1e-3 Å.
+const REF_RDKIT = { bencenoCC: 1.3948, etanoCC: 1.5121, etanoHCH: 108.35 };
+const TOL_LONGITUD = 0.005;
+const TOL_ANGULO = 0.5;
+
+// Un confórmero SIN minimizar no es una geometría MMFF94, así que no se le
+// exigen esos valores. Sólo plausibilidad química (el rango ancho de la
+// literatura para el tipo de enlace: C–C aromático 1,36–1,43 Å, C–C sp3
+// 1,48–1,56 Å, H–C–H cercano al tetraédrico 105°–112°). Esto no prueba que el
+// confórmero esté bien relajado: eso lo prueba minimizeMmff94 más abajo.
+const CRUDO_BENCENO_CC = { min: 1.36, max: 1.43 };
+const CRUDO_ETANO_CC = { min: 1.48, max: 1.56 };
+const CRUDO_ETANO_HCH = { min: 105, max: 112 };
 
 beforeAll(async () => {
   await registerOclResources();
@@ -54,6 +63,20 @@ function enlaces(g: Geometry3D): Array<[number, number]> {
   for (let b = 0; b < m.getAllBonds(); b++) out.push([m.getBondAtom(0, b), m.getBondAtom(1, b)]);
   return out;
 }
+/** Los seis ángulos H–C–H del etano (tres por carbono). */
+function angulosHCH(g: Geometry3D): number[] {
+  const en = enlaces(g);
+  const out: number[] = [];
+  for (const c of [0, 1]) {
+    const hs = en
+      .filter(([i, j]) => i === c || j === c)
+      .map(([i, j]) => (i === c ? j : i))
+      .filter((k) => g.atomicNumbers[k] === 1);
+    expect(hs).toHaveLength(3);
+    for (let a = 0; a < 3; a++) for (let b = a + 1; b < 3; b++) out.push(angulo(g, hs[a], c, hs[b]));
+  }
+  return out;
+}
 function ccBonds(g: Geometry3D): number[] {
   return enlaces(g)
     .filter(([i, j]) => g.atomicNumbers[i] === 6 && g.atomicNumbers[j] === 6)
@@ -61,7 +84,7 @@ function ccBonds(g: Geometry3D): number[] {
 }
 
 describe('generateConformer', () => {
-  test('benceno: 12 átomos y seis C–C aromáticos en 1,38–1,41 Å', () => {
+  test('benceno (sin minimizar): 12 átomos y seis C–C plausibles para un aromático', () => {
     const g = generateConformer('c1ccccc1', 42);
     expect(g.atomicNumbers.filter((z) => z === 6)).toHaveLength(6);
     expect(g.atomicNumbers.filter((z) => z === 1)).toHaveLength(6);
@@ -69,36 +92,24 @@ describe('generateConformer', () => {
     const cc = ccBonds(g);
     expect(cc).toHaveLength(6);
     for (const d of cc) {
-      expect(d).toBeGreaterThanOrEqual(BENCENO_CC.min);
-      expect(d).toBeLessThanOrEqual(BENCENO_CC.max);
+      expect(d).toBeGreaterThanOrEqual(CRUDO_BENCENO_CC.min);
+      expect(d).toBeLessThanOrEqual(CRUDO_BENCENO_CC.max);
     }
   });
 
-  test('etano: 8 átomos, C–C 1,50–1,54 Å y ángulos H–C–H 105°–112°', () => {
+  test('etano (sin minimizar): 8 átomos, C–C y H–C–H plausibles', () => {
     const g = generateConformer('CC', 42);
     expect(g.atomicNumbers).toHaveLength(8);
     const cc = ccBonds(g);
     expect(cc).toHaveLength(1);
-    expect(cc[0]).toBeGreaterThanOrEqual(ETANO_CC.min);
-    expect(cc[0]).toBeLessThanOrEqual(ETANO_CC.max);
-    // para cada carbono, los tres H vecinos
-    const en = enlaces(g);
-    let nAngulos = 0;
-    for (const c of [0, 1]) {
-      const hs = en
-        .filter(([i, j]) => i === c || j === c)
-        .map(([i, j]) => (i === c ? j : i))
-        .filter((k) => g.atomicNumbers[k] === 1);
-      expect(hs).toHaveLength(3);
-      for (let a = 0; a < 3; a++)
-        for (let b = a + 1; b < 3; b++) {
-          const ang = angulo(g, hs[a], c, hs[b]);
-          expect(ang).toBeGreaterThanOrEqual(ETANO_HCH.min);
-          expect(ang).toBeLessThanOrEqual(ETANO_HCH.max);
-          nAngulos++;
-        }
+    expect(cc[0]).toBeGreaterThanOrEqual(CRUDO_ETANO_CC.min);
+    expect(cc[0]).toBeLessThanOrEqual(CRUDO_ETANO_CC.max);
+    const angs = angulosHCH(g);
+    expect(angs).toHaveLength(6);
+    for (const ang of angs) {
+      expect(ang).toBeGreaterThanOrEqual(CRUDO_ETANO_HCH.min);
+      expect(ang).toBeLessThanOrEqual(CRUDO_ETANO_HCH.max);
     }
-    expect(nAngulos).toBe(6);
   });
 
   test('SMILES vacío o inválido tiran EngineError de ocl', () => {
@@ -141,26 +152,40 @@ describe('generateConformer', () => {
 });
 
 describe('minimizeMmff94', () => {
-  test('benceno con un carbono corrido 0,3 Å: baja la energía y los C–C vuelven al rango', () => {
+  test('benceno con un carbono corrido 0,3 Å: baja la energía y los C–C coinciden con RDKit MMFF94', () => {
     const g = generateConformer('c1ccccc1', 42);
     const m = Molecule.fromMolfile(g.molfile);
-    // corre el átomo 0 (un carbono) 0,3 Å en x
-    m.setAtomX(0, m.getAtomX(0) + 0.3);
+    m.setAtomX(0, m.getAtomX(0) + 0.3); // corre un carbono
     const roto = m.toMolfile();
-    const distorsionado = ccBonds({ ...g, molfile: roto, xyz: coordsDe(roto) });
-    // el control de que la distorsión existe: algún C–C sale del rango
-    expect(distorsionado.some((d) => d < BENCENO_CC.min || d > BENCENO_CC.max)).toBe(true);
+    // control: la distorsión existe (algún C–C se aparta de la referencia más que la tolerancia)
+    const antes = ccBonds({ ...g, molfile: roto, xyz: coordsDe(roto) });
+    expect(antes.some((d) => Math.abs(d - REF_RDKIT.bencenoCC) > 0.05)).toBe(true);
 
     const r = minimizeMmff94(roto);
     expect(r.finalEnergy).toBeLessThan(r.initialEnergy);
     expect(r.converged).toBe(true);
-    expect(r.iterations).toBeGreaterThan(0);
+    expect(r.iterationsUpperBound).toBeGreaterThan(0);
     const cc = ccBonds(r.geometry);
     expect(cc).toHaveLength(6);
-    for (const d of cc) {
-      expect(d).toBeGreaterThanOrEqual(BENCENO_CC.min);
-      expect(d).toBeLessThanOrEqual(BENCENO_CC.max);
+    for (const d of cc) expect(Math.abs(d - REF_RDKIT.bencenoCC)).toBeLessThanOrEqual(TOL_LONGITUD);
+  });
+
+  test('etano minimizado: C–C y H–C–H coinciden con RDKit MMFF94', () => {
+    const r = minimizeMmff94(generateConformer('CC', 42).molfile);
+    expect(r.converged).toBe(true);
+    const cc = ccBonds(r.geometry);
+    expect(Math.abs(cc[0] - REF_RDKIT.etanoCC)).toBeLessThanOrEqual(TOL_LONGITUD);
+    for (const ang of angulosHCH(r.geometry)) {
+      expect(Math.abs(ang - REF_RDKIT.etanoHCH)).toBeLessThanOrEqual(TOL_ANGULO);
     }
+  });
+
+  test('con un tope de iteraciones que no alcanza, converged es false', () => {
+    const g = generateConformer('CCCCCCCCCCCC', 42);
+    const m = Molecule.fromMolfile(g.molfile);
+    for (let i = 0; i < m.getAllAtoms(); i++) m.setAtomX(i, m.getAtomX(i) * 1.3); // estira todo
+    const r = minimizeMmff94(m.toMolfile(), { maxIterations: 1 });
+    expect(r.converged).toBe(false);
   });
 
   test('devuelve la geometría con hidrógenos, carga y SMILES', () => {

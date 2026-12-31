@@ -26,11 +26,11 @@ export type Mmff94Result = {
   /** kcal/mol, después de minimizar. */
   finalEnergy: number;
   /**
-   * Cota superior de las iteraciones usadas, con resolución de
+   * Cota superior de las iteraciones usadas (no el número exacto), con resolución de
    * `PASO_ITERACIONES`: OpenChemLib no expone el número exacto, sólo el
    * código de retorno, así que se minimiza por tramos.
    */
-  iterations: number;
+  iterationsUpperBound: number;
   /** `true` si OpenChemLib devolvió 0 (gradiente y energía bajo tolerancia). */
   converged: boolean;
 };
@@ -124,7 +124,8 @@ export function generateConformer(smiles: string, seed: number): Geometry3D {
 }
 
 /** Minimiza con MMFF94 un molfile 3D. */
-export function minimizeMmff94(molfile: string): Mmff94Result {
+export function minimizeMmff94(molfile: string, opts: { maxIterations?: number } = {}): Mmff94Result {
+  const tope = opts.maxIterations ?? MAX_ITERACIONES;
   exigirRecursos();
   let mol: Molecule;
   try {
@@ -149,7 +150,7 @@ export function minimizeMmff94(molfile: string): Mmff94Result {
   let iterations = 0;
   let codigo = 1;
   try {
-    while (codigo !== 0 && iterations < MAX_ITERACIONES) {
+    while (codigo !== 0 && iterations < tope) {
       codigo = ff.minimise({ maxIts: PASO_ITERACIONES });
       iterations += PASO_ITERACIONES;
     }
@@ -164,7 +165,7 @@ export function minimizeMmff94(molfile: string): Mmff94Result {
     geometry: aGeometria(mol, smiles),
     initialEnergy,
     finalEnergy,
-    iterations,
+    iterationsUpperBound: iterations,
     converged: codigo === 0,
   };
 }

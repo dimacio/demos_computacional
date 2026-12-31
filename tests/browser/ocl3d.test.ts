@@ -3,8 +3,9 @@ import { Molecule } from 'openchemlib';
 import { generateConformer, minimizeMmff94, registerOclResources } from '../../src/engines/ocl3d';
 
 // Ruta de registro del navegador: pide public/lib/ocl/resources.json a la propia app.
-// Valor esperado externo: C–C del benceno 1,397 Å (NIST CCCBDB, geometría
-// experimental); tolerancia ±0,02 Å (error típico de MMFF94, Halgren 1996).
+// Referencia externa: RDKit 2026.09.3, MMFFOptimizeMolecule(mmffVariant='MMFF94',
+// maxIters=2000) tras EmbedMolecule(randomSeed=42): C–C del benceno = 1,3948 Å.
+// Tolerancia ±0,005 Å (criterio de convergencia de dos optimizadores distintos).
 test('en el navegador: registra recursos y minimiza benceno con MMFF94', async () => {
   await registerOclResources();
   const g = generateConformer('c1ccccc1', 42);
@@ -22,8 +23,8 @@ test('en el navegador: registra recursos y minimiza benceno con MMFF94', async (
       r.geometry.xyz[3 * i + 1] - r.geometry.xyz[3 * j + 1],
       r.geometry.xyz[3 * i + 2] - r.geometry.xyz[3 * j + 2],
     );
-    expect(d).toBeGreaterThanOrEqual(1.377);
-    expect(d).toBeLessThanOrEqual(1.417);
+    expect(d).toBeGreaterThanOrEqual(1.3898);
+    expect(d).toBeLessThanOrEqual(1.3998);
     n++;
   }
   expect(n).toBe(6);

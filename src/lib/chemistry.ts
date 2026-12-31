@@ -1,6 +1,6 @@
 import { Molecule, MoleculeProperties } from 'openchemlib';
 import { EngineError } from '../engines/errors';
-import { generateConformer, minimizeMmff94, OCL_METHOD, type Geometry3D } from '../engines/ocl3d';
+import { generateConformer, minimizeMmff94, OCL_METHOD, type Geometry3D, type Mmff94Result } from '../engines/ocl3d';
 import {
   Atom3D,
   ContactCell,
@@ -171,6 +171,17 @@ export function computeDescriptorsFromSmiles(smiles: string): ComputedDescriptor
 
 const CONFORMER_SEED = 42;
 
+/** Una minimización que no convergió no produce un archivo: falla con la causa. */
+function exigirConvergencia(res: Mmff94Result): Mmff94Result {
+  if (!res.converged) {
+    throw new EngineError(
+      'ocl',
+      `MMFF94 no convergió en ${res.iterationsUpperBound} pasos como máximo; no se escribe una geometría a medio minimizar.`
+    );
+  }
+  return res;
+}
+
 function coordsOf(mol: Molecule): number[] {
   const out: number[] = [];
   for (let i = 0; i < mol.getAllAtoms(); i++) out.push(mol.getAtomX(i), mol.getAtomY(i), mol.getAtomZ(i));
@@ -219,21 +230,20 @@ export function generate3DConformerMol(smiles: string, title = 'Ligando_3D'): {
   molBlock: string;
   atoms: Atom3D[];
   bonds: Array<[number, number, number]>;
-  strainEnergy: number;
+  mmff94Energy: number;
 } {
   const inicial = generateConformer(smiles, CONFORMER_SEED);
-  const res = minimizeMmff94(inicial.molfile);
+  const res = exigirConvergencia(minimizeMmff94(inicial.molfile));
   const out = geometryToMolBlock(title, res.geometry, {
     SMILES: res.geometry.smiles,
     METHOD: OCL_METHOD,
-    CONVERGED: res.converged ? 'si' : 'no',
-    STRAIN_ENERGY_KCAL_MOL: res.finalEnergy.toFixed(2),
+    MMFF94_ENERGY_KCAL_MOL: res.finalEnergy.toFixed(2),
   });
   return {
     molBlock: out.molBlock,
     atoms: out.atoms,
     bonds: out.bonds,
-    strainEnergy: Number(res.finalEnergy.toFixed(2)),
+    mmff94Energy: Number(res.finalEnergy.toFixed(2)),
   };
 }
 
@@ -348,8 +358,7 @@ export function minimizeGeometry3D(
   finalEnergy: number;
   deltaEnergy: number;
   rmsdShift: number;
-  iterations: number;
-  converged: boolean;
+  iterationsUpperBound: number;
 } {
   const sinEstructura = () => new Error(`No se pudo leer una estructura de ${sourceName}`);
   let molfile: string;
@@ -375,7 +384,7 @@ export function minimizeGeometry3D(
     }
   }
   const inicial = coordsOf(entrada);
-  const res = minimizeMmff94(molfile);
+  const res = exigirConvergencia(minimizeMmff94(molfile));
   const final = res.geometry.xyz;
   let sq = 0;
   for (let i = 0; i < inicial.length; i++) sq += (final[i] - inicial[i]) ** 2;
@@ -385,7 +394,6 @@ export function minimizeGeometry3D(
   const molBlock = geometryToMolBlock(title, res.geometry, {
     SMILES: smiles || res.geometry.smiles,
     METHOD: OCL_METHOD,
-    CONVERGED: res.converged ? 'si' : 'no',
     INITIAL_ENERGY_KCAL_MOL: res.initialEnergy.toFixed(3),
     FINAL_ENERGY_KCAL_MOL: res.finalEnergy.toFixed(3),
     DELTA_ENERGY_KCAL_MOL: deltaEnergy.toFixed(3),
@@ -398,8 +406,7 @@ export function minimizeGeometry3D(
     finalEnergy: Number(res.finalEnergy.toFixed(3)),
     deltaEnergy: Number(deltaEnergy.toFixed(3)),
     rmsdShift: Number(rmsdShift.toFixed(3)),
-    iterations: res.iterations,
-    converged: res.converged,
+    iterationsUpperBound: res.iterationsUpperBound,
   };
 }
 
