@@ -20,7 +20,7 @@ export const INTERLOCKS_ACTIVOS: readonly InterlockActivo[] = [
     titulo:
       'Estado de ionización declarado por compuesto y pH antes de calcular; la carga que reciben los motores es la declarada',
     siNoSeCumple:
-      'Geometría 3D, minimización y energías electrónicas no corren; el motivo nombra el grupo y los dos estados (dibujado y declarado) o las dos cargas.',
+      'Geometría 3D, minimización y energías electrónicas no corren; el motivo nombra el grupo y los dos estados (dibujado y declarado) o las dos cargas. Una estructura con carga formal y sin grupos ionizables detectados (piridinio, amonio cuaternario) tampoco corre hasta que el usuario confirme su carga total en la ventana: queda como «sin grupos detectados; carga confirmada por el usuario». Una sal o mezcla con especies cargadas (más de un fragmento con carga formal, por ejemplo con su contraión) no se calcula y no admite constancia: se dibuja sólo el ion de interés.',
     gobierna: ['geometry_3d', 'minimize', 'electronic'],
   },
   {

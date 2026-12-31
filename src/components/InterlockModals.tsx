@@ -8,6 +8,7 @@ import type {
 } from '../types/workspace';
 import {
   cargaImplicadaPorProtonacion,
+  construirConstanciaCarga,
   construirDeclaracion,
   construirOmision,
   discrepanciaDeDeclaracion,
@@ -30,6 +31,8 @@ export interface PedidoDeclaracionIonizacion {
   smiles: string;
   cargaEstructura: number;
   grupos: IonizableGroupHit[];
+  /** Carga formal y ningún grupo detectado: se pide constancia de la carga total, sin decisiones por grupo. */
+  requiereConstanciaCarga?: boolean;
   ph: number;
   criteriosArchivo: string | null;
   criteriosSha256: string | null;
@@ -64,11 +67,12 @@ export const DeclaracionIonizacionModal: React.FC<DeclaracionIonizacionModalProp
     setMotivoOmision('');
   }, [pedido]);
 
+  const esConstancia = Boolean(pedido?.requiereConstanciaCarga);
   const completa = pedido ? pedido.grupos.every((g) => Boolean(decisiones[g.type])) : false;
   // Mismo chequeo que el interlock S1 (grupo por grupo y carga total): una
   // declaración que va a bloquear no se puede guardar (corrección I5).
   const { cargaImplicada, discrepancia } = useMemo(() => {
-    if (!pedido || !completa) return { cargaImplicada: null, discrepancia: null };
+    if (!pedido || !completa || esConstancia) return { cargaImplicada: null, discrepancia: null };
     const decl = construirDeclaracion({ ph: pedido.ph, grupos: pedido.grupos, decisiones });
     return {
       cargaImplicada: cargaImplicadaPorProtonacion(decl),
@@ -78,7 +82,7 @@ export const DeclaracionIonizacionModal: React.FC<DeclaracionIonizacionModalProp
         declaracion: decl,
       }),
     };
-  }, [pedido, completa, decisiones]);
+  }, [pedido, completa, esConstancia, decisiones]);
 
   if (!pedido) return null;
 
@@ -88,7 +92,9 @@ export const DeclaracionIonizacionModal: React.FC<DeclaracionIonizacionModalProp
         <div className="px-5 py-3.5 border-b border-[#e2dfd5] flex items-center justify-between gap-2">
           <div>
             <h3 className="font-display text-xs text-[#15130f]">
-              Interlock S1 — Estado de ionización a pH {pedido.ph}
+              {esConstancia
+                ? 'Interlock S1 — Constancia de carga'
+                : `Interlock S1 — Estado de ionización a pH ${pedido.ph}`}
             </h3>
             <p className="text-[11px] text-[#6a665e] font-mono mt-0.5 truncate">
               {pedido.fileName} · {pedido.smiles}
@@ -105,6 +111,16 @@ export const DeclaracionIonizacionModal: React.FC<DeclaracionIonizacionModalProp
             <p className="text-[#15130f] leading-relaxed">{pedido.motivo}</p>
           </div>
 
+          {esConstancia ? (
+            <p className="text-xs text-[#6a665e] leading-relaxed">
+              La estructura tiene carga formal y el catálogo no detecta ningún grupo ionizable (por ejemplo un
+              piridinio o un amonio cuaternario). Confirmá que la especie dibujada, con su carga total{' '}
+              {pedido.cargaEstructura > 0 ? '+' : ''}
+              {pedido.cargaEstructura}, es la que querés calcular: esa es la carga que reciben MMFF94 y GFN2-xTB.
+              La constancia queda registrada en el archivo y en cada resultado, y el criterio es el del archivo{' '}
+              <span className="font-mono text-[#15130f]">{pedido.criteriosArchivo ?? 'sin archivo'}</span>.
+            </p>
+          ) : (
           <p className="text-xs text-[#6a665e] leading-relaxed">
             Declarás el estado de cada grupo a pH {pedido.ph}, el del archivo{' '}
             <span className="font-mono text-[#15130f]">{pedido.criteriosArchivo ?? 'sin archivo'}</span>
@@ -118,6 +134,7 @@ export const DeclaracionIonizacionModal: React.FC<DeclaracionIonizacionModalProp
             coincidir con la que implica tu declaración. La declaración queda registrada en el archivo y en cada
             resultado.
           </p>
+          )}
 
           <div className="space-y-2">
             {pedido.grupos.map((g) => {
@@ -160,13 +177,15 @@ export const DeclaracionIonizacionModal: React.FC<DeclaracionIonizacionModalProp
             })}
           </div>
 
+          {!esConstancia && (
           <p className="text-[11px] text-[#6a665e]">
             La sugerencia sale de un pKa de catálogo aproximado, sin fuente verificada: decidí vos.
           </p>
+          )}
 
           <div className="text-xs font-mono tabular-nums text-[#15130f]">
-            Carga de la estructura: {pedido.cargaEstructura} · carga implicada por la declaración:{' '}
-            {cargaImplicada ?? '—'}
+            Carga de la estructura: {pedido.cargaEstructura}
+            {!esConstancia && <> · carga implicada por la declaración: {cargaImplicada ?? '—'}</>}
           </div>
 
           {completa && discrepancia !== null && (
@@ -221,10 +240,16 @@ export const DeclaracionIonizacionModal: React.FC<DeclaracionIonizacionModalProp
             <button
               type="button"
               disabled={!completa || discrepancia !== null}
-              onClick={() => onDeclarar(construirDeclaracion({ ph: pedido.ph, grupos: pedido.grupos, decisiones }))}
+              onClick={() =>
+                onDeclarar(
+                  esConstancia
+                    ? construirConstanciaCarga({ ph: pedido.ph, carga: pedido.cargaEstructura })
+                    : construirDeclaracion({ ph: pedido.ph, grupos: pedido.grupos, decisiones })
+                )
+              }
               className="px-4 py-2 text-xs font-medium bg-[#684d5e] text-white hover:bg-[#553e4c] disabled:opacity-40"
             >
-              Declarar y calcular
+              {esConstancia ? 'Confirmar la carga y calcular' : 'Declarar y calcular'}
             </button>
           </div>
         </div>

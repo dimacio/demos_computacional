@@ -571,7 +571,7 @@ export function construirOmision(params: {
  */
 export function estructuraParaIonizacion(
   entrada: { smiles: string } | { molfile: string }
-): { smiles: string; cargaFormal: number } {
+): { smiles: string; cargaFormal: number; atomosConCarga: number; fragmentos: number } {
   let mol: Molecule;
   if ('molfile' in entrada) {
     mol = Molecule.fromMolfile(entrada.molfile);
@@ -582,9 +582,54 @@ export function estructuraParaIonizacion(
   }
   if (mol.getAllAtoms() === 0) throw new Error('No se pudo leer una estructura (cero átomos).');
   let cargaFormal = 0;
-  for (let i = 0; i < mol.getAllAtoms(); i++) cargaFormal += mol.getAtomCharge(i);
+  let atomosConCarga = 0;
+  for (let i = 0; i < mol.getAllAtoms(); i++) {
+    const c = mol.getAtomCharge(i);
+    cargaFormal += c;
+    if (c !== 0) atomosConCarga++;
+  }
+  const fragmentos = mol.getFragments().length;
   mol.removeExplicitHydrogens();
-  return { smiles: mol.toIsomericSmiles(), cargaFormal };
+  return { smiles: mol.toIsomericSmiles(), cargaFormal, atomosConCarga, fragmentos };
+}
+
+/** Carga con signo explícito para los motivos: +1, −1 se escribe -1, 0. */
+function cargaConSigno(q: number): string {
+  return q > 0 ? `+${q}` : String(q);
+}
+
+/**
+ * Constancia de carga: el usuario confirma que la especie dibujada, con su carga
+ * total, es la que quiere calcular. Sólo corresponde cuando la estructura tiene
+ * carga formal y el catálogo no detecta ningún grupo ionizable (piridinio,
+ * amonio cuaternario, N-óxido). Queda guardada como una declaración sin grupos.
+ */
+export function construirConstanciaCarga(params: {
+  ph: number;
+  carga: number;
+  ahora?: string;
+}): ProtonationDeclaration {
+  if (!Number.isInteger(params.carga)) throw new Error('La carga total confirmada tiene que ser un número entero.');
+  return {
+    ph: params.ph,
+    groupsDetected: [],
+    decisions: {},
+    declared: true,
+    cargaConfirmada: params.carga,
+    declaredAt: params.ahora ?? new Date().toISOString(),
+  };
+}
+
+/**
+ * ¿La estructura tiene carga formal en algún átomo? (aunque la suma sea 0, como
+ * un N-óxido). Si el llamador no cuenta los átomos, se usa la carga total.
+ */
+export function esSalOMezclaCargada(e: { atomosConCarga?: number; fragmentos?: number }): boolean {
+  return (e.fragmentos ?? 1) > 1 && (e.atomosConCarga ?? 0) > 0;
+}
+
+export function tieneCargaFormal(e: { cargaFormal: number; atomosConCarga?: number }): boolean {
+  return (e.atomosConCarga ?? (e.cargaFormal !== 0 ? 1 : 0)) > 0;
 }
 
 /**
@@ -610,7 +655,7 @@ export interface ResultadoS1 {
  * sale de la estructura, así que la especie declarada tiene que estar dibujada.
  */
 export function evaluarIonizacion(params: {
-  estructura: { smiles: string; cargaFormal: number };
+  estructura: { smiles: string; cargaFormal: number; atomosConCarga?: number; fragmentos?: number };
   declaracion?: ProtonationDeclaration;
   criterios: ResolvedCampaignCriteria;
   ahora?: string;
@@ -633,6 +678,17 @@ export function evaluarIonizacion(params: {
     };
   }
 
+  // Sales y mezclas con especies cargadas: esta versión no las calcula; no hay constancia que lo destrabe.
+  if (esSalOMezclaCargada(estructura)) {
+    return {
+      veredicto: v(
+        'bloquea',
+        `S1: la estructura tiene ${estructura.fragmentos} fragmentos y átomos con carga formal: es una sal o mezcla con especies cargadas y esta versión no la calcula. Dibujá sólo el ion de interés (sin el contraión) y volvé a calcular.`
+      ),
+      grupos: [],
+    };
+  }
+
   // Consumidores de [ionizacion] del archivo de criterios.
   const ph = criterios.criteria.ionizacion.pH;
   const grupos = detectIonizableGroups(estructura.smiles, ph, {
@@ -641,7 +697,9 @@ export function evaluarIonizacion(params: {
   });
   const q = estructura.cargaFormal;
 
-  if (grupos.length === 0) {
+  const pideConstancia = grupos.length === 0 && tieneCargaFormal(estructura);
+
+  if (grupos.length === 0 && !pideConstancia) {
     return {
       veredicto: v('pasa', `S1: sin grupos ionizables detectados; carga de la estructura ${q}.`),
       grupos,
@@ -650,6 +708,15 @@ export function evaluarIonizacion(params: {
   }
 
   if (!declaracion || (!declaracion.declared && !declaracion.bypassed)) {
+    if (pideConstancia) {
+      return {
+        veredicto: v(
+          'bloquea',
+          `S1: la estructura tiene carga formal y ningún grupo ionizable detectado; carga total ${cargaConSigno(q)}. Confirmá que la especie dibujada, con esa carga total, es la que querés calcular (o dejá constancia de que lo omitís) antes de calcular.`
+        ),
+        grupos,
+      };
+    }
     return {
       veredicto: v(
         'bloquea',
@@ -663,7 +730,7 @@ export function evaluarIonizacion(params: {
     return {
       veredicto: v(
         'bloquea',
-        `S1: la declaración de ionización es de otros grupos (${describirGrupos(declaracion.groupsDetected) || 'ninguno'}) y esta estructura tiene ${describirGrupos(grupos)}. Declarala de nuevo para esta estructura.`
+        `S1: la declaración de ionización es de otros grupos (${describirGrupos(declaracion.groupsDetected) || 'ninguno'}) y esta estructura tiene ${describirGrupos(grupos) || 'ninguno'}. Declarala de nuevo para esta estructura.`
       ),
       grupos,
     };
@@ -687,6 +754,28 @@ export function evaluarIonizacion(params: {
       ),
       grupos,
       registro: { estado: 'omitida', ph, cargaEstructura: q, cargaDeclarada: null, cargaUsada: q, declaracion },
+    };
+  }
+
+  if (pideConstancia) {
+    if (declaracion.cargaConfirmada !== q) {
+      return {
+        veredicto: v(
+          'bloquea',
+          declaracion.cargaConfirmada === undefined
+            ? `S1: la estructura tiene carga formal, carga total ${cargaConSigno(q)}, y no hay constancia de carga. Confirmá la especie dibujada o dejá constancia de que la omitís.`
+            : `S1: la constancia confirma carga total ${cargaConSigno(declaracion.cargaConfirmada)} y la estructura dibujada tiene ${cargaConSigno(q)}. Confirmala de nuevo para esta estructura.`
+        ),
+        grupos,
+      };
+    }
+    return {
+      veredicto: v(
+        'pasa',
+        `S1: sin grupos detectados; carga confirmada por el usuario (carga ${cargaConSigno(q)}) a pH ${declaracion.ph}.`
+      ),
+      grupos,
+      registro: { estado: 'carga_confirmada', ph, cargaEstructura: q, cargaDeclarada: q, cargaUsada: q, declaracion },
     };
   }
 

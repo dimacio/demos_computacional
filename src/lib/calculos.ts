@@ -20,6 +20,8 @@ import {
   detectIonizableGroups,
   estructuraParaIonizacion,
   evaluarIonizacion,
+  tieneCargaFormal,
+  esSalOMezclaCargada,
   InterlockError,
   veredicto,
 } from './interlocks';
@@ -77,6 +79,10 @@ export function contextoDeclaracion(
   smiles: string;
   cargaEstructura: number;
   grupos: IonizableGroupHit[];
+  /** Carga formal y ningún grupo detectado: la ventana pide constancia de la carga total. */
+  requiereConstanciaCarga: boolean;
+  /** Sal o mezcla con especies cargadas: S1 la bloquea sin constancia posible; la ventana no puede destrabarla. */
+  bloqueadaPorSal: boolean;
   ph: number;
   criteriosArchivo: string | null;
   criteriosSha256: string | null;
@@ -88,10 +94,13 @@ export function contextoDeclaracion(
       ? estructuraParaIonizacion({ molfile: bytesToText(file.bytes) })
       : estructuraParaIonizacion({ smiles: smilesDeArchivo(file) });
   const ion = criterios.criteria.ionizacion;
+  const grupos = detectIonizableGroups(e.smiles, ion.pH, { pkaMin: ion.pka_min, pkaMax: ion.pka_max });
   return {
     smiles: e.smiles,
     cargaEstructura: e.cargaFormal,
-    grupos: detectIonizableGroups(e.smiles, ion.pH, { pkaMin: ion.pka_min, pkaMax: ion.pka_max }),
+    grupos,
+    bloqueadaPorSal: esSalOMezclaCargada(e),
+    requiereConstanciaCarga: grupos.length === 0 && tieneCargaFormal(e) && !esSalOMezclaCargada(e),
     ph: ion.pH,
     criteriosArchivo: criterios.fileName,
     criteriosSha256: criterios.sha256,
@@ -100,7 +109,7 @@ export function contextoDeclaracion(
 }
 
 function gobernarS1(
-  estructura: { smiles: string; cargaFormal: number },
+  estructura: { smiles: string; cargaFormal: number; atomosConCarga?: number; fragmentos?: number },
   ctx: ContextoCalculo
 ): { criterios: ResolvedCampaignCriteria; v1: VeredictoInterlock; registro: RegistroIonizacion } {
   const criterios = resolveCampaignCriteria(ctx.files);
@@ -172,7 +181,7 @@ export function minimizarGeometria(
   sourceName: string,
   ctx: ContextoCalculo
 ): ReturnType<typeof minimizeGeometry3D> & SalidaGobernada {
-  let estructura: { smiles: string; cargaFormal: number };
+  let estructura: { smiles: string; cargaFormal: number; atomosConCarga?: number; fragmentos?: number };
   let declaracion = ctx.declaracion;
   if (fileKind === 'mol3d') {
     if (!inputText.includes('V2000')) throw new Error(`No se pudo leer una estructura de ${sourceName}`);
