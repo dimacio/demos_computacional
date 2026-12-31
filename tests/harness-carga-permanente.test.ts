@@ -179,6 +179,71 @@ describe('lo que no cambia', () => {
   });
 });
 
+// Ronda de corrección: «por ahora que no entren» (bitácora 31-dic 15:24). Una estructura de
+// MÁS DE UN FRAGMENTO con algún átomo con carga formal (sal o mezcla con especies cargadas)
+// queda bloqueada por S1, sin constancia posible. Fragmentos contados a mano sobre el SMILES
+// (los puntos): C[N+](C)(C)C.[Cl-] tiene 2; [Na+].[Cl-] tiene 2; CCO.c1ccccc1 tiene 2, sin cargas.
+describe('sales y mezclas con especies cargadas: no entran', () => {
+  const SALES = ['C[N+](C)(C)C.[Cl-]', '[Na+].[Cl-]'];
+
+  test.each(SALES)('%s bloquea sin constancia, con motivo de sal o mezcla', async (smiles) => {
+    const files = await criterios();
+    let err: unknown;
+    try {
+      calcularGeometria3D(smiles, 'x', { files });
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(InterlockError);
+    expect((err as InterlockError).regla).toBe('S1');
+    expect((err as InterlockError).message).toMatch(/sal o mezcla con especies cargadas/);
+    expect((err as InterlockError).message).toMatch(/dibujá sólo el ion de interés/i);
+  });
+
+  test.each(SALES)('%s bloquea también con constancia de carga 0 y con omisión', async (smiles) => {
+    const files = await criterios();
+    const constancia = construirConstanciaCarga({ ph: 7.4, carga: 0 });
+    expect(() => calcularGeometria3D(smiles, 'x', { files, declaracion: constancia })).toThrowError(/sal o mezcla/);
+    const omision = construirOmision({ ph: 7.4, grupos: [], motivo: 'prueba' });
+    expect(() => calcularGeometria3D(smiles, 'x', { files, declaracion: omision })).toThrowError(/sal o mezcla/);
+  });
+
+  test.each(SALES)('%s no pide constancia en la ventana (no se abre en modo constancia)', async (smiles) => {
+    const files = await criterios();
+    const ctx = contextoDeclaracion(smi('sal', smiles), 'geometry_3d', files);
+    expect(ctx.requiereConstanciaCarga).toBe(false);
+  });
+
+  test('la electrónica de una sal no llama a xTB', async () => {
+    const files = await criterios();
+    const espia = vi.spyOn(xtb, 'gfn2SinglePoint');
+    try {
+      await expect(calcularElectronica('C[N+](C)(C)C.[Cl-]', { files })).rejects.toThrowError(/sal o mezcla/);
+      expect(espia).not.toHaveBeenCalled();
+    } finally {
+      espia.mockRestore();
+    }
+  });
+
+  test('el catión solo sigue pasando con constancia', async () => {
+    const files = await criterios();
+    expect(() => calcularGeometria3D('C[N+](C)(C)C', 'x', { files })).toThrowError(/carga total \+1/);
+    const res = calcularGeometria3D('C[N+](C)(C)C', 'x', {
+      files,
+      declaracion: construirConstanciaCarga({ ph: 7.4, carga: 1 }),
+    });
+    expect(res.cargaUsada).toBe(1);
+  });
+
+  test('una mezcla neutra de dos fragmentos se comporta como antes (sin ventana, sin_grupos, carga 0)', async () => {
+    const files = await criterios();
+    const res = calcularGeometria3D('CCO.c1ccccc1', 'x', { files });
+    expect(res.ionizacion.estado).toBe('sin_grupos');
+    expect(res.cargaUsada).toBe(0);
+    expect(contextoDeclaracion(smi('mezcla', 'CCO.c1ccccc1'), 'geometry_3d', files).requiereConstanciaCarga).toBe(false);
+  });
+});
+
 describe('la regla está descripta', () => {
   test('el manual, el README y la tabla de reglas activas describen el caso', () => {
     const manual = buildHelpPlainTextForRag();
@@ -189,6 +254,10 @@ describe('la regla está descripta', () => {
       expect(texto).toMatch(/amonio cuaternario|piridinio/);
     }
     expect(manual).toContain('carga confirmada por el usuario');
+    expect(manual).toMatch(/sal o mezcla con especies cargadas/);
+    expect(readme).toMatch(/sal o mezcla con especies cargadas/);
+    expect(`${s1?.siNoSeCumple}`).toMatch(/sal o mezcla con especies cargadas/);
+    expect(readFileSync(join(RAIZ, 'server.ts'), 'utf8')).toMatch(/confirme la carga/);
     expect(readme).toContain('carga confirmada por el usuario');
   });
 });

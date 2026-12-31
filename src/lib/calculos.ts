@@ -21,6 +21,7 @@ import {
   estructuraParaIonizacion,
   evaluarIonizacion,
   tieneCargaFormal,
+  esSalOMezclaCargada,
   InterlockError,
   veredicto,
 } from './interlocks';
@@ -96,7 +97,7 @@ export function contextoDeclaracion(
     smiles: e.smiles,
     cargaEstructura: e.cargaFormal,
     grupos,
-    requiereConstanciaCarga: grupos.length === 0 && tieneCargaFormal(e),
+    requiereConstanciaCarga: grupos.length === 0 && tieneCargaFormal(e) && !esSalOMezclaCargada(e),
     ph: ion.pH,
     criteriosArchivo: criterios.fileName,
     criteriosSha256: criterios.sha256,
@@ -105,7 +106,7 @@ export function contextoDeclaracion(
 }
 
 function gobernarS1(
-  estructura: { smiles: string; cargaFormal: number; atomosConCarga?: number },
+  estructura: { smiles: string; cargaFormal: number; atomosConCarga?: number; fragmentos?: number },
   ctx: ContextoCalculo
 ): { criterios: ResolvedCampaignCriteria; v1: VeredictoInterlock; registro: RegistroIonizacion } {
   const criterios = resolveCampaignCriteria(ctx.files);
@@ -177,7 +178,7 @@ export function minimizarGeometria(
   sourceName: string,
   ctx: ContextoCalculo
 ): ReturnType<typeof minimizeGeometry3D> & SalidaGobernada {
-  let estructura: { smiles: string; cargaFormal: number; atomosConCarga?: number };
+  let estructura: { smiles: string; cargaFormal: number; atomosConCarga?: number; fragmentos?: number };
   let declaracion = ctx.declaracion;
   if (fileKind === 'mol3d') {
     if (!inputText.includes('V2000')) throw new Error(`No se pudo leer una estructura de ${sourceName}`);

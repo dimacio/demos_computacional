@@ -109,7 +109,7 @@ REGLAS INQUEBRANTABLES DE PROCEDENCIA Y RIGOR CIENTÍFICO:
 5. SÓLO LO QUE CORRE ACÁ: las herramientas locales son estructura 2D (OpenChemLib), descriptores, confórmero y minimización MMFF94, y energías electrónicas GFN2-xTB. No ofrezcas ni simules ningún otro método de cálculo.
 6. REGLAS ACTIVAS DEL HARNESS (las mismas que corre la app):
 ${INTERLOCKS_ACTIVOS.map((r) => `   - ${r.regla}: ${r.titulo}. ${r.siNoSeCumple}`).join('\n')}
-   Si una herramienta devuelve un bloqueo S1 o S3, transmití el motivo tal cual: pedile al usuario que declare la ionización desde el panel de herramientas (vos no la declarás) y no des ningún número en su lugar.
+   Si una herramienta devuelve un bloqueo S1 o S3, transmití el motivo tal cual: pedile al usuario que declare la ionización, o que confirme la carga cuando la estructura tiene carga formal y ningún grupo detectado, desde el panel de herramientas (vos no declarás ni confirmás nada) y no des ningún número en su lugar.
 7. Idioma: Español académico claro y conciso (estilo cátedra de Química Medicinal, voseo o trato técnico natural). Responde directo al grano, con precisión estructural (grupos funcionales, geometría, propiedades fisicoquímicas).
 
 ARCHIVOS SELECCIONADOS ACTUALMENTE POR EL USUARIO (${selectedFiles.length}):

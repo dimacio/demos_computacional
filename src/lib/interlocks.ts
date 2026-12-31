@@ -571,7 +571,7 @@ export function construirOmision(params: {
  */
 export function estructuraParaIonizacion(
   entrada: { smiles: string } | { molfile: string }
-): { smiles: string; cargaFormal: number; atomosConCarga: number } {
+): { smiles: string; cargaFormal: number; atomosConCarga: number; fragmentos: number } {
   let mol: Molecule;
   if ('molfile' in entrada) {
     mol = Molecule.fromMolfile(entrada.molfile);
@@ -588,8 +588,9 @@ export function estructuraParaIonizacion(
     cargaFormal += c;
     if (c !== 0) atomosConCarga++;
   }
+  const fragmentos = mol.getFragments().length;
   mol.removeExplicitHydrogens();
-  return { smiles: mol.toIsomericSmiles(), cargaFormal, atomosConCarga };
+  return { smiles: mol.toIsomericSmiles(), cargaFormal, atomosConCarga, fragmentos };
 }
 
 /** Carga con signo explícito para los motivos: +1, −1 se escribe -1, 0. */
@@ -623,6 +624,10 @@ export function construirConstanciaCarga(params: {
  * ¿La estructura tiene carga formal en algún átomo? (aunque la suma sea 0, como
  * un N-óxido). Si el llamador no cuenta los átomos, se usa la carga total.
  */
+export function esSalOMezclaCargada(e: { atomosConCarga?: number; fragmentos?: number }): boolean {
+  return (e.fragmentos ?? 1) > 1 && (e.atomosConCarga ?? 0) > 0;
+}
+
 export function tieneCargaFormal(e: { cargaFormal: number; atomosConCarga?: number }): boolean {
   return (e.atomosConCarga ?? (e.cargaFormal !== 0 ? 1 : 0)) > 0;
 }
@@ -650,7 +655,7 @@ export interface ResultadoS1 {
  * sale de la estructura, así que la especie declarada tiene que estar dibujada.
  */
 export function evaluarIonizacion(params: {
-  estructura: { smiles: string; cargaFormal: number; atomosConCarga?: number };
+  estructura: { smiles: string; cargaFormal: number; atomosConCarga?: number; fragmentos?: number };
   declaracion?: ProtonationDeclaration;
   criterios: ResolvedCampaignCriteria;
   ahora?: string;
@@ -668,6 +673,17 @@ export function evaluarIonizacion(params: {
         criterios.file
           ? `S1: el archivo de criterios ${nombre} no es válido: ${criterios.errors.join(' ')} Corregilo antes de calcular.`
           : `S1: ${criterios.errors.join(' ')} Sin archivo de criterios no se calcula.`
+      ),
+      grupos: [],
+    };
+  }
+
+  // Sales y mezclas con especies cargadas: esta versión no las calcula; no hay constancia que lo destrabe.
+  if (esSalOMezclaCargada(estructura)) {
+    return {
+      veredicto: v(
+        'bloquea',
+        `S1: la estructura tiene ${estructura.fragmentos} fragmentos y átomos con carga formal: es una sal o mezcla con especies cargadas y esta versión no la calcula. Dibujá sólo el ion de interés (sin el contraión) y volvé a calcular.`
       ),
       grupos: [],
     };
