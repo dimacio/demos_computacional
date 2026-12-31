@@ -91,6 +91,15 @@ const CLAVES_PASO_REGISTRADO = [
 
 type Obj = Record<string, unknown>;
 
+/** Claves que no se admiten en un conjunto abierto de claves (`salida.valores`): un objeto de JS no las guarda como un valor más. */
+const CLAVES_PROHIBIDAS = ['__proto__', 'constructor', 'prototype'];
+
+/** Dónde se admite `comparacion`: sólo en un paso `ok` de un experimento que es una repetición. */
+function comparacionNoAdmitida(estado: PasoRegistrado['estado'], origen: OrigenExperimento['tipo']): string | null {
+  if (estado === 'ok' && origen === 'repeticion') return null;
+  return `ninguna clave \`comparacion\` (sólo la lleva un paso en estado ok de una repetición; este paso está en estado ${estado} y el experimento es de origen ${origen})`;
+}
+
 /** Reglas de una entrada de `comparacion`, iguales al leer y al escribir. */
 function problemaDeComparacion(c: { clave: string; original?: number; nuevo?: number; identico: boolean }): { donde: string; esperado: string } | null {
   const hayO = c.original !== undefined;
@@ -278,7 +287,7 @@ class Lector {
     return res;
   }
 
-  pasoRegistrado(v: unknown, ruta: string, propio: number): PasoRegistrado {
+  pasoRegistrado(v: unknown, ruta: string, propio: number, origen: OrigenExperimento['tipo']): PasoRegistrado {
     const { o, paso } = this.pasoMetodo(v, ruta, propio, CLAVES_PASO_REGISTRADO);
     for (const k of ['estado', 'fecha', 'motores', 'criterios', 'veredictos']) {
       if (!(k in o)) this.falla(`${ruta}.${k}`, 'la clave, que falta');
@@ -317,7 +326,10 @@ class Lector {
       const ref = this.archivoRef({ nombre: s.nombre, sha256: s.sha256 }, `${ruta}.salida`);
       const vt = this.tabla(s.valores, `${ruta}.salida.valores`, [], Object.keys(s.valores as Obj));
       const valores: Record<string, number> = {};
-      for (const k of Object.keys(vt)) valores[k] = this.numero(vt, k, `${ruta}.salida.valores`);
+      for (const k of Object.keys(vt)) {
+        if (CLAVES_PROHIBIDAS.includes(k)) this.falla(`${ruta}.salida.valores.${k}`, `un nombre de valor que no sea ${CLAVES_PROHIBIDAS.join(', ')}`);
+        valores[k] = this.numero(vt, k, `${ruta}.salida.valores`);
+      }
       res.salida = { ...ref, valores };
     } else if ('salida' in o) {
       this.falla(`${ruta}.salida`, `ninguna clave \`salida\` (el paso está en estado ${estado})`);
@@ -336,6 +348,8 @@ class Lector {
         if (problema) this.falla(problema.donde ? `${r}.${problema.donde}` : r, problema.esperado);
         return entrada;
       });
+      const noAdmitida = comparacionNoAdmitida(estado, origen);
+      if (noAdmitida) this.falla(`${ruta}.comparacion`, noAdmitida);
     }
     return res;
   }
@@ -377,7 +391,7 @@ export function leerExperimento(texto: string, nombreArchivo: string): Experimen
     creado: L.cadena(raiz, 'creado', ''),
     muestra,
     origen,
-    pasos: L.lista(raiz.pasos, 'pasos').map((p, i) => L.pasoRegistrado(p, `pasos[${i + 1}]`, i + 1)),
+    pasos: L.lista(raiz.pasos, 'pasos').map((p, i) => L.pasoRegistrado(p, `pasos[${i + 1}]`, i + 1, origen.tipo)),
   };
   if ('constanciaR1' in raiz) {
     const c = L.tabla(raiz.constanciaR1, 'constanciaR1', ['fecha', 'diferencias']);
@@ -409,11 +423,13 @@ export function leerMetodo(texto: string, nombreArchivo: string): Metodo {
   });
   if (tipos.length === 0) L.falla('tipoMuestra', 'al menos un tipo de muestra');
   const noLleva = (k: string) => (CLAVES_PASO_REGISTRADO.includes(k) ? `ninguna clave \`${k}\`: un método no lleva declaración ni resultados` : null);
+  const pasos = L.lista(raiz.pasos, 'pasos');
+  if (pasos.length === 0) L.falla('pasos', 'al menos un paso (un método sin pasos no hace nada)');
   const res: Metodo = {
     formato,
     creado: L.cadena(raiz, 'creado', ''),
     tipoMuestra: tipos,
-    pasos: L.lista(raiz.pasos, 'pasos').map((p, i) => L.pasoMetodo(p, `pasos[${i + 1}]`, i + 1, [], noLleva).paso),
+    pasos: pasos.map((p, i) => L.pasoMetodo(p, `pasos[${i + 1}]`, i + 1, [], noLleva).paso),
   };
   if ('derivadoDe' in raiz) res.derivadoDe = L.archivoRef(raiz.derivadoDe, 'derivadoDe');
   return res;
@@ -508,7 +524,16 @@ function exigirFinito(valor: number, archivo: string, clave: string): void {
 function exigirNumerosFinitos(e: Experimento): void {
   e.pasos.forEach((p, i) => {
     const r = `pasos[${i + 1}]`;
-    for (const [k, v] of Object.entries(p.salida?.valores ?? {})) exigirFinito(v, 'experimento', `${r}.salida.valores.${k}`);
+    for (const [k, v] of Object.entries(p.salida?.valores ?? {})) {
+      if (CLAVES_PROHIBIDAS.includes(k)) {
+        throw new ErrorDeFormato('experimento', `${r}.salida.valores.${k}`, `un nombre de valor que no sea ${CLAVES_PROHIBIDAS.join(', ')}`);
+      }
+      exigirFinito(v, 'experimento', `${r}.salida.valores.${k}`);
+    }
+    if (p.comparacion) {
+      const noAdmitida = comparacionNoAdmitida(p.estado, e.origen.tipo);
+      if (noAdmitida) throw new ErrorDeFormato('experimento', `${r}.comparacion`, noAdmitida);
+    }
     (p.comparacion ?? []).forEach((c, j) => {
       const rc = `${r}.comparacion[${j + 1}]`;
       if (c.original !== undefined) exigirFinito(c.original, 'experimento', `${rc}.original`);
@@ -548,6 +573,7 @@ export function serializarExperimento(e: Experimento): string {
 }
 
 export function serializarMetodo(m: Metodo): string {
+  if (m.pasos.length === 0) throw new ErrorDeFormato('método', 'pasos', 'al menos un paso (un método sin pasos no hace nada)');
   const o: Obj = { formato: m.formato, creado: m.creado, tipoMuestra: [...m.tipoMuestra] };
   if (m.derivadoDe) o.derivadoDe = ref(m.derivadoDe);
   o.pasos = m.pasos.map(pasoMetodoPlano);
