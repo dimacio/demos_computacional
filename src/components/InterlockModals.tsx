@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ShieldAlert, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ShieldAlert, Sparkles, X } from 'lucide-react';
 import type {
   IonizableGroupHit,
   IonizableGroupType,
@@ -13,10 +13,16 @@ import {
   construirOmision,
   discrepanciaDeDeclaracion,
 } from '../lib/interlocks';
+import type { PropuestaIonizacion } from '../lib/propuestas';
 
 // Ventana de declaración del interlock S1 (harness, I-019). El usuario declara el
 // estado de ionización de cada grupo detectado o deja constancia, con motivo, de
 // que lo omite. No hay tercera salida: cerrar la ventana no calcula.
+//
+// Con `propuesta` (issue #23) la ventana se abre desde el panel de propuestas:
+// viene completada con lo que propuso la IA y lo dice, el usuario confirma o
+// cambia, y confirmar sólo guarda la declaración (no corre ningún cálculo).
+// Sin `propuesta` se comporta exactamente como antes.
 
 const TIPOS_BASE: ReadonlySet<IonizableGroupType> = new Set<IonizableGroupType>([
   'amina_primaria',
@@ -44,28 +50,36 @@ export interface PedidoDeclaracionIonizacion {
 interface DeclaracionIonizacionModalProps {
   pedido: PedidoDeclaracionIonizacion | null;
   onClose: () => void;
-  onDeclarar: (declaracion: ProtonationDeclaration) => void;
+  /** `nota` sólo llega cuando la ventana se abrió desde una propuesta. */
+  onDeclarar: (declaracion: ProtonationDeclaration, nota?: string) => void;
+  /** Propuesta de la IA que se está revisando; sin ella la ventana es la de siempre. */
+  propuesta?: PropuestaIonizacion;
 }
 
 export const DeclaracionIonizacionModal: React.FC<DeclaracionIonizacionModalProps> = ({
   pedido,
   onClose,
   onDeclarar,
+  propuesta,
 }) => {
   const [decisiones, setDecisiones] = useState<Partial<Record<IonizableGroupType, ProtonationStateChoice>>>({});
   const [motivoOmision, setMotivoOmision] = useState('');
+  const [notaUsuario, setNotaUsuario] = useState('');
 
   useEffect(() => {
     if (!pedido) return;
     const inicial: Partial<Record<IonizableGroupType, ProtonationStateChoice>> = {};
     for (const g of pedido.grupos) {
+      const propuesto = propuesta?.decisions[g.type];
       const previa = pedido.inicial?.decisions[g.type];
-      if (previa) inicial[g.type] = previa;
+      if (propuesto) inicial[g.type] = propuesto;
+      else if (previa) inicial[g.type] = previa;
       else if (!g.ambiguo) inicial[g.type] = g.suggestedState;
     }
     setDecisiones(inicial);
     setMotivoOmision('');
-  }, [pedido]);
+    setNotaUsuario('');
+  }, [pedido, propuesta]);
 
   const esConstancia = Boolean(pedido?.requiereConstanciaCarga);
   const completa = pedido ? pedido.grupos.every((g) => Boolean(decisiones[g.type])) : false;
@@ -110,6 +124,20 @@ export const DeclaracionIonizacionModal: React.FC<DeclaracionIonizacionModalProp
             <ShieldAlert className="w-4 h-4 text-[#a0523a] shrink-0 mt-0.5" />
             <p className="text-[#15130f] leading-relaxed">{pedido.motivo}</p>
           </div>
+
+          {propuesta && (
+            <div className="border border-[#684d5e] bg-[#ffffff] p-3 flex items-start gap-2 text-xs" data-testid="propuesta-ia">
+              <Sparkles className="w-4 h-4 text-[#684d5e] shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="font-medium text-[#684d5e]">Propuesta por la IA</p>
+                <p className="text-[#15130f] leading-relaxed">Motivo de la IA: {propuesta.motivo || 'sin motivo'}</p>
+                <p className="text-[11px] text-[#6a665e]">
+                  Los estados vienen completados con lo propuesto. Revisalos: lo que confirmes queda registrado como
+                  propuesto por la IA y confirmado por vos (o modificado, si cambiás algo).
+                </p>
+              </div>
+            </div>
+          )}
 
           {esConstancia ? (
             <p className="text-xs text-[#6a665e] leading-relaxed">
@@ -203,6 +231,21 @@ export const DeclaracionIonizacionModal: React.FC<DeclaracionIonizacionModalProp
             </div>
           )}
 
+          {propuesta && (
+            <div className="space-y-1.5">
+              <label className="block text-xs text-[#15130f]" htmlFor="nota-propuesta">
+                Nota para el registro (opcional)
+              </label>
+              <textarea
+                id="nota-propuesta"
+                rows={2}
+                value={notaUsuario}
+                onChange={(e) => setNotaUsuario(e.target.value)}
+                className="w-full bg-[#f3f1e8] border border-[#e2dfd5] p-2 text-xs text-[#15130f] focus:outline-none focus:border-[#684d5e]"
+              />
+            </div>
+          )}
+
           <div className="border-t border-[#e2dfd5] pt-3 space-y-1.5">
             <label className="block text-xs text-[#15130f]" htmlFor="motivo-omision">
               Omitir la declaración (queda constancia en el resultado y el auditor lo rechaza)
@@ -222,9 +265,11 @@ export const DeclaracionIonizacionModal: React.FC<DeclaracionIonizacionModalProp
           <button
             type="button"
             disabled={!motivoOmision.trim()}
-            onClick={() =>
-              onDeclarar(construirOmision({ ph: pedido.ph, grupos: pedido.grupos, motivo: motivoOmision }))
-            }
+            onClick={() => {
+              const omision = construirOmision({ ph: pedido.ph, grupos: pedido.grupos, motivo: motivoOmision });
+              if (propuesta) onDeclarar(omision, notaUsuario);
+              else onDeclarar(omision);
+            }}
             className="text-[11px] text-[#a0523a] hover:underline disabled:opacity-40 disabled:no-underline"
           >
             Omitir dejando constancia
@@ -235,21 +280,25 @@ export const DeclaracionIonizacionModal: React.FC<DeclaracionIonizacionModalProp
               onClick={onClose}
               className="px-3 py-2 text-xs text-[#6a665e] hover:text-[#15130f]"
             >
-              Cancelar (no calcula)
+              {propuesta ? 'Cerrar (la propuesta queda pendiente)' : 'Cancelar (no calcula)'}
             </button>
             <button
               type="button"
               disabled={!completa || discrepancia !== null}
-              onClick={() =>
-                onDeclarar(
-                  esConstancia
-                    ? construirConstanciaCarga({ ph: pedido.ph, carga: pedido.cargaEstructura })
-                    : construirDeclaracion({ ph: pedido.ph, grupos: pedido.grupos, decisiones })
-                )
-              }
+              onClick={() => {
+                const decl = esConstancia
+                  ? construirConstanciaCarga({ ph: pedido.ph, carga: pedido.cargaEstructura })
+                  : construirDeclaracion({ ph: pedido.ph, grupos: pedido.grupos, decisiones });
+                if (propuesta) onDeclarar(decl, notaUsuario);
+                else onDeclarar(decl);
+              }}
               className="px-4 py-2 text-xs font-medium bg-[#684d5e] text-white hover:bg-[#553e4c] disabled:opacity-40"
             >
-              {esConstancia ? 'Confirmar la carga y calcular' : 'Declarar y calcular'}
+              {propuesta
+                ? 'Confirmar la declaración'
+                : esConstancia
+                ? 'Confirmar la carga y calcular'
+                : 'Declarar y calcular'}
             </button>
           </div>
         </div>

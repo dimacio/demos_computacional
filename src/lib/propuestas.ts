@@ -234,6 +234,15 @@ function valorEscrito(tomlText: string, seccion: string, clave: string): string 
   return null;
 }
 
+/** Valor que tiene hoy `seccion.clave` en el archivo de criterios que gobierna, o null. */
+export function valorEnCriterios(files: WorkspaceFile[], clave: string): string | null {
+  const criterios = resolveCampaignCriteria(Array.isArray(files) ? files : []);
+  if (!criterios.file) return null;
+  const corte = clave.lastIndexOf('.');
+  if (corte <= 0) return null;
+  return valorEscrito(criterios.rawText, clave.slice(0, corte), clave.slice(corte + 1));
+}
+
 type EvaluacionCriterio =
   | { ok: true; valorActual: string; textoNuevo: string }
   | { ok: false; motivo: string; valorActual: string };

@@ -12,7 +12,7 @@ export const FUNCIONES_PROPUESTA = [
     type: 'function' as const,
     name: 'proponer_ionizacion',
     description:
-      'Registra una propuesta de estado de ionización para un compuesto: un estado por cada grupo ionizable detectado. Sólo queda registrada y pendiente de confirmación del usuario; no modifica ningún archivo ni ninguna declaración.',
+      'Registra una propuesta de estado de ionización para un compuesto: un estado por cada grupo ionizable detectado. Sólo queda registrada y pendiente de confirmación del usuario, que la revisa y la confirma o la rechaza desde «Propuestas» en la interfaz; registrarla no modifica ningún archivo ni ninguna declaración.',
     parameters: {
       type: 'object',
       properties: {
@@ -42,7 +42,7 @@ export const FUNCIONES_PROPUESTA = [
     type: 'function' as const,
     name: 'proponer_criterio',
     description:
-      'Registra una propuesta de nuevo valor numérico para una clave que ya existe en el archivo de criterios de la campaña (p. ej. ionizacion.pH). Sólo queda registrada y pendiente de confirmación del usuario; no modifica el archivo. No se pueden proponer claves nuevas.',
+      'Registra una propuesta de nuevo valor numérico para una clave que ya existe en el archivo de criterios de la campaña (p. ej. ionizacion.pH). Sólo queda registrada y pendiente de confirmación del usuario, que la confirma o la rechaza desde «Propuestas» en la interfaz; registrarla no modifica el archivo. No se pueden proponer claves nuevas.',
     parameters: {
       type: 'object',
       properties: {
@@ -57,7 +57,7 @@ export const FUNCIONES_PROPUESTA = [
     type: 'function' as const,
     name: 'proponer_regla',
     description:
-      'Registra por escrito la idea de una regla de control nueva: qué controlar y qué error evitaría. Es sólo un pedido que queda en el registro de la campaña, pendiente de confirmación del usuario; no agrega ningún control.',
+      'Registra por escrito la idea de una regla de control nueva: qué controlar y qué error evitaría. Es sólo un pedido que queda en el registro de la campaña, pendiente de confirmación del usuario desde «Propuestas» en la interfaz; aunque el usuario la confirme, queda como pedido de desarrollo y no agrega ningún control.',
     parameters: {
       type: 'object',
       properties: {

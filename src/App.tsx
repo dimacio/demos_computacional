@@ -40,7 +40,19 @@ import type { VeredictoInterlock } from './lib/harnessContenido';
 import { DeclaracionIonizacionModal, type PedidoDeclaracionIonizacion } from './components/InterlockModals';
 import { armarArchivoParaModelo } from './lib/contextoArchivos';
 import { verificarHerramientaHabilitada } from './lib/herramientas';
-import { despacharPropuestaDelModelo, trazaDePropuesta } from './lib/propuestas';
+import { despacharPropuestaDelModelo, trazaDePropuesta, type Propuesta } from './lib/propuestas';
+import {
+  aceptarDesdePanel,
+  confirmarDesdeVentana,
+  contarPendientes,
+  guardarDeclaracion,
+  notaS1,
+  prepararRevisionIonizacion,
+  rechazarDesdePanel,
+  reemplazarPropuesta,
+  type PedidoDePropuesta,
+} from './lib/propuestasUi';
+import { PropuestasPanel } from './components/PropuestasPanel';
 import { TOOL_CATALOG, createHelpManualFile } from './data/herramientas-catalogo';
 import {
   apartarArchivosRetirados,
@@ -104,6 +116,10 @@ export default function App() {
   const [pedidoS1, setPedidoS1] = useState<
     (PedidoDeclaracionIonizacion & { payload: ToolRunPayload; fileId: string }) | null
   >(null);
+
+  // Propuestas de la IA (issue #23): el panel y la ventana de S1 abierta desde una propuesta.
+  const [propuestasOpen, setPropuestasOpen] = useState(false);
+  const [pedidoPropuesta, setPedidoPropuesta] = useState<PedidoDePropuesta | null>(null);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -595,18 +611,7 @@ export default function App() {
       if (!activeCampaign || !pedidoS1) return;
       const { payload, fileId, criteriosArchivo, criteriosSha256 } = pedidoS1;
       setPedidoS1(null);
-      const nota = decl.cargaConfirmada !== undefined
-        ? `S1: sin grupos detectados; carga confirmada por el usuario (carga total ${decl.cargaConfirmada > 0 ? '+' : ''}${decl.cargaConfirmada}) a pH ${decl.ph} · criterios ${criteriosArchivo} (SHA-256 ${criteriosSha256?.slice(0, 12) ?? 'ausente'}) · ${decl.declaredAt}.`
-        : decl.declared
-        ? `S1: ionización declarada a pH ${decl.ph} (${Object.entries(decl.decisions)
-            .map(([t, d]) => `${t}=${d}`)
-            .join(', ')}) · criterios ${criteriosArchivo} (SHA-256 ${criteriosSha256?.slice(0, 12) ?? 'ausente'}) · ${decl.declaredAt}.`
-        : `S1: declaración omitida a pH ${decl.ph} (motivo: «${decl.bypassReason}») · ${decl.declaredAt}.`;
-      const files = activeCampaign.files.map((f) =>
-        f.id !== fileId
-          ? f
-          : { ...f, declaracionIonizacion: decl, lineageNotes: [...(f.lineageNotes ?? []), nota] }
-      );
+      const files = guardarDeclaracion(activeCampaign.files, fileId, decl, notaS1(decl, criteriosArchivo, criteriosSha256));
       updateActiveCampaign((c) => ({
         ...c,
         files: c.files.map((f) => (f.id === fileId ? files.find((g) => g.id === fileId) ?? f : f)),
@@ -637,6 +642,103 @@ export default function App() {
       }
     },
     [activeCampaign, updateActiveCampaign, notify]
+  );
+
+  /**
+   * Guarda el resultado de una decisión del usuario sobre una propuesta: los
+   * archivos y la propuesta van juntos, en una sola actualización. Si mientras
+   * tanto la propuesta dejó de estar pendiente o el archivo tocado cambió, no se
+   * guarda nada (la decisión se tomó sobre otra versión).
+   */
+  const guardarDecision = useCallback(
+    (base: WorkspaceFile[], r: { files: WorkspaceFile[]; propuesta: Propuesta }) => {
+      const tocados = r.files.filter((f) => !base.includes(f));
+      updateActiveCampaign((c) => {
+        const actual = (c.propuestas ?? []).find((x) => x.id === r.propuesta.id);
+        if (!actual || actual.estado !== 'pendiente') return c;
+        const intactos = tocados.every((t) => {
+          const antes = base.find((f) => f.id === t.id);
+          const ahora = c.files.find((f) => f.id === t.id);
+          return antes !== undefined && ahora !== undefined && ahora.sha256 === antes.sha256 && ahora.declaracionIonizacion === antes.declaracionIonizacion;
+        });
+        if (!intactos) return c;
+        return {
+          ...c,
+          files: c.files.map((f) => tocados.find((t) => t.id === f.id) ?? f),
+          propuestas: reemplazarPropuesta(c.propuestas, r.propuesta),
+        };
+      });
+    },
+    [updateActiveCampaign]
+  );
+
+  const handleRevisarPropuesta = useCallback(
+    (p: Propuesta) => {
+      if (!activeCampaign || p.tipo !== 'ionizacion' || p.estado !== 'pendiente') return;
+      const base = activeCampaign.files;
+      const r = prepararRevisionIonizacion(p, base, new Date().toISOString());
+      if (!r.ok) {
+        guardarDecision(base, { files: base, propuesta: r.propuesta });
+        notify(`Propuesta inválida: ${r.motivo}`);
+        return;
+      }
+      setPedidoPropuesta(r.pedido);
+    },
+    [activeCampaign, guardarDecision, notify]
+  );
+
+  const handleConfirmarPropuesta = useCallback(
+    (decl: ProtonationDeclaration, nota?: string) => {
+      const pedido = pedidoPropuesta;
+      setPedidoPropuesta(null);
+      if (!activeCampaign || !pedido) return;
+      const p = (activeCampaign.propuestas ?? []).find((x) => x.id === pedido.propuestaId);
+      if (!p || p.tipo !== 'ionizacion' || p.estado !== 'pendiente') return;
+      const base = activeCampaign.files;
+      const r = confirmarDesdeVentana(p, base, decl, nota ?? '', new Date().toISOString());
+      guardarDecision(base, r);
+      notify(
+        r.propuesta.estado === 'aceptada'
+          ? `Declaración guardada en ${p.fileName}; la propuesta quedó aceptada${r.propuesta.modificadaPorUsuario ? ' con tus cambios' : ''}. No corrió ningún cálculo.`
+          : r.propuesta.estado === 'rechazada'
+          ? `Omitiste la declaración: quedó la constancia en ${p.fileName} y la propuesta quedó rechazada.`
+          : `Propuesta inválida, no se guardó nada: ${r.propuesta.notaResolucion}`
+      );
+    },
+    [activeCampaign, pedidoPropuesta, guardarDecision, notify]
+  );
+
+  const handleAceptarPropuesta = useCallback(
+    async (p: Propuesta, nota: string) => {
+      if (!activeCampaign || p.estado !== 'pendiente' || p.tipo === 'ionizacion') return;
+      const base = activeCampaign.files;
+      try {
+        const r = await aceptarDesdePanel(p, base, nota, new Date().toISOString());
+        guardarDecision(base, r);
+        notify(
+          r.propuesta.estado !== 'aceptada'
+            ? `Propuesta inválida, no se aplicó: ${r.propuesta.notaResolucion}`
+            : r.propuesta.tipo === 'criterio'
+            ? `Archivo de criterios cambiado: ${r.propuesta.clave} = ${r.propuesta.valorPropuesto} (SHA-256 ${r.propuesta.sha256Despues?.slice(0, 12)}…).`
+            : 'Propuesta de regla tomada como pedido de desarrollo; no cambia ningún control.'
+        );
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'No se pudo resolver la propuesta.');
+      }
+    },
+    [activeCampaign, guardarDecision, notify]
+  );
+
+  const handleRechazarPropuesta = useCallback(
+    (p: Propuesta, nota: string): string | null => {
+      if (!activeCampaign || p.estado !== 'pendiente') return 'La propuesta ya está resuelta.';
+      const r = rechazarDesdePanel(p, nota, new Date().toISOString());
+      if (!r.ok) return r.error;
+      guardarDecision(activeCampaign.files, { files: activeCampaign.files, propuesta: r.propuesta });
+      notify('Propuesta rechazada; quedó en el registro con tu nota.');
+      return null;
+    },
+    [activeCampaign, guardarDecision, notify]
   );
 
   // Chat coordinator with client-in-the-loop local chemistry function calling!
@@ -911,6 +1013,11 @@ export default function App() {
   }
 
   const activeFile = activeCampaign.files.find((f) => f.id === inspectorTarget?.fileId) ?? null;
+  // Sólo se muestra la ventana de una propuesta que sigue pendiente en la campaña activa.
+  const propuestaEnRevision = (() => {
+    const p = pedidoPropuesta ? activeCampaign.propuestas?.find((x) => x.id === pedidoPropuesta.propuestaId) : undefined;
+    return p?.tipo === 'ionizacion' && p.estado === 'pendiente' ? p : undefined;
+  })();
 
   return (
     <div className="h-screen w-screen flex flex-col bg-[#f3f1e8] text-[#15130f] overflow-hidden">
@@ -993,8 +1100,19 @@ export default function App() {
           </button>
         </nav>
 
-        {/* Zone 3: 1 primary action */}
-        <div className="shrink-0">
+        {/* Zone 3: propuestas de la IA y campañas */}
+        <div className="shrink-0 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setPropuestasOpen(true)}
+            aria-label={`Propuestas de la IA: ${contarPendientes(activeCampaign.propuestas)} pendientes`}
+            className="px-3 py-1.5 text-xs font-medium border border-[#684d5e] text-[#684d5e] hover:bg-[#f3f1e8] transition-colors whitespace-nowrap shrink-0"
+          >
+            Propuestas{' '}
+            <span className="ml-1 inline-block min-w-[1.25rem] px-1 bg-[#684d5e] text-white tabular-nums" data-testid="contador-propuestas">
+              {contarPendientes(activeCampaign.propuestas)}
+            </span>
+          </button>
           <button
             type="button"
             onClick={() => setCampaignModalOpen(true)}
@@ -1179,6 +1297,27 @@ export default function App() {
         onDeclarar={(decl) => void handleDeclararIonizacion(decl)}
       />
 
+      <PropuestasPanel
+        open={propuestasOpen}
+        propuestas={activeCampaign.propuestas ?? []}
+        files={activeCampaign.files}
+        onClose={() => setPropuestasOpen(false)}
+        onRevisar={handleRevisarPropuesta}
+        onAceptar={handleAceptarPropuesta}
+        onRechazar={handleRechazarPropuesta}
+      />
+
+      {/* Ventana de S1 abierta desde una propuesta: confirmar sólo guarda la declaración. */}
+      <DeclaracionIonizacionModal
+        pedido={propuestaEnRevision ? pedidoPropuesta : null}
+        propuesta={propuestaEnRevision}
+        onClose={() => {
+          setPedidoPropuesta(null);
+          notify('La propuesta queda pendiente; no se declaró nada.');
+        }}
+        onDeclarar={handleConfirmarPropuesta}
+      />
+
       <PublicDbModal
         open={publicDbOpen}
         onClose={() => setPublicDbOpen(false)}
@@ -1242,6 +1381,7 @@ export default function App() {
                 Fuentes, no van al chat y ninguna herramienta los lee.
               </p>
               )}
+              {filesOmitted.length > 0 && (
               <ul className="text-[11px] font-mono text-[#6a665e] max-h-24 overflow-y-auto">
                 {filesOmitted.map((o, i) => (
                   <li key={`${o.name}_${i}`}>
@@ -1249,6 +1389,7 @@ export default function App() {
                   </li>
                 ))}
               </ul>
+              )}
               <button
                 type="button"
                 onClick={() => {

@@ -189,6 +189,13 @@ Decisiones de Dimas que cambian qué se construye. No son incidentes; se anotan 
 - **Por qué.** Dimas prevé cambiar más adelante a un motor que maneje mejor las cargas; hasta entonces el control falla del lado seguro.
 - **Qué queda sin poder calcularse.** Los casos de (b). El catálogo heredado tampoco detecta piridinas, imidazoles ni anilinas neutras: se calculan sin ventana.
 
+### 31-dic-2026, 15:52 — La IA puede proponer; nunca aplica (issue #23)
+
+- **Qué se decidió.** Dimas decide que la IA del chat puede proponer declaraciones de ionización, cambios de criterios y reglas nuevas («Las dos», 15:52; «La IA puede proponer reglas»). La IA nunca aplica: cada propuesta queda pendiente hasta que el usuario la acepta o la rechaza. Todo queda registrado —pendiente, aceptada, rechazada o inválida, con motivo— porque el proyecto está en etapa de depuración («Así está bien. Estamos en una etapa de debugging así que mejor que todo quede registrado», 15:54). Diseño: `docs/superpowers/specs/2026-12-31-ia-propone-design.md`.
+- **Qué se construyó.** El registro de propuestas en la campaña (`src/lib/propuestas.ts`), las tres funciones del modelo que sólo registran (`proponer_ionizacion`, `proponer_criterio`, `proponer_regla`) y el panel «Propuestas» de la barra superior, con el contador de pendientes, desde donde el usuario revisa, acepta o rechaza (`src/components/PropuestasPanel.tsx`, `src/lib/propuestasUi.ts`). La propuesta de ionización se revisa en la ventana de S1 de siempre, marcada «Propuesta por la IA»; la de criterio cambia `criterios.toml` sólo si el usuario acepta y el archivo no cambió desde que se propuso; la de regla, aceptada, queda como pedido de desarrollo y no cambia ningún comportamiento.
+- **Qué no puede la IA.** Proponer omitir una declaración (un campo con ese sentido invalida la propuesta), proponer claves nuevas de criterios ni destrabar lo que S1 bloquea por diseño (sales y mezclas con especies cargadas).
+- **Qué queda abierto.** Las reglas propuestas son pedidos: ninguna corre hasta que se programe y se pruebe como S1–S3.
+
 ## Mediciones previas a la etapa 0
 
 Hechas el 31-dic-2026 para saber si los tests del plan se podían correr.

@@ -270,7 +270,35 @@ export const HELP_TOPICS: HelpTopic[] = [
         text: 'Cerrar la ventana de declaración no calcula: el programa nunca sigue en silencio con una carga que nadie declaró.',
       },
     ],
-    seeAlso: ['herramientas_calculo', 'trazabilidad', 'errores_comunes'],
+    seeAlso: ['herramientas_calculo', 'trazabilidad', 'errores_comunes', 'propuestas_ia'],
+  },
+  {
+    id: 'propuestas_ia',
+    chapterId: 'herramientas',
+    chapterTitle: '4. Herramientas de cálculo',
+    title: 'Propuestas de la IA: la IA propone, vos decidís',
+    keywords: ['propuestas', 'ia', 'proponer', 'aceptar', 'rechazar', 'registro', 'ionizacion', 'criterio', 'regla', 'pedido'],
+    summary:
+      'El chat puede registrar tres tipos de propuesta. La IA no aplica ninguna: cada una queda pendiente hasta que la aceptes o la rechaces desde «Propuestas», en la barra superior, y todas quedan en el registro de la campaña.',
+    blocks: [
+      {
+        type: 'bullets',
+        items: [
+          'proponer_ionizacion: la IA propone el estado de cada grupo ionizable detectado de un compuesto, con su motivo. «Revisar» abre la ventana de S1 de siempre, completada con lo propuesto y marcada «Propuesta por la IA». Confirmás o cambiás; confirmar guarda la declaración en el archivo de ligando y no corre ningún cálculo. El linaje del archivo dice quién propuso, quién confirmó y si cambiaste algo. Cerrar la ventana deja la propuesta pendiente; «Omitir dejando constancia» sigue siendo tuyo y, si lo usás, la propuesta queda rechazada («el usuario omitió la declaración»).',
+          'proponer_criterio: la IA propone un valor nuevo para una clave que ya existe en «criterios.toml», con su motivo. Ves la clave, el valor que tenía al proponer, el valor propuesto y el motivo. Si aceptás, el archivo cambia (versión y SHA-256 nuevos) y su linaje registra la propuesta. Si el archivo cambió desde que se propuso, no se aplica: la propuesta pasa a inválida.',
+          'proponer_regla: la IA deja por escrito qué controlar, por qué y qué error evitaría. No cambia ningún comportamiento: «Tomar como pedido de desarrollo» sólo la marca así en el registro; la regla no corre hasta que alguien la programe.',
+          'Para rechazar hace falta una nota; para aceptar, la nota es opcional. Una propuesta resuelta no se puede volver a resolver.',
+          'Antes de aceptar se revalida: si el archivo ya no existe, si el pH de criterios cambió, o si los grupos que muestra la ventana no son los que cubre la propuesta, la propuesta pasa a inválida con el motivo y no se aplica nada.',
+          'La IA no puede proponer omitir una declaración, ni claves nuevas de criterios, ni destrabar una sal que S1 bloquea: lo intenta y queda una propuesta inválida, registrada con el motivo.',
+          'La lista es historial (pendientes, aceptadas, rechazadas e inválidas) y se exporta con la campaña. «Aceptada» dice qué hiciste con la propuesta; lo que está aplicado hoy se lee de los archivos, y cada propuesta lo muestra en su línea «Hoy…».',
+        ],
+      },
+      {
+        type: 'warn',
+        text: 'La IA no aplica nada: proponer no cambia ningún archivo ni ninguna declaración. Sólo vos, desde «Propuestas», aplicás una propuesta.',
+      },
+    ],
+    seeAlso: ['harness', 'trazabilidad'],
   },
   {
     id: 'manual_rag',
