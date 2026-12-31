@@ -170,6 +170,13 @@ Decisiones de Dimas que cambian qué se construye. No son incidentes; se anotan 
 - **Qué se agregó.** El modelo ahora recibe las discrepancias del auditor (`src/lib/contextoArchivos.ts`): es lo que la regla 4 del prompt le exige declarar antes de citar un archivo rechazado, y antes no las veía. Las campañas guardadas antes del recorte se abren filtrando los archivos de tipos retirados, con aviso visible de cuántos y cuáles.
 - **Regla que deja.** Quitar una herramienta no alcanza: hay que seguir el rastro de lo que la configuraba (archivos de criterios, descargas, etiquetas de la interfaz y textos de ayuda), porque es lo que el usuario sigue viendo.
 
+### 31-dic-2026, 17:40 — Ronda 2: los archivos de la etapa anterior no se borran
+
+- **Qué pasó.** La re-revisión marcó un crítico en lo hecho en la ronda 1: filtrar los archivos de tipos retirados al abrir una campaña no alcanzaba, porque cualquier gesto del usuario (marcar una casilla, mandar un mensaje, correr una herramienta) dispara un autoguardado de la campaña ya filtrada. Resultado: se borraban del navegador sin que nadie lo decidiera, y el aviso que decía «no se borraron de tu exportación» era falso.
+- **Qué se hizo.** Los archivos retirados se apartan en el propio registro de la campaña (`archivosRetirados`): no se muestran, no van al chat, no se auditan y ninguna herramienta los toca, pero se guardan y se exportan tal cual. `saveCampaign` además conserva lo que ya estaba guardado aunque el objeto que llega no lo traiga (la app no tiene ninguna forma de borrarlos, así que guardar nunca puede significar borrarlos). El aviso ahora dice la verdad: cuántos, de qué tipos, que siguen guardados acá y en la exportación, y que para abrirlos hace falta la versión anterior (commit 2939505).
+- **Cómo se probó.** En Chromium, contra el IndexedDB real: guardar una campaña vieja, abrirla, editarla (autoguardado), reabrirla y comprobar que el archivo retirado sigue byte a byte; abrir y guardar tres veces sin duplicar ni anidar; el camino de arranque que agrega el manual de ayuda; exportar e importar; y guardar un objeto al que se le sacó el campo.
+- **Regla que deja.** Un filtro de lectura sobre datos que se autoguardan es un borrado diferido. Si algo se oculta pero se conserva, la prueba tiene que ser el viaje completo por el almacenamiento real, no la función pura.
+
 ## Mediciones previas a la etapa 0
 
 Hechas el 31-dic-2026 para saber si los tests del plan se podían correr.
