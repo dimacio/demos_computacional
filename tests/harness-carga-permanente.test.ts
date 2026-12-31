@@ -214,6 +214,26 @@ describe('sales y mezclas con especies cargadas: no entran', () => {
     expect(ctx.requiereConstanciaCarga).toBe(false);
   });
 
+  test('acetato de sodio (sal CON grupo detectado): la ventana no se abre, bloqueada por sal', async () => {
+    const files = await criterios();
+    // CC(=O)[O-].[Na+]: 2 fragmentos (un punto), O con −1 y Na con +1; el carboxilo sí se detecta.
+    const ctx = contextoDeclaracion(smi('acetato_sodio', 'CC(=O)[O-].[Na+]'), 'geometry_3d', files);
+    expect(ctx.grupos.map((g) => g.type)).toEqual(['acido_carboxilico']);
+    expect(ctx.bloqueadaPorSal).toBe(true);
+    expect(() => calcularGeometria3D('CC(=O)[O-].[Na+]', 'x', { files })).toThrowError(/sal o mezcla/);
+    for (const smiles of SALES) {
+      expect(contextoDeclaracion(smi('sal', smiles), 'geometry_3d', files).bloqueadaPorSal).toBe(true);
+    }
+    for (const smiles of ['C[N+](C)(C)C', 'CC(=O)O', 'CCO.c1ccccc1']) {
+      expect(contextoDeclaracion(smi('otra', smiles), 'geometry_3d', files).bloqueadaPorSal).toBe(false);
+    }
+  });
+
+  test('App.tsx no abre la ventana cuando la estructura está bloqueada por sal', () => {
+    const app = readFileSync(join(RAIZ, 'src', 'App.tsx'), 'utf8');
+    expect(app).toMatch(/!ctx\.bloqueadaPorSal/);
+  });
+
   test('la electrónica de una sal no llama a xTB', async () => {
     const files = await criterios();
     const espia = vi.spyOn(xtb, 'gfn2SinglePoint');

@@ -567,7 +567,7 @@ export default function App() {
             files.find((f) => ['smiles', 'mol3d'].includes(f.kind));
           if (lig) {
             const ctx = contextoDeclaracion(lig, payload.tool.id, files);
-            if (ctx.criteriosValidos && (ctx.grupos.length > 0 || ctx.requiereConstanciaCarga)) {
+            if (ctx.criteriosValidos && !ctx.bloqueadaPorSal && (ctx.grupos.length > 0 || ctx.requiereConstanciaCarga)) {
               setPedidoS1({
                 ...ctx,
                 fileName: lig.name,

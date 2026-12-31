@@ -81,6 +81,8 @@ export function contextoDeclaracion(
   grupos: IonizableGroupHit[];
   /** Carga formal y ningún grupo detectado: la ventana pide constancia de la carga total. */
   requiereConstanciaCarga: boolean;
+  /** Sal o mezcla con especies cargadas: S1 la bloquea sin constancia posible; la ventana no puede destrabarla. */
+  bloqueadaPorSal: boolean;
   ph: number;
   criteriosArchivo: string | null;
   criteriosSha256: string | null;
@@ -97,6 +99,7 @@ export function contextoDeclaracion(
     smiles: e.smiles,
     cargaEstructura: e.cargaFormal,
     grupos,
+    bloqueadaPorSal: esSalOMezclaCargada(e),
     requiereConstanciaCarga: grupos.length === 0 && tieneCargaFormal(e) && !esSalOMezclaCargada(e),
     ph: ion.pH,
     criteriosArchivo: criterios.fileName,
