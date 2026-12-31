@@ -12,7 +12,7 @@ export const FUNCIONES_PROPUESTA = [
     type: 'function' as const,
     name: 'proponer_ionizacion',
     description:
-      'Registra una propuesta de estado de ionización para un compuesto: un estado por cada grupo ionizable detectado. Sólo queda registrada y pendiente de confirmación del usuario, que la revisa y la confirma o la rechaza desde «Propuestas» en la interfaz; registrarla no modifica ningún archivo ni ninguna declaración.',
+      'Registra una propuesta de estado de ionización para un compuesto: un estado por cada grupo ionizable detectado. El estado de cada grupo tiene que ser el de la especie que está dibujada en el archivo (carboxilato dibujado C(=O)[O-] se propone desprotonado; el ácido C(=O)O se propone neutro; amina dibujada [NH3+] se propone protonado): si no coincide con lo dibujado, la propuesta queda inválida desde que se registra y la respuesta trae el motivo. Sólo queda registrada y pendiente de confirmación del usuario, que la revisa y la confirma o la rechaza desde «Propuestas» en la interfaz; registrarla no modifica ningún archivo ni ninguna declaración.',
     parameters: {
       type: 'object',
       properties: {

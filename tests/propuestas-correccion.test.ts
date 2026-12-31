@@ -111,16 +111,16 @@ describe('(a) segunda defensa: no se guarda una declaración que S1 bloquearía'
     expect(r.motivo).toBeTruthy();
   });
 
-  test('control: acetato dibujado y declarado desprotonado (cambiando lo propuesto) sí se guarda, modificado', async () => {
+  test('control: acetato dibujado y declarado desprotonado (lo propuesto) sí se guarda, sin modificación', async () => {
     const files = await campana();
-    const p = crearPropuestaIonizacion({ files, fileId: 'f_acetato', decisions: { acido_carboxilico: 'neutro' }, motivo: 'm', ahora: AHORA });
+    const p = crearPropuestaIonizacion({ files, fileId: 'f_acetato', decisions: { acido_carboxilico: 'desprotonado' }, motivo: 'm', ahora: AHORA });
     expect(p.estado).toBe('pendiente');
     const grupos = detectIonizableGroups('CC(=O)[O-]', 7.4, { pkaMin: 6.0, pkaMax: 10.0 });
     const decl = construirDeclaracion({ ph: 7.4, grupos, decisiones: { acido_carboxilico: 'desprotonado' }, ahora: DESPUES });
     const r = confirmarDesdeVentana(p, files, decl, '', DESPUES);
     expect(r.motivo).toBeUndefined();
     expect(r.propuesta.estado).toBe('aceptada');
-    expect((r.files.find((f) => f.id === 'f_acetato')!.lineageNotes ?? []).join('\n')).toContain('(modificada por el usuario)');
+    expect((r.files.find((f) => f.id === 'f_acetato')!.lineageNotes ?? []).join('\n')).not.toContain('(modificada por el usuario)');
   });
 });
 

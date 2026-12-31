@@ -184,16 +184,12 @@ describe('revisar una propuesta de ionización', () => {
     expect(r.pedido.ph).toBe(7.4);
   });
 
-  test('el .mol cuyo molfile no coincide con su SMILES: la propuesta pasa a inválida con el motivo; no hay ventana', async () => {
+  test('el .mol cuyo molfile no coincide con su SMILES: la propuesta es inválida desde que se propone, con el motivo de la lectura del molfile', async () => {
     const files = await campana();
     const p = crearPropuestaIonizacion({ files, fileId: 'f_mol', decisions: { acido_carboxilico: 'neutro' }, motivo: 'm', ahora: AHORA });
-    expect(p.estado).toBe('pendiente'); // se validó con el SMILES de la etiqueta
-    const r = prepararRevisionIonizacion(p, files, DESPUES);
-    expect(r.ok).toBe(false);
-    if (r.ok) return;
-    expect(r.propuesta.estado).toBe('invalida');
-    expect(r.propuesta.notaResolucion).toMatch(/amina_primaria/);
-    expect(r.propuesta.notaResolucion).toMatch(/minimiz/);
+    expect(p.estado).toBe('invalida'); // el SMILES de la etiqueta coincide; el molfile (etilamina) no
+    expect(p.notaResolucion).toMatch(/minimiz/);
+    expect(p.notaResolucion).toMatch(/no decide el estado/);
   });
 
   test('comparación genérica: si la ventana mostraría otros grupos, inválida (contexto sustituido)', async () => {
@@ -245,18 +241,17 @@ describe('confirmar desde la ventana', () => {
     expect(loAplicadoHoy(r.propuesta, r.files)).toMatch(/neutro/);
   });
 
-  test('confirmar con un cambio: aceptada «modificada por el usuario»', async () => {
-    // Ronda de corrección: declarar desprotonado sobre CC(=O)O lo bloquearía S1 y
-    // ya no se guarda (tests/propuestas-correccion.test.ts); el cambio válido es
-    // sobre el acetato dibujado.
+  test('confirmar sobre el acetato dibujado: aceptada, sin «modificada por el usuario»', async () => {
+    // Issue #25: una propuesta que no coincide con lo dibujado es inválida al
+    // proponerla, así que lo que se confirma coincide con lo propuesto.
     const files = [...(await campana()), archivo('f_acetato', 'acetato.smi', 'smiles', 'CC(=O)[O-]\tacetato\n')];
-    const p = crearPropuestaIonizacion({ files, fileId: 'f_acetato', decisions: { acido_carboxilico: 'neutro' }, motivo: 'm', ahora: AHORA });
+    const p = crearPropuestaIonizacion({ files, fileId: 'f_acetato', decisions: { acido_carboxilico: 'desprotonado' }, motivo: 'm', ahora: AHORA });
     const g = detectIonizableGroups('CC(=O)[O-]', 7.4, { pkaMin: 6.0, pkaMax: 10.0 });
     const decl = construirDeclaracion({ ph: 7.4, grupos: g, decisiones: { acido_carboxilico: 'desprotonado' }, ahora: DESPUES });
     const r = confirmarDesdeVentana(p, files, decl, '', DESPUES);
     expect(r.propuesta.estado).toBe('aceptada');
     const nota = (r.files.find((x) => x.id === 'f_acetato')!.lineageNotes ?? []).join('\n');
-    expect(nota).toContain('(modificada por el usuario)');
+    expect(nota).not.toContain('(modificada por el usuario)');
   });
 
   test('omitir dejando constancia: la propuesta queda rechazada con «el usuario omitió la declaración»; la omisión queda en el archivo', async () => {
@@ -290,6 +285,12 @@ describe('la ventana de S1 sin propuesta es la de antes', () => {
 
 describe('manual y README', () => {
   const manual = readFileSync(join(RAIZ, 'src', 'data', 'helpManual.ts'), 'utf8');
+
+  test('el manual no promete cambios del usuario sobre una propuesta de ionización y dice qué se confirma', () => {
+    expect(manual).not.toMatch(/si cambiaste algo/);
+    expect(manual).toMatch(/se confirma el estado de la especie dibujada tal como lo propuso la IA/i);
+  });
+
   const readme = readFileSync(join(RAIZ, 'README.md'), 'utf8');
 
   test('describen las tres propuestas y dicen que la IA no aplica', () => {

@@ -99,8 +99,8 @@ describe('propuesta de ionización: reglas de validez al proponer', () => {
     expect(p.resueltaEn).toBe(AHORA);
   });
 
-  test('glicina con las dos decisiones: pendiente', async () => {
-    const files = await conLigando('glicina', 'NCC(=O)O');
+  test('glicina dibujada como zwitterión con las dos decisiones: pendiente', async () => {
+    const files = await conLigando('glicina', '[NH3+]CC(=O)[O-]');
     const p = crearPropuestaIonizacion({
       files,
       fileId: 'f_glicina',
@@ -171,7 +171,7 @@ describe('propuesta de ionización: reglas de validez al proponer', () => {
     const buena = crearPropuestaIonizacion({
       files,
       fileId: 'f_metilamina',
-      decisions: { amina_primaria: 'protonado' },
+      decisions: { amina_primaria: 'neutro' },
       motivo: 'm',
       ahora: AHORA,
     });

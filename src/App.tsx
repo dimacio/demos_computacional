@@ -714,7 +714,7 @@ export default function App() {
       }
       notify(
         r.propuesta.estado === 'aceptada'
-          ? `Declaración guardada en ${p.fileName}; la propuesta quedó aceptada${r.propuesta.modificadaPorUsuario ? ' con tus cambios' : ''}. No corrió ningún cálculo.`
+          ? `Declaración guardada en ${p.fileName}; la propuesta quedó aceptada. No corrió ningún cálculo.`
           : r.propuesta.estado === 'rechazada'
           ? `Omitiste la declaración: quedó la constancia en ${p.fileName} y la propuesta quedó rechazada.`
           : omision
