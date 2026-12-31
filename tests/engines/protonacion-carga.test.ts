@@ -64,3 +64,52 @@ test('el parent ya cargado: no se compara (la base no es neutra) y se dice', () 
   const r = compararProtonacionConCarga(d, -1.0, -1);
   expect(r.estado).toBe('no_comparable');
 });
+
+// ---- La discrepancia tiene que sobrevivir a una re-auditoría ----
+// App.tsx re-audita todos los archivos (auditFileContent sobre sus bytes) cada
+// vez que se agrega una caja. Por eso la discrepancia no puede vivir sólo en
+// `wf.audit`: va escrita en el propio archivo como `REMARK PROTONATION_CHARGE_CHECK`
+// y el auditor la lee del contenido.
+import { auditFileContent } from '../../src/lib/provenance';
+import { agregarRemarkCargaProtonacion } from '../../src/lib/interlocks';
+
+const PDBQT_BASE = [
+  'REMARK  Name = x',
+  'REMARK  SMILES = CCC(=O)O',
+  'REMARK  CHARGE_MODEL: OpenBabel-percibidas',
+  'REMARK  PH_TRABAJO: 7.4',
+  'REMARK  PROTONATION_STATE: acido_carboxilico=desprotonado',
+  'ROOT',
+  'ATOM      1  C   UNL     1       0.000   0.000   0.000  0.00  0.00    +0.001 C ',
+  'ENDROOT',
+  'TORSDOF 0',
+  '',
+].join('\n');
+
+test('la discrepancia de protonación se deriva del archivo: sobrevive a re-auditar', () => {
+  const d = declaracion([grupo('acido_carboxilico')], { acido_carboxilico: 'desprotonado' });
+  const cmp = compararProtonacionConCarga(d, 0.001, 0);
+  const texto = agregarRemarkCargaProtonacion(PDBQT_BASE, cmp, d.ph, 0.001);
+  const bytes = new TextEncoder().encode(texto);
+  for (let vez = 0; vez < 2; vez++) {
+    const audit = auditFileContent('x.pdbqt', 'pdbqt', bytes);
+    expect(audit.verdict).toBe('rechaza');
+    expect(audit.discrepancies.some((m) => m.includes('Discrepancia de protonación') && m.includes('−1') && m.includes('0,001'))).toBe(true);
+  }
+});
+
+test('sin discrepancia el archivo no cambia y el auditor no inventa nada', () => {
+  const d = declaracion([grupo('acido_carboxilico')], { acido_carboxilico: 'desprotonado' });
+  const cmp = compararProtonacionConCarga(d, -1.001, 0);
+  expect(agregarRemarkCargaProtonacion(PDBQT_BASE, cmp, d.ph, -1.001)).toBe(PDBQT_BASE);
+  expect(auditFileContent('x.pdbqt', 'pdbqt', new TextEncoder().encode(PDBQT_BASE)).discrepancies).toEqual([]);
+});
+
+test('no comparable: queda como hallazgo derivado del archivo, sin rechazar', () => {
+  const d = declaracion([grupo('acido_carboxilico')], { acido_carboxilico: 'desprotonado' });
+  const cmp = compararProtonacionConCarga(d, -1.0, -1);
+  const texto = agregarRemarkCargaProtonacion(PDBQT_BASE, cmp, d.ph, -1.0);
+  const audit = auditFileContent('x.pdbqt', 'pdbqt', new TextEncoder().encode(texto));
+  expect(audit.discrepancies).toEqual([]);
+  expect(audit.findings.some((f) => f.includes('no se contrastó con la protonación'))).toBe(true);
+});

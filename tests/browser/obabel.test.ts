@@ -3,7 +3,8 @@ import referencia from '../fixtures/obabel-referencia.json';
 import ibuprofenoMol from '../fixtures/ibuprofeno-mmff.mol?raw';
 import bencenoMol from '../fixtures/benceno-mmff.mol?raw';
 import { EngineError } from '../../src/engines/errors';
-import { minimizeMmff94, registerOclResources, type Geometry3D } from '../../src/engines/ocl3d';
+import { geometryFromMolfile, type Geometry3D } from '../../src/engines/ocl3d';
+import { registerOclResources } from '../../src/engines/ocl3d';
 import { PDBQT_CHARGE_MODEL, PDBQT_CHARGE_MODEL_DESCRIPCION, ligandToPdbqt } from '../../src/engines/obabel';
 import { preparePdbqtFromLigand } from '../../src/lib/chemistry';
 
@@ -45,12 +46,30 @@ type CasoRef = {
 };
 const casos = referencia.casos as unknown as Record<string, CasoRef>;
 
-// Geometry3D desde el molfile del fixture con el código de la Tarea 1 (sin
-// minimizar: maxIterations 0), para que Open Babel reciba la misma estructura
-// que el nativo.
+// Geometry3D desde el molfile del fixture, SIN minimizar ni regenerar: sólo se
+// lee. Se verifica que las coordenadas que recibe Open Babel son las del fixture
+// (el molfile V2000 trae x, y, z en las columnas 1-30 de cada línea de átomo).
+function coordenadasDelMolfile(molfile: string): number[] {
+  const l = molfile.split('\n');
+  const n = Number(l[3].slice(0, 3));
+  const xyz: number[] = [];
+  for (const linea of l.slice(4, 4 + n)) {
+    xyz.push(Number(linea.slice(0, 10)), Number(linea.slice(10, 20)), Number(linea.slice(20, 30)));
+  }
+  return xyz;
+}
+
 async function geometriaDelFixture(molfile: string): Promise<Geometry3D> {
   await registerOclResources();
-  return minimizeMmff94(molfile, { maxIterations: 0 }).geometry;
+  const g = geometryFromMolfile(molfile);
+  const esperado = coordenadasDelMolfile(molfile);
+  expect(g.xyz).toHaveLength(esperado.length);
+  // Tolerancia 1e-4 Å: el molfile guarda 4 decimales.
+  g.xyz.forEach((v, i) => expect(Math.abs(v - esperado[i])).toBeLessThanOrEqual(1e-4));
+  // Y el molfile que viaja a Open Babel conserva esas coordenadas.
+  const enviado = coordenadasDelMolfile(g.molfile);
+  enviado.forEach((v, i) => expect(Math.abs(v - esperado[i])).toBeLessThanOrEqual(1e-4));
+  return g;
 }
 
 function atomosPdbqt(pdbqt: string): { tipo: string; q: number }[] {
@@ -144,11 +163,10 @@ test('benceno: sin torsiones, átomo por átomo contra Open Babel nativo', async
   compararConReferencia('benceno-pH7.4.nativo.pdbqt', r.pdbqt, r.totalCharge, r.nTorsions);
 }, TIMEOUT_MS);
 
-test('preparePdbqtFromLigand conserva los REMARK del harness y la etiqueta de cargas medida', async () => {
+test('de SMILES a PDBQT con ibuprofeno: REMARK del harness y lo independiente de la geometría contra la referencia', async () => {
   await registerOclResources();
-  // Ácido propiónico: pequeño y de MMFF94 convergente (el ibuprofeno con la semilla 42 no converge en 4000 pasos; ver informe).
-  const smiles = 'CCC(=O)O';
-  const r = await preparePdbqtFromLigand(smiles, 'propionico', {
+  const smiles = 'CC(C)Cc1ccc(C(C)C(=O)O)cc1';
+  const r = await preparePdbqtFromLigand(smiles, 'ibuprofeno', {
     ph: 7.4,
     groupsDetected: [],
     decisions: {},
@@ -161,8 +179,23 @@ test('preparePdbqtFromLigand conserva los REMARK del harness y la etiqueta de ca
   expect(PDBQT_CHARGE_MODEL_DESCRIPCION).toMatch(/Open Babel/);
   expect(r.pdbqtText).toMatch(/^REMARK {2}PH_TRABAJO: 7\.4$/m);
   for (const palabra of ['ROOT', 'ENDROOT', 'TORSDOF']) expect(r.pdbqtText).toContain(palabra);
-  expect(r.totalCharge).toBeGreaterThanOrEqual(-1 - TOL_CARGA_TOTAL);
-  expect(r.totalCharge).toBeLessThanOrEqual(-1 + TOL_CARGA_TOTAL);
+
+  // Esta geometría (confórmero propio de OpenChemLib) no es la del fixture, así
+  // que no hay referencia átomo por átomo. Se comparan sólo magnitudes que no
+  // dependen de las coordenadas: las torsiones y los tipos AutoDock salen del
+  // grafo molecular, y la carga total del número de grupos ionizados a ese pH.
+  // Mismo SMILES que `smiles.ibuprofeno-mmff.mol` del JSON (ChEMBL CHEMBL521).
+  const ref = casos['ibuprofeno-pH7.4.nativo.pdbqt'].cargasPercibidas;
+  expect(torsdof(r.pdbqtText)).toBe(ref.nTorsions);
+  expect(r.nTorsions).toBe(ref.nTorsions);
+  const tipos = atomosPdbqt(r.pdbqtText).map((a) => a.tipo).sort();
+  expect(tipos).toEqual(ref.atoms.map((a) => a.autodockType).sort());
+  // ±0,01: suma de 15 cargas impresas con 3 decimales (redondeo máximo 0,0075).
+  expect(Math.abs(r.totalCharge - ref.totalCharge)).toBeLessThanOrEqual(0.01);
+  console.info(
+    `ibuprofeno de SMILES: TORSDOF ${torsdof(r.pdbqtText)} (ref ${ref.nTorsions}); carga total ${r.totalCharge} (ref ${ref.totalCharge}); ` +
+      `tipos ${tipos.join(',')}`,
+  );
 }, TIMEOUT_MS);
 
 test('molfile vacío o basura: EngineError de obabel, sin PDBQT de reemplazo', async () => {
