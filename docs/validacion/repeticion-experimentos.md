@@ -1,0 +1,59 @@
+# Repetición de un experimento sobre etanol, en el navegador
+
+Medición, no test. Sirve para saber qué da hoy una repetición de tres pasos con los motores reales en Chromium; no valida ningún motor ni fija ninguna tolerancia (el diseño no declara ninguna: la comparación es «idéntico» o «difiere», con los dos valores). El test que la produce (`tests/browser/experimentos-repeticion.browser.test.ts`) afirma sólo la estructura (tres pasos `ok`, tres comparaciones presentes, el experimento nuevo con origen `repeticion`); no afirma que los valores coincidan.
+
+## Condiciones
+
+| Qué | Valor |
+|---|---|
+| Fecha y hora de la corrida que se vuelca acá (UTC) | 2026-12-31T22:35:24Z |
+| Commit del código medido | `4d097ea3cf962c4640b5461c0ed81e878722e0d4` (rama `metodos-experimentos`, último commit de la tarea 6). La medición se hizo con los archivos de la tarea 7 todavía sin commitear; ninguno de ellos cambia lógica de `src/lib/` ni de `src/engines/` (sólo textos del manual y dos comentarios), y el commit que agrega este documento es el siguiente en la rama |
+| Motor de geometría y descriptores | `openchemlib` 9.26.0 (de `MOTORES`, leído de `node_modules`) |
+| Motor electrónico | `@peterspackman/occjs` 0.9.7 (GFN2-xTB; de `MOTORES`) |
+| Navegador | Chromium headless de Playwright, `HeadlessChrome/161.0.8219.4` (User-Agent que informó la propia página: `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/161.0.8219.4 Safari/537.36`); el reporte de Vitest lo nombra `|browser (chromium)|` |
+| Vitest | 5.1.2, Node v22.24.0, Linux x86_64 |
+| Comando exacto | `npx vitest run --project browser tests/browser/experimentos-repeticion.browser.test.ts` |
+| Muestra | `etanol.smi`, `CCO` |
+| Criterios | `criterios.toml` de una campaña nueva (`DEFAULT_CRITERIA_TOML`); pH de trabajo 7,4; etanol no tiene grupos ionizables, S1 pasa sin declaración |
+| Parámetros | por defecto: semilla 42, tope de iteraciones 4000 (registrados en cada paso) |
+
+## Qué se hizo
+
+Original: geometría 3D, minimizar (sobre la salida del paso 1) y energías electrónicas (la entrada que registra el paso 3 es la salida del paso 2, como al correrlas desde el panel en ese orden), cada paso grabado con `registrarPaso`. Después, tres veces seguidas, `repetirExperimento` sobre el mismo experimento original, sin diferencias de R1 (mismos criterios, motores y muestra), de modo que corrió directo. Cada repetición produjo salidas nuevas (`_rep1`, `_rep2`, `_rep3`) y un experimento nuevo con la comparación valor por valor.
+
+## Resultado: valores numéricos de cada paso
+
+Las tres repeticiones se compararon contra el mismo original. «Idéntico» es igualdad estricta (`===`) de cada número, sin tolerancia.
+
+| Paso | Herramienta | Clave | Original | Repetición 1 | Repetición 2 | Repetición 3 | Idéntico en las tres |
+|---|---|---|---|---|---|---|---|
+| 1 | `geometry_3d` | `mmff94Energy` | -1.52 | -1.52 | -1.52 | -1.52 | sí |
+| 1 | `geometry_3d` | `formalCharge` | 0 | 0 | 0 | 0 | sí |
+| 1 | `geometry_3d` | `cargaUsada` | 0 | 0 | 0 | 0 | sí |
+| 2 | `minimize` | `initialEnergy` | -1.517 | -1.517 | -1.517 | -1.517 | sí |
+| 2 | `minimize` | `finalEnergy` | -1.517 | -1.517 | -1.517 | -1.517 | sí |
+| 2 | `minimize` | `deltaEnergy` | 0 | 0 | 0 | 0 | sí |
+| 2 | `minimize` | `rmsdShift` | 0 | 0 | 0 | 0 | sí |
+| 2 | `minimize` | `iterationsUpperBound` | 4000 | 4000 | 4000 | 4000 | sí |
+| 2 | `minimize` | `formalCharge` | 0 | 0 | 0 | 0 | sí |
+| 2 | `minimize` | `cargaUsada` | 0 | 0 | 0 | 0 | sí |
+| 3 | `electronic` | `charge` | 0 | 0 | 0 | 0 | sí |
+| 3 | `electronic` | `nElectrons` | 26 | 26 | 26 | 26 | sí |
+| 3 | `electronic` | `energyHartree` | -11.39128108 | -11.39128108 | -11.39128108 | -11.39128108 | sí |
+| 3 | `electronic` | `iterations` | 10 | 10 | 10 | 10 | sí |
+| 3 | `electronic` | `homoEv` | -11.1019 | -11.1019 | -11.1019 | -11.1019 | sí |
+| 3 | `electronic` | `lumoEv` | 1.1939 | 1.1939 | 1.1939 | 1.1939 | sí |
+| 3 | `electronic` | `gapEv` | 12.2958 | 12.2958 | 12.2958 | 12.2958 | sí |
+| 3 | `electronic` | `dipoleDebye` | 1.793 | 1.793 | 1.793 | 1.793 | sí |
+| 3 | `electronic` | `hardnessEv` | 6.1479 | 6.1479 | 6.1479 | 6.1479 | sí |
+| 3 | `electronic` | `chemicalPotentialEv` | -4.954 | -4.954 | -4.954 | -4.954 | sí |
+
+**Lectura exacta.** Los 20 valores numéricos de los tres pasos (3 + 7 + 10) dieron igual en las tres repeticiones: 60 comparaciones, 0 diferencias. La propia comparación que escribió la app en cada experimento nuevo dice lo mismo (3, 7 y 10 entradas por paso, todas «idéntico», ninguna «ausente»).
+
+## Lo que esta medición no dice
+
+- **Los números que se comparan ya vienen redondeados por la app antes de grabarse**: `mmff94Energy` a 2 decimales, las energías de `minimize` y `rmsdShift` a 3, `energyHartree` a 8, HOMO, LUMO, gap, dureza y potencial químico a 4 y el dipolo a 3 (`src/lib/chemistry.ts`). Una diferencia por debajo de ese redondeo no se vería en la tabla.
+- **Los archivos de salida no son idénticos byte a byte, y se sabe por qué.** Los SHA-256 de las salidas de cada repetición difieren de los del original. Se comparó el texto de las nueve salidas de las repeticiones (tres `.mol` de geometría, tres `.mol` minimizados y tres `.json` electrónicos) con el de las del original, línea por línea: tras reemplazar las marcas de fecha (la línea «Generado con OpenChemLib (…)» lleva la hora real de cada corrida, y el bloque del harness lleva la fecha que se le pasó a cada paso) y los sufijos `_repN` del nombre, los nueve textos son idénticos al original, coordenadas incluidas (cuatro decimales). Es decir: lo único que cambia entre corridas es la fecha y el nombre.
+- **Es una sola molécula chica (9 átomos con hidrógenos) y un solo navegador.** No dice nada de moléculas más grandes, de otros navegadores ni de otra versión de `occjs` u `openchemlib`; la pregunta del diseño («no se sabe si GFN2-xTB en el navegador da resultados idénticos bit a bit entre corridas») queda respondida sólo para este caso y a la precisión de redondeo de arriba.
+- **Las tres repeticiones corrieron en la misma página, una después de otra.** Para ver si algo cambiaba entre cargas de página se corrió el test completo tres veces más, cada una en una página nueva (22:35:16, 22:35:20 y 22:35:24 UTC); los valores de las tres corridas fueron los mismos que los de esta tabla, con el mismo navegador.
+- **Una repetición idéntica no prueba que el valor sea correcto**, sólo que el programa calcula lo mismo con las mismas condiciones. La validación de los motores contra referencias externas está en `tests/engines/` y en el README.

@@ -1,0 +1,116 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, test } from 'vitest';
+import { HELP_TOPICS, buildHelpPlainTextForRag } from '../src/data/helpManual';
+
+// Lo que el manual y el README dicen de experimentos y métodos. Cada frase exigida
+// acá se contrastó antes contra el código que la hace cierta (la lista está en el
+// informe de la tarea 7); este test sólo impide que desaparezca o se contradiga.
+// El texto del manual sale de la misma función que lee el chat (RAG).
+
+const RAIZ = join(import.meta.dirname, '..');
+const readme = readFileSync(join(RAIZ, 'README.md'), 'utf8');
+const plano = (t: string) => t.replace(/\s+/g, ' ');
+
+function temaExperimentos(): string {
+  const t = HELP_TOPICS.find((x) => x.id === 'experimentos');
+  expect(t, 'tema «experimentos» del manual').toBeDefined();
+  const partes = [t!.title, t!.summary];
+  for (const b of t!.blocks) {
+    if (b.text) partes.push(b.text);
+    if (b.items) partes.push(...b.items);
+    if (b.rows) partes.push(...b.rows.map((r) => r.join(' | ')));
+  }
+  return plano(partes.join('\n'));
+}
+
+describe('manual: experimentos y métodos', () => {
+  test('explica grabar, repetir, R1, comparar, guardar como método y aplicar', () => {
+    const t = temaExperimentos();
+    for (const p of ['se graba solo', 'Repetir', 'R1', 'Guardar como método', 'Aplicar a…', 'idéntico', 'difiere']) {
+      expect(t, p).toContain(p);
+    }
+  });
+
+  test('(a) la comparación: idéntico o difiere con los dos valores, un valor que falta difiere («ausente»), sin tolerancia', () => {
+    const t = temaExperimentos();
+    expect(t).toMatch(/no usa ninguna tolerancia/);
+    expect(t).toMatch(/los dos valores/);
+    expect(t).toMatch(/falta de un lado cuenta como «difiere» y se muestra como «ausente»/);
+  });
+
+  test('(b) R1 compara criterios, motores con versión, muestra y la declaración de ionización, no su fecha, y el origen', () => {
+    const t = temaExperimentos();
+    expect(t).toMatch(/SHA-256 del archivo de criterios/);
+    expect(t).toMatch(/nombre y versión de cada motor/);
+    expect(t).toMatch(/SHA-256 de la muestra/);
+    expect(t).toMatch(/declaración de ionización de la muestra, no la fecha en que se hizo/);
+    expect(t).toMatch(/si la app escribió el experimento/);
+  });
+
+  test('(c) «escrito por esta app» no es una firma: lista de huellas, qué detecta, qué no, y el caso de los bytes restaurados', () => {
+    const t = temaExperimentos();
+    expect(t).toMatch(/no es una firma/);
+    expect(t).toMatch(/lista de SHA-256 que guarda la campaña/);
+    expect(t).toMatch(/detecta ediciones a mano y archivos de otra campaña/);
+    expect(t).toMatch(/quien edite el archivo de la campaña exportada puede falsificarla/);
+    expect(t).toMatch(/restaurado a mano a los bytes exactos de una versión anterior que escribió la app cuenta como escrito por la app/);
+  });
+
+  test('(d) un experimento que la app no escribió no se continúa: los pasos nuevos van a otro archivo', () => {
+    expect(temaExperimentos()).toMatch(/no se continúa[^.]*los pasos nuevos van a otro archivo/);
+  });
+
+  test('(e) un método no lleva ionización; aplicarlo pide la declaración por S1; S1 bloquea sin números lo que bloquea por diseño', () => {
+    const t = temaExperimentos();
+    expect(t).toMatch(/Un método nunca lleva declaración de ionización/);
+    expect(t).toMatch(/ventana de S1 de siempre/);
+    expect(t).toMatch(/se graban como bloqueados, sin números/);
+  });
+
+  test('(f) un método admite sólo los tipos de muestra para los que sus parámetros son exactamente los que usa el motor', () => {
+    const t = temaExperimentos();
+    expect(t).toMatch(/sólo admite los tipos de muestra para los que los parámetros escritos son exactamente los que el motor usa/);
+    expect(t).toMatch(/Un parámetro de más o de menos es un error antes de correr nada/);
+  });
+
+  test('(g) electronic arma su propia geometría desde el SMILES con la semilla registrada', () => {
+    expect(temaExperimentos()).toMatch(/«electronic»[^.]*arma su propia geometría desde el SMILES con la semilla registrada y no usa la geometría minimizada de un paso anterior/);
+  });
+
+  test('(h) límites: sin cancelar una repetición, el chat no repite ni aplica (impuesto por código), salidas viejas sin experimento', () => {
+    const t = temaExperimentos();
+    expect(t).toMatch(/Una repetición en curso no se puede cancelar/);
+    expect(t).toMatch(/El chat no repite experimentos ni aplica métodos: lo impone el código, porque no existe ninguna función del modelo que lo haga/);
+    expect(t).toMatch(/Las salidas calculadas antes de este cambio no tienen experimento/);
+  });
+
+  test('el manual completo nombra R1 en la tabla de reglas y en el glosario, y los tres términos', () => {
+    const m = plano(buildHelpPlainTextForRag());
+    expect(m).toMatch(/\[6\. Glosario mínimo\] Términos clave en una línea/);
+    const glosario = m.slice(m.indexOf('[6. Glosario mínimo]'));
+    for (const termino of ['Experimento |', 'Método |', 'R1 |']) expect(glosario, termino).toContain(termino);
+  });
+});
+
+describe('README: experimentos y métodos', () => {
+  test('R1 figura entre las reglas, con su estado y sin decir que el chat repite o aplica', () => {
+    const fila = readme.split('\n').find((l) => l.startsWith('| R1 |'));
+    expect(fila, 'fila de R1 en la tabla de reglas').toBeDefined();
+    expect(fila).toContain('**Activa**');
+    expect(fila).toContain('src/lib/experimentos/repeticion.ts');
+    expect(plano(readme)).toMatch(/el chat no repite experimentos ni aplica métodos/);
+    expect(plano(readme)).not.toMatch(/el chat (puede|sabe) (repetir|aplicar)/i);
+  });
+
+  test('dice que la marca «escrito por esta app» no es una firma y que no hay tolerancia', () => {
+    const r = plano(readme);
+    expect(r).toMatch(/no es una firma/);
+    expect(r).toMatch(/sin tolerancia/);
+  });
+
+  test('distingue lo que impone el código de lo que se le exige al modelo', () => {
+    const r = plano(readme);
+    expect(r).toMatch(/lo impone el código/);
+  });
+});

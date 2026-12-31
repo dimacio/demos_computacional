@@ -1,5 +1,6 @@
 /**
- * GFN2-xTB con occjs 0.9.7: punto simple sobre una geometría.
+ * GFN2-xTB con occjs: punto simple sobre una geometría (la versión instalada
+ * sale de `MOTORES` en `versiones.ts`, no se escribe acá).
  *
  * Adaptador de un solo motor: no conoce la interfaz gráfica. En el navegador
  * corre en `xtb.worker.ts` (fuera del hilo principal, cancelable); en Node

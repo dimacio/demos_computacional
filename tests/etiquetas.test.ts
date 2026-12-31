@@ -1,6 +1,13 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { describe, expect, test } from 'vitest';
+import { beforeAll, describe, expect, test } from 'vitest';
+import { registerOclResources } from '../src/engines/ocl3d';
+import { crearCampanaVacia } from '../src/lib/campanaBase';
+import { ejecutarPaso } from '../src/lib/experimentos/ejecutor';
+import { leerExperimento } from '../src/lib/experimentos/formato';
+import { registrarPaso } from '../src/lib/experimentos/registro';
+import { textToBytes } from '../src/lib/provenance';
+import type { WorkspaceFile } from '../src/types/workspace';
 
 // Enfoque anti-autoescaneo: se escanean sólo `src/` y `server.ts`; este archivo
 // vive en `tests/`, que queda fuera del barrido, así que puede contener las
@@ -66,5 +73,45 @@ describe('etiquetas de método', () => {
 
   test('ninguna etiqueta ni valor por defecto prohibido en src/ ni server.ts', () => {
     expect(hallazgos(), 'Cadenas prohibidas encontradas').toEqual([]);
+  });
+});
+
+// Un experimento generado sólo nombra motores que corren, con la versión de la
+// librería instalada. Los esperados salen del `package.json` de cada paquete en
+// `node_modules` (fuente externa al módulo que escribe el experimento).
+describe('etiquetas de motor en un experimento generado', () => {
+  let texto = '';
+
+  beforeAll(async () => {
+    await registerOclResources();
+    const { files } = await crearCampanaVacia('Etiquetas', '', '2026-12-31T10:00:00.000Z');
+    const bytes = textToBytes('CCO\tetanol\n');
+    const muestra = {
+      id: 'f_etanol', name: 'etanol.smi', kind: 'smiles', bytes, byteLength: bytes.byteLength, sha256: 'a'.repeat(64),
+      createdAt: '2026-12-31T10:00:00.000Z', version: 1, origin: { type: 'uploaded', parentFileIds: [] },
+      audit: { verdict: 'acepta', findings: [], discrepancies: [] }, selectedForContext: false,
+    } as WorkspaceFile;
+    let campana: { files: WorkspaceFile[]; experimentosEscritos?: string[] } = { files: [...files, muestra] };
+    for (const h of ['geometry_3d', 'electronic'] as const) {
+      const r = await ejecutarPaso(h, muestra, { tipo: 'muestra' }, { files: campana.files, ahora: '2026-12-31T10:05:00.000Z' });
+      campana = await registrarPaso(campana, muestra, r.registro, '2026-12-31T10:05:00.000Z');
+    }
+    const exp = campana.files.find((f) => f.kind === 'experiment')!;
+    texto = new TextDecoder().decode(exp.bytes);
+  });
+
+  test('cada motor nombrado en el texto está instalado y con su versión exacta', () => {
+    const version = (p: string) => (JSON.parse(readFileSync(join(RAIZ, 'node_modules', p, 'package.json'), 'utf8')) as { version: string }).version;
+    const instalados = new Map([
+      ['openchemlib', version('openchemlib')],
+      ['@peterspackman/occjs', version('@peterspackman/occjs')],
+    ]);
+    const e = leerExperimento(texto, 'etanol.experimento.toml');
+    expect(e.pasos.map((p) => p.herramienta)).toEqual(['geometry_3d', 'electronic']);
+    const nombrados = e.pasos.flatMap((p) => p.motores);
+    expect(nombrados.length).toBeGreaterThan(0);
+    for (const m of nombrados) expect(instalados.get(m.nombre), `motor «${m.nombre}»`).toBe(m.version);
+    // y el texto crudo no menciona ningún otro motor
+    for (const ajeno of ['xtb@', 'rdkit', 'vina', 'openbabel', 'tblite']) expect(texto.toLowerCase()).not.toContain(ajeno);
   });
 });
