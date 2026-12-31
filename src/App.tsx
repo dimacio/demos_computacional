@@ -23,6 +23,13 @@ import { contextoDeclaracion, declaracionDeArchivo } from './lib/calculos';
 import { ejecutarPaso, PasoBloqueado, sanitizeBaseName, TIPOS_ADMITIDOS } from './lib/experimentos/ejecutor';
 import type { IdHerramienta } from './lib/experimentos/formato';
 import { crearColaRegistro, grabarBloqueo } from './lib/experimentos/colaRegistro';
+import { leerExperimento, type DiferenciaR1 } from './lib/experimentos/formato';
+import {
+  MuestraAusente,
+  RepeticionBloqueadaR1,
+  registrarRepeticionCancelada,
+  repetirExperimento,
+} from './lib/experimentos/repeticion';
 import {
   asegurarArchivosBase,
   crearCampanaVacia,
@@ -32,7 +39,7 @@ import {
 } from './lib/campanaBase';
 import { InterlockError } from './lib/interlocks';
 import type { VeredictoInterlock } from './lib/harnessContenido';
-import { DeclaracionIonizacionModal, type PedidoDeclaracionIonizacion } from './components/InterlockModals';
+import { DeclaracionIonizacionModal, RepeticionR1Modal, type PedidoDeclaracionIonizacion, type PedidoRepeticionR1 } from './components/InterlockModals';
 import { armarArchivoParaModelo } from './lib/contextoArchivos';
 import { verificarHerramientaHabilitada } from './lib/herramientas';
 import { despacharPropuestaDelModelo, trazaDePropuesta, type Propuesta } from './lib/propuestas';
@@ -119,6 +126,10 @@ export default function App() {
   const [pedidoS1, setPedidoS1] = useState<
     (PedidoDeclaracionIonizacion & { payload: ToolRunPayload; fileId: string }) | null
   >(null);
+
+  /** Regla R1: repetición de un experimento en espera de la confirmación del usuario (o error que impide repetir). */
+  const [pedidoR1, setPedidoR1] = useState<(PedidoRepeticionR1 & { archivoId: string }) | null>(null);
+  const [repitiendo, setRepitiendo] = useState(false);
 
   // Propuestas de la IA (issue #23): el panel y la ventana de S1 abierta desde una propuesta.
   const [propuestasOpen, setPropuestasOpen] = useState(false);
@@ -603,6 +614,57 @@ export default function App() {
       }
     },
     [activeCampaign, pedidoS1, updateActiveCampaign, executeToolAction, notify]
+  );
+
+  /**
+   * Repite un experimento (sólo desde el inspector; el chat no puede). Calcula sobre la
+   * campaña vigente y aplica salidas, experimento nuevo y huella en UN cambio de estado,
+   * por la cola de registro. Ante `R1` abre la ventana con la lista; al confirmar vuelve
+   * a llamar con exactamente esa lista, y si la lista cambió entre tanto R1 bloquea de nuevo.
+   */
+  const repetirDesdeInspector = useCallback(
+    async (archivoId: string, confirmacion?: { diferencias: DiferenciaR1[] }) => {
+      if (!activeCampaign) return;
+      const campaignId = activeCampaign.id;
+      const camp = campaignsRef.current.find((c) => c.id === campaignId);
+      const archivoExp = camp?.files.find((f) => f.id === archivoId);
+      if (!camp || !archivoExp) return;
+      const antes = { files: camp.files, experimentosEscritos: camp.experimentosEscritos };
+      setPedidoR1(null);
+      setRepitiendo(true);
+      try {
+        const r = await repetirExperimento(archivoExp, antes, { confirmacion, ahora: new Date().toISOString() });
+        await colaRegistro.aplicar(campaignId, antes, r.campana, (aplicar) => updateActiveCampaign((c) => aplicar(c)));
+        setTopSection('workspace');
+        setInspectorTarget({ fileId: r.experimento.id, tab: 'visual' });
+        setCenterView('inspector');
+        const nuevo = leerExperimento(bytesToText(r.experimento.bytes), r.experimento.name);
+        const valores = nuevo.pasos.flatMap((p) => p.comparacion ?? []);
+        const difieren = valores.filter((v) => !v.identico).length;
+        const comparacion = `${valores.length - difieren} valores idénticos y ${difieren} que difieren (detalle en ${r.experimento.name}).`;
+        notify(
+          r.detenidoEn !== undefined
+            ? `Repetición detenida en el paso ${r.detenidoEn} por un control; los pasos siguientes figuran como no corridos. ${comparacion}`
+            : `Repetición terminada: ${comparacion}`
+        );
+      } catch (e) {
+        if (e instanceof RepeticionBloqueadaR1) {
+          setPedidoR1({ archivoId, archivoNombre: archivoExp.name, diferencias: e.diferencias });
+        } else if (e instanceof MuestraAusente) {
+          setPedidoR1({ archivoId, archivoNombre: archivoExp.name, diferencias: [], error: e.message });
+        } else {
+          setPedidoR1({
+            archivoId,
+            archivoNombre: archivoExp.name,
+            diferencias: [],
+            error: e instanceof Error ? e.message : 'Error al repetir el experimento.',
+          });
+        }
+      } finally {
+        setRepitiendo(false);
+      }
+    },
+    [activeCampaign, colaRegistro, updateActiveCampaign, notify]
   );
 
   const handleSaveCriteriaToml = useCallback(
@@ -1248,6 +1310,8 @@ export default function App() {
                 }}
                 onBackToChat={() => setCenterView('chat')}
                 onSaveCriteriaToml={handleSaveCriteriaToml}
+                onRepetir={(id) => void repetirDesdeInspector(id)}
+                repitiendo={repitiendo}
               />
             ) : (
               <ChatPanel
@@ -1295,6 +1359,24 @@ export default function App() {
           notify('S1: cálculo cancelado; no se declaró la ionización.');
         }}
         onDeclarar={(decl) => void handleDeclararIonizacion(decl)}
+      />
+
+      <RepeticionR1Modal
+        pedido={pedidoR1}
+        onCancelar={() => {
+          if (pedidoR1 && !pedidoR1.error) {
+            const { archivoId, diferencias } = pedidoR1;
+            updateActiveCampaign((c) => ({
+              ...c,
+              files: registrarRepeticionCancelada(c.files, archivoId, diferencias, new Date().toISOString()),
+            }));
+            notify('R1: repetición cancelada; no corrió ningún paso.');
+          }
+          setPedidoR1(null);
+        }}
+        onConfirmar={(diferencias) => {
+          if (pedidoR1) void repetirDesdeInspector(pedidoR1.archivoId, { diferencias });
+        }}
       />
 
       <PropuestasPanel
