@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, test, vi } from 'vitest';
 import { registerOclResources } from '../src/engines/ocl3d';
 import { MOTORES } from '../src/engines/versiones';
 import { crearCampanaVacia } from '../src/lib/campanaBase';
+import { registrarPaso } from '../src/lib/experimentos/registro';
 import { construirDeclaracion, detectIonizableGroups, InterlockError } from '../src/lib/interlocks';
 import * as ejecutor from '../src/lib/experimentos/ejecutor';
 import {
@@ -23,8 +24,11 @@ import {
   MuestraNoAdmitida,
   MetodoInvalido,
   ExperimentoInconsistente,
+  ExperimentoInvalido,
+  repetirExperimento,
+  diferenciasR1,
 } from '../src/lib/experimentos/repeticion';
-import { bytesToText, textToBytes } from '../src/lib/provenance';
+import { auditFileContent, bytesToText, textToBytes } from '../src/lib/provenance';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { contextoDeclaracion, ventanaS1Aplica } from '../src/lib/calculos';
@@ -283,8 +287,10 @@ tipo = "muestra"
     expect(e).toBeInstanceOf(MuestraNoAdmitida);
     expect(e.herramienta).toBe('descriptors');
     expect(e.tipo).toBe('smiles');
-    expect(e.message).toContain('descriptors');
-    expect(e.message).toContain('smiles');
+    // el rechazo viene del tipoMuestra del método, no de la herramienta (descriptors sí admite smiles): el texto lo dice así
+    expect(e.message).toContain('el método admite sólo mol3d');
+    expect(e.message).toContain('la muestra es smiles');
+    expect(e.message).not.toContain('no admite una muestra');
     expect(ejecutarPasoMock).not.toHaveBeenCalled();
     expect(c.files.length).toBe(antes);
   });
@@ -402,7 +408,9 @@ max_iteraciones = 4000
 
   test('un método que no se puede leer figura rechazado por el auditor con el error de formato', () => {
     const f = metodoArchivo(METODO_3_PASOS.replace('formato = 1', 'formato = 1\ncolor = "rojo"'));
-    // el archivo se audita al crearse (provenance.ts): acá sólo se comprueba la lectura estricta que usa el auditor
+    const auditoria = auditFileContent(f.name, 'method', f.bytes);
+    expect(auditoria.verdict).toBe('rechaza');
+    expect(auditoria.discrepancies.join(' ')).toMatch(/receta\.metodo\.toml.*color/);
     expect(() => leerMetodo(bytesToText(f.bytes), f.name)).toThrow(/receta\.metodo\.toml.*color/);
   });
 
@@ -478,4 +486,175 @@ describe('ventanaS1Aplica y la condición escrita en App.tsx coinciden', () => {
       expect(evaluarEnLinea(ctx)).toBe(esperado);
     });
   }
+});
+
+// ───────────── ronda de arreglos 1: claves de parámetros exactas en toda cadena ─────────────
+
+const metodoCon = (herramienta: string, entrada: string, params: string, tipos = '["smiles", "mol3d"]') => `formato = 1
+creado = "2026-12-31T12:00:00.000Z"
+tipoMuestra = ${tipos}
+
+[[pasos]]
+herramienta = "${herramienta}"
+[pasos.entrada]
+${entrada}
+[pasos.parametros]
+${params}
+`;
+
+describe('parámetro faltante en un método: error, nunca un valor por defecto', () => {
+  test('geometry_3d con [pasos.parametros] vacío: MetodoInvalido que nombra archivo, paso y clave; no corre nada', async () => {
+    const m = etanol();
+    sinPasos();
+    const e = (await aplicarMetodo(metodoArchivo(metodoCon('geometry_3d', 'tipo = "muestra"', '')), m, campanaCon(m), { ahora: APLICA }).catch((x: unknown) => x)) as MetodoInvalido;
+    expect(e).toBeInstanceOf(MetodoInvalido);
+    expect(e.message).toContain('receta.metodo.toml');
+    expect(e.message).toContain('paso 1');
+    expect(e.message).toContain('semilla');
+    expect(ejecutarPasoMock).not.toHaveBeenCalled();
+  });
+
+  test('falta sólo una de las dos claves; y minimize sobre un .mol exige max_iteraciones', async () => {
+    const m = etanol();
+    const conf = archivo('f_conf2', 'etanol_conf3d.mol', 'mol3d', await generarMol());
+    sinPasos();
+    const e1 = (await aplicarMetodo(metodoArchivo(metodoCon('geometry_3d', 'tipo = "muestra"', 'semilla = 42')), m, campanaCon(m), { ahora: APLICA }).catch((x: unknown) => x)) as Error;
+    expect(e1).toBeInstanceOf(MetodoInvalido);
+    expect(e1.message).toContain('max_iteraciones');
+    const e2 = (await aplicarMetodo(metodoArchivo(metodoCon('minimize', 'tipo = "muestra"', '', '["mol3d"]')), conf, campanaCon(conf), { ahora: APLICA }).catch((x: unknown) => x)) as Error;
+    expect(e2).toBeInstanceOf(MetodoInvalido);
+    expect(e2.message).toContain('max_iteraciones');
+    expect(ejecutarPasoMock).not.toHaveBeenCalled();
+  });
+
+  test('el paso encadenado se verifica con el tipo de la salida del paso anterior (minimize desde geometry_3d: sin semilla, con max_iteraciones)', async () => {
+    const m = etanol();
+    const dosPasos = (paramsMin: string) => `formato = 1
+creado = "2026-12-31T12:00:00.000Z"
+tipoMuestra = ["smiles"]
+
+[[pasos]]
+herramienta = "geometry_3d"
+[pasos.entrada]
+tipo = "muestra"
+[pasos.parametros]
+semilla = 42
+max_iteraciones = 4000
+
+[[pasos]]
+herramienta = "minimize"
+[pasos.entrada]
+tipo = "paso"
+numero = 1
+[pasos.parametros]
+${paramsMin}
+`;
+    sinPasos();
+    const falta = await aplicarMetodo(metodoArchivo(dosPasos('')), m, campanaCon(m), { ahora: APLICA }).catch((x: unknown) => x);
+    expect(falta).toBeInstanceOf(MetodoInvalido);
+    expect((falta as Error).message).toContain('paso 2');
+    expect(ejecutarPasoMock).not.toHaveBeenCalled();
+    const ok = await aplicarMetodo(metodoArchivo(dosPasos('max_iteraciones = 4000')), m, campanaCon(m), { ahora: APLICA });
+    expect(ok.detenidoEn).toBeUndefined();
+  });
+
+  test('los pasos no_corrido de una aplicación llevan los parámetros de la receta', async () => {
+    const sal = archivo('f_sal2', 'acetato.smi', 'smiles', '[Na+].CC(=O)[O-]\tacetato\n');
+    const r = await aplicarMetodo(metodoArchivo(METODO_3_PASOS), sal, campanaCon(sal), { ahora: APLICA });
+    const nuevo = leerExperimento(bytesToText(r.experimento.bytes), r.experimento.name);
+    expect(nuevo.pasos.map((p) => p.estado)).toEqual(['ok', 'bloqueado', 'no_corrido']);
+    expect(nuevo.pasos.map((p) => p.parametros)).toEqual([{}, { semilla: 42, max_iteraciones: 4000 }, { max_iteraciones: 4000 }]);
+  });
+});
+
+describe('un criterio faltante se detecta antes de correr', () => {
+  test('sin archivo de criterios: error que nombra los criterios y ningún paso se intentó', async () => {
+    const m = etanol();
+    const c = { files: [...base.filter((f) => f.kind !== 'criteria'), m], experimentosEscritos: [] };
+    sinPasos();
+    const e = await aplicarMetodo(metodoArchivo(METODO_3_PASOS), m, c, { ahora: APLICA }).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(Error);
+    expect((e as Error).message).toContain('criterios');
+    expect(ejecutarPasoMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('repetir: las claves de parámetros del experimento también son exactas', () => {
+  /** Experimento escrito a mano sobre etanol con un geometry_3d al que se le saca una clave. */
+  function experimentoSin(clave: 'semilla' | 'max_iteraciones'): { f: WorkspaceFile; c: Camp; exp: Experimento } {
+    const m = etanol();
+    const params = clave === 'semilla' ? { max_iteraciones: 4000 } : { semilla: 42 };
+    const exp: Experimento = {
+      formato: 1, creado: AHORA, muestra: { nombre: m.name, sha256: m.sha256, tipo: 'smiles' }, origen: { tipo: 'suelto' },
+      pasos: [{
+        herramienta: 'geometry_3d', entrada: { tipo: 'muestra' }, parametros: params, estado: 'ok', fecha: AHORA,
+        entradaArchivo: { nombre: m.name, sha256: m.sha256 }, motores: [MOTORES.openchemlib],
+        criterios: { nombre: criterios.name, sha256: criterios.sha256 }, veredictos: [],
+        ionizacion: { estado: 'sin_grupos', ph: 7.4, cargaEstructura: 0, cargaDeclarada: null, cargaUsada: 0 },
+        salida: { nombre: 'x_conf3d.mol', sha256: 'a'.repeat(64), valores: { v: 1 } },
+      }],
+    };
+    const f = archivo('f_exp_sin', 'etanol.experimento.toml', 'experiment', serializarExperimento(exp), m);
+    return { f, c: { files: [...base, m, f], experimentosEscritos: [] }, exp };
+  }
+
+  for (const clave of ['semilla', 'max_iteraciones'] as const) {
+    test(`a un paso le falta ${clave}, confirmado por R1 como origen no verificable: ExperimentoInvalido y no corre`, async () => {
+      const { f, c, exp } = experimentoSin(clave);
+      const dif = diferenciasR1(exp, f, c);
+      expect(dif.map((d) => d.que)).toEqual(['origen']);
+      sinPasos();
+      const e = (await repetirExperimento(f, c, { confirmacion: { diferencias: dif }, ahora: APLICA }).catch((x: unknown) => x)) as ExperimentoInvalido;
+      expect(e).toBeInstanceOf(ExperimentoInvalido);
+      expect(e.message).toContain('etanol.experimento.toml');
+      expect(e.message).toContain('paso 1');
+      expect(e.message).toContain(clave);
+      expect(ejecutarPasoMock).not.toHaveBeenCalled();
+    });
+  }
+});
+
+describe('pasos bloqueados: parámetros efectivos y ciclo completo', () => {
+  test('un paso bloqueado llamado sin parámetros explícitos registra los efectivos (geometry_3d: semilla 42, max_iteraciones 4000)', async () => {
+    const m = acetico();
+    const e = (await ejecutor.ejecutarPaso('geometry_3d', m, { tipo: 'muestra' }, { files: base, ahora: AHORA }).catch((x: unknown) => x)) as ejecutor.PasoBloqueado;
+    expect(e).toBeInstanceOf(ejecutor.PasoBloqueado);
+    expect(e.registro.estado).toBe('bloqueado');
+    expect(e.registro.parametros).toEqual({ semilla: 42, max_iteraciones: 4000 });
+  });
+
+  test('un experimento con un paso bloqueado se repite (se vuelve a bloquear) y se guarda como método sin errores', async () => {
+    const m = acetico();
+    const bloqueado = (await ejecutor.ejecutarPaso('geometry_3d', m, { tipo: 'muestra' }, { files: base, ahora: AHORA }).catch((x: unknown) => x)) as ejecutor.PasoBloqueado;
+    const campana = await registrarPaso(campanaCon(m), m, bloqueado.registro, AHORA);
+    const fExp = campana.files.find((f) => f.kind === 'experiment')!;
+    const exp = leerExperimento(bytesToText(fExp.bytes), fExp.name);
+    const rep = await repetirExperimento(fExp, campana, { ahora: APLICA });
+    expect(rep.detenidoEn).toBe(1);
+    const metodo = metodoDesdeExperimento(exp, fExp, APLICA);
+    expect(metodo.pasos).toEqual([{ herramienta: 'geometry_3d', entrada: { tipo: 'muestra' }, parametros: { semilla: 42, max_iteraciones: 4000 } }]);
+    expect(metodo.tipoMuestra).toEqual(['smiles', 'mol3d']);
+  });
+});
+
+describe('un experimento producido por un método se repite y se guarda de nuevo como método', () => {
+  test('_m1 → sin diferencias para R1, repetición _rep1, y los dos se guardan como método', async () => {
+    const m = etanol();
+    const aplicado = await aplicarMetodo(metodoArchivo(METODO_3_PASOS), m, campanaCon(m), { ahora: APLICA });
+    expect(aplicado.experimento.name).toBe('etanol.experimento_m1.toml');
+    const expM = leerExperimento(bytesToText(aplicado.experimento.bytes), aplicado.experimento.name);
+    expect(diferenciasR1(expM, aplicado.experimento, aplicado.campana)).toEqual([]);
+    const rep = await repetirExperimento(aplicado.experimento, aplicado.campana, { ahora: APLICA });
+    expect(rep.experimento.name).toBe('etanol.experimento_rep1.toml');
+    expect(rep.detenidoEn).toBeUndefined();
+    const expR = leerExperimento(bytesToText(rep.experimento.bytes), rep.experimento.name);
+    expect(expR.origen.tipo).toBe('repeticion');
+    const deM = await archivoDeMetodo(metodoDesdeExperimento(expM, aplicado.experimento, APLICA), aplicado.experimento, rep.campana.files, APLICA);
+    const deR = await archivoDeMetodo(metodoDesdeExperimento(expR, rep.experimento, APLICA), rep.experimento, rep.campana.files, APLICA);
+    expect([deM.name, deR.name]).toEqual(['etanol_m1.metodo.toml', 'etanol_rep1.metodo.toml']);
+    for (const f of [deM, deR]) expect(auditFileContent(f.name, 'method', f.bytes).verdict).toBe('acepta');
+    // y el método re-derivado se aplica
+    const otra = await aplicarMetodo(deM, m, rep.campana, { ahora: APLICA });
+    expect(otra.experimento.name).toBe('etanol.experimento_m2.toml');
+  });
 });

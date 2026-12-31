@@ -1,11 +1,10 @@
 import type { MotorRegistrado } from '../../engines/versiones';
 import type { Campaign, FileKind, ProtonationDeclaration, WorkspaceFile } from '../../types/workspace';
-import { parametrosEfectivos } from '../../engines/parametros';
 import { declaracionDeArchivo, evaluarS1Previo } from '../calculos';
 import { resolveCampaignCriteria } from '../criteria';
 import { InterlockError, veredicto } from '../interlocks';
 import { auditFileContent, bytesToText, computeSha256, textToBytes } from '../provenance';
-import { correrCadena, grabarExperimentoCerrado, idNuevo, numeroLibre } from './cadena';
+import { correrCadena, grabarExperimentoCerrado, idNuevo, numeroLibre, verificarCadena } from './cadena';
 import { clavesUsadas, MOTORES_POR_HERRAMIENTA, TIPOS_ADMITIDOS } from './ejecutor';
 import {
   FORMATO_VIGENTE,
@@ -200,6 +199,13 @@ export async function repetirExperimento(
     confirmada = true;
   }
 
+  verificarCadena(
+    exp.pasos,
+    muestra.kind,
+    (paso, motivo) => new ExperimentoInvalido(archivoExp.name, paso, motivo),
+    (herramienta, tipo) => new ExperimentoInvalido(archivoExp.name, exp.pasos.findIndex((p) => p.herramienta === herramienta && p.entrada.tipo === 'muestra') + 1, `la herramienta «${herramienta}» no admite una muestra de tipo «${tipo}».`)
+  );
+
   const shaOriginal = await computeSha256(archivoExp.bytes);
   const k = numeroLibre(campana.files, '_rep');
   const sufijo = `_rep${k}`;
@@ -350,16 +356,14 @@ export async function archivoDeMetodo(metodo: Metodo, archivoExp: WorkspaceFile,
   };
 }
 
-/** El tipo de la muestra no lo admite el método (o su primer paso): no corre nada. */
+/** El tipo de la muestra no lo admite el método o una herramienta: no corre nada. `motivo` dice cuál de las dos cosas rechazó. */
 export class MuestraNoAdmitida extends Error {
   constructor(
     public herramienta: IdHerramienta,
     public tipo: string,
-    detalle?: string
+    motivo: string
   ) {
-    super(
-      `No se aplica el método: la herramienta «${herramienta}» no admite una muestra de tipo «${tipo}»${detalle ? ` (${detalle})` : ''}. No corrió ningún paso.`
-    );
+    super(`No se aplica el método: ${motivo} No corrió ningún paso.`);
     this.name = 'MuestraNoAdmitida';
   }
 }
@@ -376,6 +380,18 @@ export class MetodoInvalido extends Error {
   }
 }
 
+/** Un experimento escrito a mano (o alterado) no se puede repetir tal cual: un parámetro de más o de menos, o una entrada que la herramienta no admite. No corre nada. */
+export class ExperimentoInvalido extends Error {
+  constructor(
+    public archivo: string,
+    public paso: number,
+    motivo: string
+  ) {
+    super(`${archivo}: paso ${paso}: ${motivo} No corrió ningún paso.`);
+    this.name = 'ExperimentoInvalido';
+  }
+}
+
 /** S1 pediría una declaración para esta muestra y la ventana de S1 puede recogerla: el llamador la abre y vuelve a aplicar. */
 export class FaltaDeclaracion extends InterlockError {
   constructor(
@@ -387,45 +403,22 @@ export class FaltaDeclaracion extends InterlockError {
   }
 }
 
-const KIND_DE_SALIDA: Record<IdHerramienta, string> = {
-  descriptors: 'descriptors',
-  geometry_3d: 'mol3d',
-  minimize: 'mol3d',
-  electronic: 'electronic',
-};
-
-/** Verifica el método contra la muestra antes de correr nada: tipo admitido, entradas que cada herramienta admite y parámetros que el motor usa. */
+/** Verifica el método contra la muestra antes de correr nada: tipo admitido por el método y, cadena entera, entradas y parámetros exactos. */
 function verificarMetodo(metodo: Metodo, nombreMetodo: string, muestra: WorkspaceFile): void {
   const primero = metodo.pasos.find((p) => p.entrada.tipo === 'muestra') ?? metodo.pasos[0];
   if (!(metodo.tipoMuestra as string[]).includes(muestra.kind)) {
-    throw new MuestraNoAdmitida(primero.herramienta, muestra.kind, `el método admite: ${metodo.tipoMuestra.join(', ')}`);
+    throw new MuestraNoAdmitida(
+      primero.herramienta,
+      muestra.kind,
+      `el método admite sólo ${metodo.tipoMuestra.join(' o ')}; la muestra es ${muestra.kind}.`
+    );
   }
-  metodo.pasos.forEach((p, i) => {
-    const kind = p.entrada.tipo === 'muestra' ? muestra.kind : KIND_DE_SALIDA[metodo.pasos[p.entrada.numero - 1].herramienta];
-    if (!(TIPOS_ADMITIDOS[p.herramienta] as string[]).includes(kind)) {
-      if (p.entrada.tipo === 'muestra') throw new MuestraNoAdmitida(p.herramienta, kind);
-      throw new MetodoInvalido(
-        nombreMetodo,
-        i + 1,
-        `«${p.herramienta}» parte de la salida del paso ${p.entrada.numero} (${kind}) y sólo admite ${TIPOS_ADMITIDOS[p.herramienta].join(', ')}.`
-      );
-    }
-    const usadas: string[] = clavesUsadas(p.herramienta, kind as FileKind);
-    for (const [clave, valor] of Object.entries(p.parametros)) {
-      if (valor !== undefined && !usadas.includes(clave)) {
-        throw new MetodoInvalido(
-          nombreMetodo,
-          i + 1,
-          `el parámetro «${clave}» no lo usa «${p.herramienta}» con una entrada ${kind}${usadas.length ? ` (usa: ${usadas.join(', ')})` : ' (no usa ninguno)'}; sacalo del método.`
-        );
-      }
-    }
-    try {
-      parametrosEfectivos(p.parametros);
-    } catch (e) {
-      throw new MetodoInvalido(nombreMetodo, i + 1, `${e instanceof Error ? e.message : String(e)}`);
-    }
-  });
+  verificarCadena(
+    metodo.pasos,
+    muestra.kind,
+    (paso, motivo) => new MetodoInvalido(nombreMetodo, paso, motivo),
+    (herramienta, tipo) => new MuestraNoAdmitida(herramienta, tipo, `la herramienta «${herramienta}» no admite una muestra de tipo «${tipo}».`)
+  );
 }
 
 /**
@@ -450,6 +443,11 @@ export async function aplicarMetodo(
 ): Promise<{ campana: CampanaRepeticion; experimento: WorkspaceFile; detenidoEn?: number }> {
   const metodo = leerMetodo(bytesToText(archivoMetodo.bytes), archivoMetodo.name);
   verificarMetodo(metodo, archivoMetodo.name, muestra);
+  const criterios = resolveCampaignCriteria(campana.files);
+  if (criterios.fileName === null || criterios.sha256 === null) {
+    throw new Error('La campaña no tiene archivo de criterios que gobierne los pasos: no se aplica el método y no corrió ningún paso.');
+  }
+  const refCriterios = { nombre: criterios.fileName, sha256: criterios.sha256 };
 
   const primerGobernado = metodo.pasos.find((p) => p.herramienta !== 'descriptors' && p.entrada.tipo === 'muestra');
   if (primerGobernado) {
@@ -457,7 +455,6 @@ export async function aplicarMetodo(
     if (previo.ventana) throw new FaltaDeclaracion(new InterlockError(previo.veredicto), primerGobernado.herramienta);
   }
 
-  const criterios = resolveCampaignCriteria(campana.files);
   const shaMetodo = await computeSha256(archivoMetodo.bytes);
   const k = numeroLibre(campana.files, '_m');
   const sufijo = `_m${k}`;
@@ -466,10 +463,7 @@ export async function aplicarMetodo(
     pasos: metodo.pasos,
     muestra,
     files: campana.files,
-    criteriosDelPaso: () => {
-      if (criterios.fileName === null || criterios.sha256 === null) throw new Error('La campaña no tiene archivo de criterios que gobierne los pasos.');
-      return { nombre: criterios.fileName, sha256: criterios.sha256 };
-    },
+    criteriosDelPaso: () => refCriterios,
     sufijo,
     etiqueta: (h) => `Método aplicado (${h})`,
     notaDeLinaje: (i, p) => `Método ${archivoMetodo.name} aplicado a ${muestra.name} (paso ${i + 1}, ${p.herramienta}) el ${opts.ahora}.`,

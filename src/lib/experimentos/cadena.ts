@@ -1,12 +1,14 @@
-import type { Campaign, WorkspaceFile } from '../../types/workspace';
+import { parametrosEfectivos } from '../../engines/parametros';
+import type { Campaign, FileKind, WorkspaceFile } from '../../types/workspace';
 import { auditFileContent, computeSha256, textToBytes } from '../provenance';
-import { ejecutarPaso, MOTORES_POR_HERRAMIENTA, PasoBloqueado } from './ejecutor';
+import { clavesUsadas, ejecutarPaso, MOTORES_POR_HERRAMIENTA, PasoBloqueado, TIPOS_ADMITIDOS } from './ejecutor';
 import {
   ErrorDeFormato,
   leerExperimento,
   serializarExperimento,
   type ArchivoRef,
   type Experimento,
+  type IdHerramienta,
   type PasoMetodo,
   type PasoRegistrado,
 } from './formato';
@@ -25,6 +27,56 @@ export function numeroLibre(files: WorkspaceFile[], marca: string): number {
 
 export function idNuevo(prefijo: string): string {
   return `${prefijo}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+const KIND_DE_SALIDA: Record<IdHerramienta, FileKind> = {
+  descriptors: 'descriptors',
+  geometry_3d: 'mol3d',
+  minimize: 'mol3d',
+  electronic: 'electronic',
+};
+
+/**
+ * Verifica TODA la cadena antes de correr nada: la entrada de cada paso es de un
+ * tipo que su herramienta admite y los parámetros escritos son exactamente los que
+ * el motor usa con esa entrada (ni uno de más ni uno de menos: un valor por defecto
+ * silencioso sería una afirmación falsa sobre lo que se corrió). El tipo de la
+ * entrada es el de la muestra o el de la salida del paso anterior que la provee.
+ * `falla` arma el error del que llama (método o experimento) con número de paso.
+ */
+export function verificarCadena(
+  pasos: PasoMetodo[],
+  tipoMuestra: FileKind,
+  falla: (paso: number, motivo: string) => Error,
+  muestraNoAdmitida: (herramienta: IdHerramienta, tipo: string) => Error
+): void {
+  pasos.forEach((p, i) => {
+    const kind = p.entrada.tipo === 'muestra' ? tipoMuestra : KIND_DE_SALIDA[pasos[p.entrada.numero - 1].herramienta];
+    if (!(TIPOS_ADMITIDOS[p.herramienta] as string[]).includes(kind)) {
+      if (p.entrada.tipo === 'muestra') throw muestraNoAdmitida(p.herramienta, kind);
+      throw falla(i + 1, `«${p.herramienta}» parte de la salida del paso ${p.entrada.numero} (${kind}) y sólo admite ${TIPOS_ADMITIDOS[p.herramienta].join(', ')}.`);
+    }
+    const usadas: string[] = clavesUsadas(p.herramienta, kind);
+    const escritas = Object.entries(p.parametros).filter(([, v]) => v !== undefined).map(([k]) => k);
+    for (const clave of escritas) {
+      if (!usadas.includes(clave)) {
+        throw falla(
+          i + 1,
+          `el parámetro «${clave}» no lo usa «${p.herramienta}» con una entrada ${kind}${usadas.length ? ` (usa: ${usadas.join(', ')})` : ' (no usa ninguno)'}; sacalo.`
+        );
+      }
+    }
+    for (const clave of usadas) {
+      if (!escritas.includes(clave)) {
+        throw falla(i + 1, `falta el parámetro «${clave}» que «${p.herramienta}» usa con una entrada ${kind}; no hay valores por defecto: escribilo.`);
+      }
+    }
+    try {
+      parametrosEfectivos(p.parametros);
+    } catch (e) {
+      throw falla(i + 1, e instanceof Error ? e.message : String(e));
+    }
+  });
 }
 
 export interface OpcionesCadena {
