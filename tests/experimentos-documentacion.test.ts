@@ -144,7 +144,9 @@ describe('alcance exacto de lo que se afirma', () => {
   });
 
   test('M2: si grabar un paso falla, el cálculo se hace, el paso no queda en el experimento y hay un AVISO', () => {
-    expect(manual()).toMatch(/Si no se puede grabar un paso, el cálculo se hizo igual, el paso no queda en el experimento y la app muestra un «AVISO»/);
+    expect(manual()).toMatch(/Si no se puede grabar un paso que terminó con resultado, el cálculo se hizo igual: su salida queda en el árbol, el paso no queda en el experimento y la app muestra un «AVISO»/);
+    expect(manual()).toMatch(/Si lo que no se puede grabar es un intento bloqueado, no se calculó nada/);
+    expect(manual()).not.toMatch(/Si no se puede grabar un paso, el cálculo se hizo igual/);
   });
 
   test('M3: la ventana de S1 se abre una vez por intento', () => {
@@ -160,5 +162,22 @@ describe('alcance exacto de lo que se afirma', () => {
   test('restos: R1 en el comentario de interlocks.ts y sin versión de occjs escrita a mano en el README', () => {
     expect(readFileSync(join(RAIZ, 'src', 'lib', 'interlocks.ts'), 'utf8')).toMatch(/Activos: S1, S2, S3 y R1/);
     expect(readme).not.toMatch(/occjs 0\.9\.7/);
+  });
+});
+
+// Revisión final: frases contrastadas contra registro.ts (F2) y storage.ts (importar trae la lista de huellas).
+describe('revisión final: de dónde sale la entrada y qué detecta la lista de huellas', () => {
+  const rd = plano(readme);
+
+  test('F2: un archivo que ningún paso grabado produjo empieza su propio experimento como muestra', () => {
+    expect(temaExperimentos()).toMatch(/Un archivo que ningún paso grabado produjo[^.]*no se registra como si viniera de la muestra: un paso sobre él empieza su propio experimento, en el que ese archivo es la muestra/);
+    expect(rd).toMatch(/Un archivo que ningún paso grabado produjo[^.]*no se registra como si viniera de la muestra: un paso sobre él empieza su propio experimento, con ese archivo como muestra/);
+  });
+
+  test('la lista de huellas detecta archivos de otra campaña subidos de a uno; una campaña importada trae la suya', () => {
+    for (const t of [temaExperimentos(), rd]) {
+      expect(t).toMatch(/archivos de otra campaña subidos de a uno/);
+      expect(t).toMatch(/una campaña importada entera trae su propia lista de huellas, y sus experimentos cuentan como escritos por la app/);
+    }
   });
 });
