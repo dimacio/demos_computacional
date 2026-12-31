@@ -3,21 +3,10 @@ export type Verdict = 'acepta' | 'rechaza' | 'no_verificable';
 export type FileKind =
   | 'smiles'
   | 'mol3d'
-  | 'pdb'
-  | 'pdbqt'
-  | 'box'
-  | 'dlg'
   | 'descriptors'
   | 'electronic'
-  | 'clusters'
-  | 'interactions'
-  | 'contact_map'
-  | 'null_comparison'
-  | 'analog_proposal'
-  | 'ranking'
   | 'notebook_doc'
   | 'mindmap'
-  | 'external_job'
   | 'help_manual'
   | 'criteria'
   | 'raw';
@@ -31,15 +20,8 @@ export interface FileOrigin {
   promptUsed?: string;
 }
 
-export type DlgFormat = 'autodock_gpu' | 'vina' | 'unknown';
-
 export interface AuditReport {
   verdict: Verdict;
-  detectedChargeModel?: string;
-  detectedBoxCenter?: [number, number, number];
-  detectedBoxSize?: [number, number, number];
-  detectedBoxRole?: 'sitio_activo' | 'control_nulo' | 'indeterminado';
-  detectedDlgFormat?: DlgFormat;
   findings: string[];
   discrepancies: string[];
 }
@@ -56,6 +38,10 @@ export interface ProvenanceNumber {
   verdict: Verdict;
 }
 
+/**
+ * Grupos ionizables que reconoce el interlock S1 (detección por grafo molecular
+ * con OpenChemLib, en `lib/interlocks.ts`).
+ */
 export type IonizableGroupType =
   | 'amina_primaria'
   | 'amina_secundaria'
@@ -74,103 +60,36 @@ export interface IonizableGroupHit {
   type: IonizableGroupType;
   label: string;
   count: number;
+  /** pKa aproximado heredado del catálogo de 2939505 (sin fuente verificada). */
   approxPka: number;
-  suggestedStateAt74: ProtonationStateChoice;
+  /** Estado sugerido al pH de trabajo a partir de `approxPka`. */
+  suggestedState: ProtonationStateChoice;
+  /**
+   * El pKa aproximado cae dentro de la ventana [pka_min, pka_max] del archivo de
+   * criterios: la sugerencia no alcanza y la ventana de declaración no preselecciona.
+   */
+  ambiguo: boolean;
+  /**
+   * Estado DIBUJADO de cada instancia del grupo, leído de la carga formal de sus
+   * átomos. S1 lo compara grupo por grupo con el declarado.
+   */
+  estadosDibujados?: ProtonationStateChoice[];
   note: string;
 }
 
+/**
+ * Interlock S1: estado de ionización declarado por compuesto y pH. O se declara
+ * (`declared`, con una decisión por grupo detectado) o se deja constancia de que
+ * se omite (`bypassed`, con motivo); nunca se sigue en silencio.
+ */
 export interface ProtonationDeclaration {
   ph: number;
   groupsDetected: IonizableGroupHit[];
-  decisions: Record<string, ProtonationStateChoice>;
+  decisions: Partial<Record<IonizableGroupType, ProtonationStateChoice>>;
   declared: boolean;
-  appliedToSeries?: boolean;
   bypassed?: boolean;
   bypassReason?: string;
   declaredAt: string;
-}
-
-export interface CatalyticResidueDeclaration {
-  resName?: string;
-  resSeq: number;
-  chain?: string;
-  atomName?: string;
-  declaredAt: string;
-}
-
-export interface BindingSiteInterlockCheck {
-  catalyticResidueLabel: string;
-  coCrystalHetName?: string;
-  coCrystalChain?: string;
-  coCrystalResSeq?: number;
-  distanceAngstrom?: number;
-  exceeds15A: boolean;
-  warning?: string;
-  acknowledgedByUser?: boolean;
-}
-
-export interface PositiveControlEvaluation {
-  isPositiveControl: boolean;
-  activityType: 'IC50' | 'Ki' | 'Kd';
-  activityValue: number;
-  activityUnit: 'nM' | 'uM' | 'mM' | 'M';
-  rmsdCrystalAngstrom: number;
-  temperatureK: number;
-  expectedDeltaG: number;
-  observedDeltaG: number;
-  absErrorKcal: number;
-  estimatedKiMolar?: number;
-  estimatedKiFormatted?: string;
-  foldFactor?: number;
-  valid: boolean;
-  reason: string;
-  evaluatedAt: string;
-}
-
-export interface PositiveControlConfig {
-  dlgFileId?: string;
-  activityType: 'IC50' | 'Ki' | 'Kd';
-  activityValue: number;
-  activityUnit: 'nM' | 'uM' | 'mM' | 'M';
-  rmsdCrystalAngstrom?: number;
-  declaredAt: string;
-}
-
-export interface StericClashItem {
-  ligandAtom: string;
-  ligandSerial: number;
-  receptorResidue: string;
-  receptorAtom: string;
-  distance: number;
-}
-
-export interface StericClashCheck {
-  minDistanceAngstrom: number | null;
-  hasClash: boolean;
-  clashCount: number;
-  clashes: StericClashItem[];
-  verdictLabel?: string;
-}
-
-export type ExternalStatisticType = 'promedio' | 'mediana' | 'peor_caso' | 'unica_replica';
-
-export interface ExternalReplicateDeclaration {
-  nReplicates: number;
-  statistic: ExternalStatisticType;
-  lengthNs: number;
-  role?: 'sitio_activo' | 'control_nulo' | 'otro';
-  complete: boolean;
-  singleReplicateWarning: boolean;
-  declaredAt: string;
-}
-
-export interface FileInterlockMetadata {
-  protonation?: ProtonationDeclaration;
-  bindingSiteCheck?: BindingSiteInterlockCheck;
-  positiveControl?: PositiveControlEvaluation;
-  stericClash?: StericClashCheck;
-  externalReplicates?: ExternalReplicateDeclaration;
-  externalSourceJobId?: string;
 }
 
 export interface WorkspaceFile {
@@ -186,15 +105,8 @@ export interface WorkspaceFile {
   audit: AuditReport;
   selectedForContext: boolean;
   lineageNotes?: string[];
-  interlockMetadata?: FileInterlockMetadata;
-}
-
-export interface DockingBox {
-  name: string;
-  role: 'sitio_activo' | 'control_nulo';
-  center: [number, number, number];
-  size: [number, number, number];
-  description: string;
+  /** Declaración de ionización (S1) que hizo el usuario sobre este archivo de ligando. */
+  declaracionIonizacion?: ProtonationDeclaration;
 }
 
 export interface Atom3D {
@@ -209,94 +121,6 @@ export interface Atom3D {
   z: number;
   charge?: number;
   isHet?: boolean;
-}
-
-export interface DockingPose {
-  rank: number;
-  run?: number;
-  clusterRank?: number;
-  subRank?: number;
-  energy: number;
-  rmsdLower: number;
-  rmsdUpper: number;
-  lineNumber: number;
-  atoms: Atom3D[];
-}
-
-export interface DockingCluster {
-  rank: number;
-  clusterId: number;
-  size: number;
-  populationPct: number;
-  bestEnergy: number;
-  meanEnergy: number;
-  representativePoseRank: number;
-  representativeRun?: number;
-  poseRanks: number[];
-  lineNumber: number;
-}
-
-export type InteractionType =
-  | 'hbond'
-  | 'hydrophobic'
-  | 'pi_stacking'
-  | 'halogen'
-  | 'salt_bridge';
-
-export interface MolecularInteraction {
-  id: string;
-  type: InteractionType;
-  ligandAtom: string;
-  ligandAtomSerial: number;
-  residueName: string;
-  residueSeq: number;
-  chain: string;
-  receptorAtom: string;
-  distance: number;
-  ligandCoords: [number, number, number];
-  receptorCoords: [number, number, number];
-  inArm162_167: boolean;
-  lineNumber: number;
-}
-
-export interface ContactCell {
-  ligandAtom: string;
-  residueLabel: string;
-  residueSeq: number;
-  distance: number;
-  interactionType: InteractionType | 'none';
-  inArm162_167: boolean;
-}
-
-export interface ContactMatrixData {
-  ligandAtoms: string[];
-  residues: Array<{ label: string; resSeq: number; inArm162_167: boolean }>;
-  cells: ContactCell[];
-  arm162_167MinDistance: number;
-  closestArmResidue: string;
-}
-
-export interface AnalogProposalItem {
-  name: string;
-  smiles: string;
-  validSmiles: boolean;
-  svg?: string;
-  mw?: number;
-  clogP?: number;
-  tpsa?: number;
-  modificationVector: string;
-  targetResidues: string[];
-  gainedInteraction: string;
-  riskOfLoss: string;
-  structuralRationale: string;
-}
-
-export interface AnalogProposalData {
-  baseLigandName: string;
-  baseSmiles: string;
-  summary: string;
-  targetRegionDiagnosis: string;
-  proposals: AnalogProposalItem[];
 }
 
 export interface MindMapData {
@@ -335,12 +159,6 @@ export interface ChatMessage {
   toolTraces?: ChatToolTrace[];
 }
 
-export interface SeriesProtonationPolicy {
-  ph: number;
-  decisions: Record<string, ProtonationStateChoice>;
-  updatedAt: string;
-}
-
 export interface Campaign {
   id: string;
   name: string;
@@ -348,18 +166,20 @@ export interface Campaign {
   createdAt: string;
   updatedAt: string;
   files: WorkspaceFile[];
+  /**
+   * Archivos de tipos que esta versión ya no abre (quedaron de la etapa anterior,
+   * issue #19). Se guardan y se exportan tal cual, pero la app no los muestra ni
+   * los usa: no entran al chat, al auditor ni a ninguna herramienta.
+   */
+  archivosRetirados?: WorkspaceFile[];
   messages: ChatMessage[];
-  catalyticResidue?: CatalyticResidueDeclaration;
-  positiveControlConfig?: PositiveControlConfig;
-  mdDeltaThreshold?: number;
-  seriesProtonationPolicy?: SeriesProtonationPolicy;
 }
 
 export interface InspectorTarget {
   fileId: string;
   lineNumber?: number;
   tab?: 'visual' | 'source' | 'audit';
-  sceneMode?: 'site' | 'boxes' | 'ligand3d';
+  sceneMode?: 'ligand3d';
 }
 
 export type ToolCategory = 'chemistry' | 'notebook';
@@ -369,7 +189,7 @@ export interface ToolDefinition {
   name: string;
   shortDesc: string;
   category: ToolCategory;
-  executionMode: 'local_browser' | 'ai_agent' | 'hybrid_design' | 'external_orchestration';
+  executionMode: 'local_browser' | 'ai_agent';
   defaultPrompt: string;
   outputHint: string;
   /** Si está, la herramienta está deshabilitada y este es el motivo (se muestra, no se ejecuta). */

@@ -1,17 +1,16 @@
 import { expect, test } from 'vitest';
-import { cargaImplicadaPorProtonacion, compararProtonacionConCarga } from '../../src/lib/interlocks';
+import { cargaImplicadaPorProtonacion } from '../../src/lib/interlocks';
 import type { IonizableGroupHit, ProtonationDeclaration } from '../../src/types/workspace';
 
-// Lógica pura del Interlock #1: la carga total que implica el estado de
-// protonación declarado (a partir de la carga del parent neutro) se compara con
-// la que dio Open Babel. Los valores esperados son aritmética de cargas
-// formales: un ácido desprotonado suma −1 por grupo, una base protonada +1, y
-// «neutro» o el estado no ionizado suma 0. Tolerancia de la comparación: 0,5 e
-// (la carga del PDBQT es una suma de cargas parciales con 3 decimales; la
-// carga implicada es un entero).
+// Restaurado de 2939505 (tests 1–4 de tests/engines/protonacion-carga.test.ts),
+// con la forma actual del grupo detectado (`suggestedState`, `ambiguo`). Lógica
+// pura del interlock S1: la carga total que implica el estado declarado, a partir
+// del parent neutro. Los valores esperados son aritmética de cargas formales: un
+// ácido desprotonado suma −1 por grupo, una base protonada +1, y «neutro» o el
+// estado no ionizado suma 0.
 
 function grupo(type: IonizableGroupHit['type'], count = 1): IonizableGroupHit {
-  return { type, label: type, count, approxPka: 0, suggestedStateAt74: 'neutro', note: '' };
+  return { type, label: type, count, approxPka: 0, suggestedState: 'neutro', ambiguo: false, note: '' };
 }
 
 function declaracion(
@@ -42,74 +41,4 @@ test('sin decisión para un grupo detectado: la carga implicada no se puede calc
 test('declaración no declarada o con bypass: no implica ninguna carga', () => {
   const d = { ...declaracion([grupo('acido_carboxilico')], {}), declared: false, bypassed: true };
   expect(cargaImplicadaPorProtonacion(d)).toBeNull();
-});
-
-test('coinciden: sin discrepancia', () => {
-  const d = declaracion([grupo('acido_carboxilico')], { acido_carboxilico: 'desprotonado' });
-  expect(compararProtonacionConCarga(d, -1.001, 0)).toEqual({ estado: 'coincide', cargaImplicada: -1 });
-});
-
-test('no coinciden: discrepancia con ambos valores, ninguno corregido', () => {
-  const d = declaracion([grupo('acido_carboxilico')], { acido_carboxilico: 'desprotonado' });
-  const r = compararProtonacionConCarga(d, 0.001, 0);
-  expect(r.estado).toBe('discrepa');
-  if (r.estado !== 'discrepa') return;
-  expect(r.cargaImplicada).toBe(-1);
-  expect(r.mensaje).toContain('−1');
-  expect(r.mensaje).toContain('0,001');
-});
-
-test('el parent ya cargado: no se compara (la base no es neutra) y se dice', () => {
-  const d = declaracion([grupo('acido_carboxilico')], { acido_carboxilico: 'desprotonado' });
-  const r = compararProtonacionConCarga(d, -1.0, -1);
-  expect(r.estado).toBe('no_comparable');
-});
-
-// ---- La discrepancia tiene que sobrevivir a una re-auditoría ----
-// App.tsx re-audita todos los archivos (auditFileContent sobre sus bytes) cada
-// vez que se agrega una caja. Por eso la discrepancia no puede vivir sólo en
-// `wf.audit`: va escrita en el propio archivo como `REMARK PROTONATION_CHARGE_CHECK`
-// y el auditor la lee del contenido.
-import { auditFileContent } from '../../src/lib/provenance';
-import { agregarRemarkCargaProtonacion } from '../../src/lib/interlocks';
-
-const PDBQT_BASE = [
-  'REMARK  Name = x',
-  'REMARK  SMILES = CCC(=O)O',
-  'REMARK  CHARGE_MODEL: Gasteiger',
-  'REMARK  PH_TRABAJO: 7.4',
-  'REMARK  PROTONATION_STATE: acido_carboxilico=desprotonado',
-  'ROOT',
-  'ATOM      1  C   UNL     1       0.000   0.000   0.000  0.00  0.00    +0.001 C ',
-  'ENDROOT',
-  'TORSDOF 0',
-  '',
-].join('\n');
-
-test('la discrepancia de protonación se deriva del archivo: sobrevive a re-auditar', () => {
-  const d = declaracion([grupo('acido_carboxilico')], { acido_carboxilico: 'desprotonado' });
-  const cmp = compararProtonacionConCarga(d, 0.001, 0);
-  const texto = agregarRemarkCargaProtonacion(PDBQT_BASE, cmp, d.ph, 0.001);
-  const bytes = new TextEncoder().encode(texto);
-  for (let vez = 0; vez < 2; vez++) {
-    const audit = auditFileContent('x.pdbqt', 'pdbqt', bytes);
-    expect(audit.verdict).toBe('rechaza');
-    expect(audit.discrepancies.some((m) => m.includes('Discrepancia de protonación') && m.includes('−1') && m.includes('0,001'))).toBe(true);
-  }
-});
-
-test('sin discrepancia el archivo no cambia y el auditor no inventa nada', () => {
-  const d = declaracion([grupo('acido_carboxilico')], { acido_carboxilico: 'desprotonado' });
-  const cmp = compararProtonacionConCarga(d, -1.001, 0);
-  expect(agregarRemarkCargaProtonacion(PDBQT_BASE, cmp, d.ph, -1.001)).toBe(PDBQT_BASE);
-  expect(auditFileContent('x.pdbqt', 'pdbqt', new TextEncoder().encode(PDBQT_BASE)).discrepancies).toEqual([]);
-});
-
-test('no comparable: queda como hallazgo derivado del archivo, sin rechazar', () => {
-  const d = declaracion([grupo('acido_carboxilico')], { acido_carboxilico: 'desprotonado' });
-  const cmp = compararProtonacionConCarga(d, -1.0, -1);
-  const texto = agregarRemarkCargaProtonacion(PDBQT_BASE, cmp, d.ph, -1.0);
-  const audit = auditFileContent('x.pdbqt', 'pdbqt', new TextEncoder().encode(texto));
-  expect(audit.discrepancies).toEqual([]);
-  expect(audit.findings.some((f) => f.includes('no se contrastó con la protonación'))).toBe(true);
 });

@@ -1,7 +1,7 @@
-import { AuditReport, DockingBox, FileKind, ProvenanceNumber, Verdict, WorkspaceFile } from '../types/workspace';
-import { parseCriteriaToml } from './criteria';
+import { AuditReport, FileKind, ProvenanceNumber, Verdict, WorkspaceFile } from '../types/workspace';
 import { buildHelpPlainTextForRag } from '../data/helpManual';
-import { detectIonizableGroups, extractProtonationFromPdbqt } from './interlocks';
+import { parseCriteriaToml } from './criteria';
+import { discrepanciasDelHarness, leerHarnessDeJson, leerHarnessDeMol } from './harnessContenido';
 
 const textDecoder = new TextDecoder('utf-8', { fatal: false });
 const textEncoder = new TextEncoder();
@@ -150,201 +150,13 @@ export function createProvenanceNumber(params: {
   };
 }
 
-export function extractBoxCenterFromText(text: string): {
-  center?: [number, number, number];
-  size?: [number, number, number];
-} {
-  const lines = text.split(/\r?\n/);
-  let center: [number, number, number] | undefined;
-  let size: [number, number, number] | undefined;
-
-  const extractThreeNums = (s: string): [number, number, number] | undefined => {
-    const nums = s.match(/[+-]?\d+(?:\.\d+)?/g);
-    if (nums && nums.length >= 3) {
-      const a = parseFloat(nums[0]);
-      const b = parseFloat(nums[1]);
-      const c = parseFloat(nums[2]);
-      if (Number.isFinite(a) && Number.isFinite(b) && Number.isFinite(c)) {
-        return [a, b, c];
-      }
-    }
-    return undefined;
-  };
-
-  // Pass 1: Look line-by-line for explicit box center declarations in headers
-  // Supports AutoDock-GPU ("Grid center : (x, y, z)", "Grid center (x,y,z): x, y, z", "DPF> gridcenter x y z"),
-  // Vina ("REMARK BOX_CENTER: x, y, z"), and AutoDock .fld echo ("center x y z")
-  for (const line of lines) {
-    if (/BOX_CENTER/i.test(line)) {
-      const after = line.replace(/^.*BOX_CENTER\s*[:=]?\s*/i, '');
-      const parsed = extractThreeNums(after);
-      if (parsed) {
-        center = parsed;
-        break;
-      }
-    }
-    if (/grid\s*center/i.test(line)) {
-      // Strip everything up to and including "Grid center", optional "(xyz)"/"(x, y, z)", optional "x, y, z", and ":" / "="
-      const after = line.replace(/^.*grid\s*center(?:\s*\([^)]*\))?(?:\s*[xyzXYZ,\s]+)?\s*[:=]?\s*/i, '');
-      const parsed = extractThreeNums(after);
-      if (parsed) {
-        center = parsed;
-        break;
-      }
-    }
-  }
-
-  // Pass 2: Fallback for .fld "center x y z" or Vina "center_x / center_y / center_z"
-  if (!center) {
-    for (const line of lines) {
-      const fldCenter = line.match(
-        /^\s*(?:DPF>\s*)?center\s+([+-]?\d+(?:\.\d+)?)[\s,]+([+-]?\d+(?:\.\d+)?)[\s,]+([+-]?\d+(?:\.\d+)?)/i
-      );
-      if (fldCenter) {
-        center = [parseFloat(fldCenter[1]), parseFloat(fldCenter[2]), parseFloat(fldCenter[3])];
-        break;
-      }
-    }
-  }
-
-  if (!center) {
-    const cx = text.match(/center_x\s*[:=]\s*([+-]?\d+(?:\.\d+)?)/i);
-    const cy = text.match(/center_y\s*[:=]\s*([+-]?\d+(?:\.\d+)?)/i);
-    const cz = text.match(/center_z\s*[:=]\s*([+-]?\d+(?:\.\d+)?)/i);
-    if (cx && cy && cz) {
-      center = [parseFloat(cx[1]), parseFloat(cy[1]), parseFloat(cz[1])];
-    }
-  }
-
-  // Extract box size (BOX_SIZE, Grid points * Grid spacing, npts * spacing, or size_x/y/z)
-  const remarkSize = text.match(
-    /BOX_SIZE\s*[:=]\s*([+-]?\d+(?:\.\d+)?)[\s,]+([+-]?\d+(?:\.\d+)?)[\s,]+([+-]?\d+(?:\.\d+)?)/i
-  );
-  if (remarkSize) {
-    size = [parseFloat(remarkSize[1]), parseFloat(remarkSize[2]), parseFloat(remarkSize[3])];
-  } else {
-    let nptsTuple: [number, number, number] | undefined;
-    let spacingVal = 0.375;
-
-    for (const line of lines) {
-      if (/(?:^|\s)(?:DPF>\s*)?npts\b|grid\s+points/i.test(line)) {
-        const after = line.replace(/^.*(?:npts|grid\s+points)(?:\s*[^:=]*[:=])?\s*/i, '');
-        const parsed = extractThreeNums(after);
-        if (parsed && parsed[0] > 0 && parsed[1] > 0 && parsed[2] > 0) {
-          nptsTuple = parsed;
-        }
-      }
-      const spMatch = line.match(/(?:grid\s+spacing|(?:DPF>\s*)?spacing)\s*[:=]?\s*(\d+(?:\.\d+)?)/i);
-      if (spMatch) {
-        const sp = parseFloat(spMatch[1]);
-        if (Number.isFinite(sp) && sp > 0) spacingVal = sp;
-      }
-    }
-
-    if (nptsTuple) {
-      size = [
-        Number((nptsTuple[0] * spacingVal).toFixed(2)),
-        Number((nptsTuple[1] * spacingVal).toFixed(2)),
-        Number((nptsTuple[2] * spacingVal).toFixed(2)),
-      ];
-    } else {
-      const sx = text.match(/size_x\s*[:=]\s*([+-]?\d+(?:\.\d+)?)/i);
-      const sy = text.match(/size_y\s*[:=]\s*([+-]?\d+(?:\.\d+)?)/i);
-      const sz = text.match(/size_z\s*[:=]\s*([+-]?\d+(?:\.\d+)?)/i);
-      if (sx && sy && sz) {
-        size = [parseFloat(sx[1]), parseFloat(sy[1]), parseFloat(sz[1])];
-      }
-    }
-  }
-
-  return { center, size };
-}
-
-export function detectDlgFormatFromText(text: string): 'autodock_gpu' | 'vina' | 'unknown' {
-  const hasDockedEnergy = /DOCKED:\s*USER\s+Estimated\s+Free\s+Energy\s+of\s+Binding\s*=/i.test(text);
-  const hasDockedAtom = /^DOCKED:\s*(?:ATOM|HETATM)\s+/m.test(text);
-  const hasRmsdTable = /RMSD\s+TABLE/i.test(text);
-  if (hasDockedEnergy || hasDockedAtom || (hasRmsdTable && /DOCKED:/i.test(text))) {
-    return 'autodock_gpu';
-  }
-
-  const hasVinaResult = /VINA\s+RESULT:/i.test(text);
-  const hasVinaModel = /^MODEL\s+\d+/m.test(text) && /^(?:ATOM|HETATM)\s+/m.test(text);
-  if (hasVinaResult || hasVinaModel) {
-    return 'vina';
-  }
-
-  return 'unknown';
-}
-
-function comaDecimal(n: number): string {
-  const t = Math.abs(n).toFixed(3).replace('.', ',').replace(/0+$/, '').replace(/,$/, '');
-  return n < 0 ? `−${t}` : t;
-}
-
-/** Texto de la discrepancia del Interlock #1 (protonación declarada vs. carga de Open Babel). */
-export function mensajeDiscrepanciaProtonacion(ph: number, cargaImplicada: number, cargaOpenBabel: number): string {
-  return (
-    `Discrepancia de protonación (Interlock #1): el estado declarado a pH ${ph.toFixed(1)} implica carga total ${comaDecimal(cargaImplicada)}, ` +
-    `pero Open Babel produjo ${comaDecimal(cargaOpenBabel)} a ese pH. No se corrigió ninguno de los dos valores.`
-  );
-}
-
-/**
- * Lee `REMARK PROTONATION_CHARGE_CHECK` (lo escribe el Interlock #1 al crear el
- * PDBQT) para que el resultado del chequeo se derive del contenido y sobreviva a
- * cualquier re-auditoría.
- */
-export function extractProtonationChargeCheck(
-  text: string
-):
-  | { estado: 'discrepancia'; ph: number; cargaImplicada: number; cargaOpenBabel: number }
-  | { estado: 'no_comparable'; motivo: string }
-  | undefined {
-  const m = text.match(/^REMARK\s+PROTONATION_CHARGE_CHECK\s*[:=]\s*(.+)$/m);
-  if (!m) return undefined;
-  const linea = m[1].trim();
-  const d = linea.match(/^discrepancia\s+ph=(\S+)\s+carga_implicada=(\S+)\s+carga_openbabel=(\S+)/);
-  if (d) {
-    const [ph, imp, ob] = [Number(d[1]), Number(d[2]), Number(d[3])];
-    if ([ph, imp, ob].every(Number.isFinite)) return { estado: 'discrepancia', ph, cargaImplicada: imp, cargaOpenBabel: ob };
-  }
-  const n = linea.match(/^no_comparable\s+motivo=(.+)$/);
-  if (n) return { estado: 'no_comparable', motivo: n[1] };
-  return undefined;
-}
-
-export function extractChargeModelFromText(text: string): string | undefined {
-  const explicit = text.match(/REMARK\s+CHARGE_MODEL\s*[:=]\s*([A-Za-z0-9_-]+)/i);
-  if (explicit) return explicit[1];
-  const generic = text.match(/(?:charges|cargas|method)\s*[:=]\s*(Gasteiger|Mulliken|CM5|AM1-BCC|RESP|ESP)/i);
-  if (generic) return generic[1];
-  if (/mulliken/i.test(text)) return 'Mulliken';
-  if (/gasteiger/i.test(text)) return 'Gasteiger';
-  if (/\bcm5\b/i.test(text)) return 'CM5';
-  return undefined;
-}
-
-export function euclideanDistance(a: [number, number, number], b: [number, number, number]): number {
-  const dx = a[0] - b[0];
-  const dy = a[1] - b[1];
-  const dz = a[2] - b[2];
-  return Math.sqrt(dx * dx + dy * dy + dz * dz);
-}
-
 /**
  * Origin-from-content auditor (§5):
  * Inspects file contents rather than trusting filenames.
  * Emits one of three verdicts: 'acepta' | 'rechaza' | 'no_verificable'.
  */
-export function auditFileContent(
-  name: string,
-  kind: FileKind,
-  bytes: Uint8Array,
-  referenceBoxes: DockingBox[] = []
-): AuditReport {
+export function auditFileContent(name: string, kind: FileKind, bytes: Uint8Array): AuditReport {
   const text = bytesToText(bytes);
-  const lowerName = name.toLowerCase();
   const findings: string[] = [];
   const discrepancies: string[] = [];
 
@@ -364,296 +176,6 @@ export function auditFileContent(
     }).`
   );
 
-  // External orchestration jobs (MD / MM-GBSA) cannot be verified locally in browser
-  if (kind === 'external_job') {
-    findings.push('Cálculo externo (dinámica molecular / MM-GBSA): no se ejecuta en el navegador.');
-    return {
-      verdict: 'no_verificable',
-      findings,
-      discrepancies,
-    };
-  }
-
-  // Charge model content vs filename check (PDBQT / DLG)
-  if (kind === 'pdbqt' || kind === 'dlg') {
-    const detectedChargeModel = extractChargeModelFromText(text);
-    const filenameClaimsGasteiger = lowerName.includes('gasteiger');
-    const filenameClaimsMulliken = lowerName.includes('mulliken');
-    const filenameClaimsCm5 = lowerName.includes('cm5');
-
-    if (detectedChargeModel) {
-      findings.push(`Modelo de cargas detectado en el contenido: ${detectedChargeModel}.`);
-      if (filenameClaimsGasteiger && detectedChargeModel.toLowerCase() !== 'gasteiger') {
-        discrepancies.push(
-          `Discrepancia nombre vs. contenido: el archivo se llama «${name}» (sugiere Gasteiger), pero en su interior declara cargas «${detectedChargeModel}».`
-        );
-      }
-      if (filenameClaimsMulliken && detectedChargeModel.toLowerCase() !== 'mulliken') {
-        discrepancies.push(
-          `Discrepancia nombre vs. contenido: el archivo se llama «${name}» (sugiere Mulliken), pero en su interior declara cargas «${detectedChargeModel}».`
-        );
-      }
-      if (filenameClaimsCm5 && detectedChargeModel.toLowerCase() !== 'cm5') {
-        discrepancies.push(
-          `Discrepancia nombre vs. contenido: el archivo se llama «${name}» (sugiere CM5), pero en su interior declara cargas «${detectedChargeModel}».`
-        );
-      }
-    } else if (kind === 'pdbqt') {
-      findings.push('No se declara método de cargas en cabecera REMARK.');
-    }
-
-    if (kind === 'dlg') {
-      const detectedDlgFormat = detectDlgFormatFromText(text);
-      if (detectedDlgFormat === 'unknown') {
-        findings.push(
-          'Formato .dlg no reconocido: no contiene bloques Vina (MODEL / VINA RESULT:) ni AutoDock-GPU (DOCKED: / Estimated Free Energy of Binding / RMSD TABLE).'
-        );
-        return {
-          verdict: discrepancies.length > 0 ? 'rechaza' : 'no_verificable',
-          detectedChargeModel,
-          detectedDlgFormat,
-          detectedBoxRole: 'indeterminado',
-          findings,
-          discrepancies,
-        };
-      }
-
-      findings.push(
-        `Formato .dlg detectado por contenido: ${
-          detectedDlgFormat === 'autodock_gpu' ? 'AutoDock-GPU / AutoDock 4 (DOCKED: + RMSD TABLE)' : 'AutoDock Vina (MODEL / VINA RESULT)'
-        }.`
-      );
-
-      const { center, size } = extractBoxCenterFromText(text);
-      const filenameClaimsNull = /(?:^|[_-])(null|nulo|decoy|senuelo)(?:[_.-]|$)/i.test(lowerName);
-      let detectedBoxRole: 'sitio_activo' | 'control_nulo' | 'indeterminado' = 'indeterminado';
-
-      if (!center) {
-        findings.push('El archivo .dlg no declara coordenadas de centro de caja (gridcenter / BOX_CENTER / center_x,y,z).');
-        return {
-          verdict: discrepancies.length > 0 ? 'rechaza' : 'no_verificable',
-          detectedChargeModel,
-          detectedDlgFormat,
-          detectedBoxRole: 'indeterminado',
-          findings,
-          discrepancies,
-        };
-      }
-
-      findings.push(
-        `Centro de caja leído del contenido: (${center[0].toFixed(2)}, ${center[1].toFixed(2)}, ${center[2].toFixed(2)}) Å.`
-      );
-
-      const activeRef = referenceBoxes.find((b) => b.role === 'sitio_activo');
-      const nullRef = referenceBoxes.find((b) => b.role === 'control_nulo');
-
-      if (activeRef && euclideanDistance(center, activeRef.center) <= 4.0) {
-        detectedBoxRole = 'sitio_activo';
-        findings.push(`Coincide geométricamente con la caja de sitio activo (Δ = ${euclideanDistance(center, activeRef.center).toFixed(2)} Å).`);
-      } else if (nullRef && euclideanDistance(center, nullRef.center) <= 4.0) {
-        detectedBoxRole = 'control_nulo';
-        findings.push(`Coincide geométricamente con la caja de control nulo (Δ = ${euclideanDistance(center, nullRef.center).toFixed(2)} Å).`);
-      }
-
-      if (filenameClaimsNull && detectedBoxRole === 'sitio_activo') {
-        discrepancies.push(
-          `Discrepancia crítica de caja: «${name}» está etiquetado como control nulo, pero su centro de caja interno (${center
-            .map((v) => v.toFixed(1))
-            .join(', ')}) cae sobre el sitio activo. Clasificación como nulo frenada.`
-        );
-      } else if (!filenameClaimsNull && lowerName.includes('activo') && detectedBoxRole === 'control_nulo') {
-        discrepancies.push(
-          `Discrepancia crítica de caja: «${name}» sugiere sitio activo, pero su centro de caja interno cae sobre el sitio señuelo de control nulo.`
-        );
-      }
-
-      return {
-        verdict: discrepancies.length > 0 ? 'rechaza' : 'acepta',
-        detectedChargeModel,
-        detectedDlgFormat,
-        detectedBoxCenter: center,
-        detectedBoxSize: size,
-        detectedBoxRole,
-        findings,
-        discrepancies,
-      };
-    }
-
-    // Interlock #1: carga que implica la protonación declarada vs. la de Open Babel
-    const chequeoCarga = extractProtonationChargeCheck(text);
-    if (chequeoCarga?.estado === 'discrepancia') {
-      discrepancies.push(
-        mensajeDiscrepanciaProtonacion(chequeoCarga.ph, chequeoCarga.cargaImplicada, chequeoCarga.cargaOpenBabel)
-      );
-    } else if (chequeoCarga?.estado === 'no_comparable') {
-      findings.push(`Interlock #1: la carga no se contrastó con la protonación declarada (no se comparó): ${chequeoCarga.motivo}`);
-    }
-
-    // Interlock #1: Check protonation declaration in PDBQT
-    const protInfo = extractProtonationFromPdbqt(text);
-    let protonationIncomplete = false;
-    if (protInfo.declared) {
-      findings.push(
-        `Protonación declarada (Interlock #1): pH ${protInfo.ph?.toFixed(1) ?? 'N/D'} — ${protInfo.declaredStates}.`
-      );
-    } else if (/REMARK\s+PROTONATION_BYPASS/i.test(text)) {
-      protonationIncomplete = true;
-      findings.push(
-        'Archivo incompleto (Interlock #1): el usuario omitió declarar el estado de protonación; las cifras derivadas quedan marcadas como incompletas.'
-      );
-    } else {
-      const smMatch = text.match(/REMARK\s+SMILES\s*=\s*(\S+)/i);
-      if (smMatch) {
-        const ionHits = detectIonizableGroups(smMatch[1]);
-        if (ionHits.length > 0) {
-          protonationIncomplete = true;
-          findings.push(
-            `Archivo incompleto (Interlock #1): posee grupos ionizables (${ionHits
-              .map((h) => h.label)
-              .join(', ')}) sin pH ni estado de protonación declarado.`
-          );
-        }
-      }
-    }
-
-    return {
-      verdict:
-        discrepancies.length > 0
-          ? 'rechaza'
-          : protonationIncomplete || !detectedChargeModel
-          ? 'no_verificable'
-          : 'acepta',
-      detectedChargeModel,
-      findings,
-      discrepancies,
-    };
-  }
-
-  if (kind === 'box') {
-    try {
-      const parsed = JSON.parse(text) as DockingBox;
-      if (Array.isArray(parsed.center) && parsed.center.length === 3 && Array.isArray(parsed.size) && parsed.size.length === 3) {
-        findings.push(
-          `Caja verificada (${parsed.role === 'control_nulo' ? 'control nulo' : 'sitio activo'}): centro (${parsed.center.join(', ')}) Å, tamaño ${parsed.size.join('×')} Å.`
-        );
-        return {
-          verdict: 'acepta',
-          detectedBoxCenter: parsed.center,
-          detectedBoxSize: parsed.size,
-          detectedBoxRole: parsed.role,
-          findings,
-          discrepancies,
-        };
-      }
-      discrepancies.push('Estructura JSON de caja incompleta.');
-      return { verdict: 'rechaza', findings, discrepancies };
-    } catch {
-      discrepancies.push('JSON de caja inválido.');
-      return { verdict: 'rechaza', findings, discrepancies };
-    }
-  }
-
-  if (kind === 'pdb') {
-    const atomCount = (text.match(/^(?:ATOM|HETATM)\s+/gm) || []).length;
-    if (atomCount === 0) {
-      discrepancies.push('El archivo PDB no contiene registros ATOM ni HETATM.');
-      return { verdict: 'rechaza', findings, discrepancies };
-    }
-    findings.push(`Estructura PDB válida con ${atomCount} registros atómicos.`);
-    return { verdict: 'acepta', findings, discrepancies };
-  }
-
-  if (kind === 'interactions') {
-    try {
-      const parsed = JSON.parse(text) as {
-        interactions?: Array<{ distance?: number; ligandAtom?: string; residueName?: string; residueSeq?: number; receptorAtom?: string }>;
-        minNonBondedDistance?: number | null;
-        stericClashCount?: number;
-        isNonPhysicalPose?: boolean;
-      };
-      const ints = Array.isArray(parsed.interactions) ? parsed.interactions : [];
-      const interactionClashes = ints.filter((i) => typeof i.distance === 'number' && i.distance < 2.2);
-      const minIntDist =
-        ints.length > 0
-          ? Math.min(...ints.map((i) => (typeof i.distance === 'number' ? i.distance : Infinity)))
-          : Infinity;
-      const reportedMin =
-        typeof parsed.minNonBondedDistance === 'number' && Number.isFinite(parsed.minNonBondedDistance)
-          ? parsed.minNonBondedDistance
-          : Infinity;
-      const minDist = Math.min(minIntDist, reportedMin);
-      const clashCount = Math.max(parsed.stericClashCount ?? 0, interactionClashes.length);
-      const hasClash = Boolean(parsed.isNonPhysicalPose) || clashCount > 0 || (Number.isFinite(minDist) && minDist < 2.2);
-
-      if (hasClash) {
-        const minStr = Number.isFinite(minDist) ? `${minDist.toFixed(2)} Å` : '< 2,20 Å';
-        const msg = `pose no física: interpenetra el receptor (distancia mínima entre átomos no enlazados ${minStr} < 2,20 Å; ${clashCount} choque(s) estérico(s)).`;
-        discrepancies.push(msg);
-        findings.push(`Interlock #9 fallado: ${msg}`);
-        return {
-          verdict: 'rechaza',
-          findings,
-          discrepancies,
-        };
-      }
-      if (Number.isFinite(minDist)) {
-        findings.push(
-          `Interlock #9 aprobado: distancia mínima ligando–receptor ${minDist.toFixed(2)} Å (≥ 2,20 Å; sin interpenetración).`
-        );
-      }
-      return { verdict: 'acepta', findings, discrepancies };
-    } catch {
-      return { verdict: 'no_verificable', findings, discrepancies };
-    }
-  }
-
-  if (kind === 'null_comparison') {
-    try {
-      const parsed = JSON.parse(text) as { verdict?: Verdict; reason?: string; auditDiscrepancies?: string[] };
-      const extraDisc = Array.isArray(parsed.auditDiscrepancies) ? parsed.auditDiscrepancies : [];
-      return {
-        verdict: parsed.verdict ?? 'no_verificable',
-        findings: [...findings, parsed.reason ?? 'Comparación contra control nulo registrada.'],
-        discrepancies:
-          extraDisc.length > 0
-            ? extraDisc
-            : parsed.verdict === 'rechaza'
-            ? [parsed.reason ?? 'Control nulo rechazado.']
-            : [],
-      };
-    } catch {
-      return { verdict: 'no_verificable', findings, discrepancies };
-    }
-  }
-
-  if (kind === 'criteria') {
-    const parsed = parseCriteriaToml(text);
-    const c = parsed.criteria;
-    findings.push(
-      `Criterios de campaña TOML (${parsed.parsedKeys.length} parámetros): rmstol=${c.pose.rmstol} Å · pob_mín=${(
-        c.pose.poblacion_minima * 100
-      ).toFixed(0)}% · d_mín=${c.geometria.distancia_minima_pesados} Å · |ρ|>${c.scoring.rho_tamano_alerta} · Δ≥${
-        c.control_nulo.delta_minimo
-      } kcal/mol · est.="${c.replicas.estadistico}".`
-    );
-    for (const w of parsed.warnings) {
-      findings.push(`Aviso TOML: ${w}`);
-    }
-    if (!parsed.valid) {
-      discrepancies.push(...parsed.errors);
-      return {
-        verdict: 'rechaza',
-        findings,
-        discrepancies,
-      };
-    }
-    return {
-      verdict: 'acepta',
-      findings,
-      discrepancies,
-    };
-  }
-
   if (kind === 'help_manual') {
     findings.push('Manual de ayuda HTML (CHM) con capturas anotadas, descarga offline y texto indexado para RAG.');
     return {
@@ -663,6 +185,50 @@ export function auditFileContent(
     };
   }
 
+  // Archivo de criterios de la campaña (harness): se valida con el mismo parser
+  // que usan los interlocks; un error lo rechaza y bloquea los cálculos.
+  if (kind === 'criteria') {
+    const parsed = parseCriteriaToml(text);
+    const c = parsed.criteria.ionizacion;
+    findings.push(
+      `Criterios de campaña TOML (${parsed.parsedKeys.length} claves): ionizacion.pH=${c.pH} · ionizacion.pka_min=${c.pka_min} · ionizacion.pka_max=${c.pka_max}.`
+    );
+    for (const w of parsed.warnings) findings.push(`Aviso TOML: ${w}`);
+    if (!parsed.valid) {
+      discrepancies.push(...parsed.errors);
+      return { verdict: 'rechaza', findings, discrepancies };
+    }
+    return { verdict: 'acepta', findings, discrepancies };
+  }
+
+  // Salidas de cálculos gobernados: los veredictos del harness viajan en el
+  // contenido. Si falta el hash de los criterios o la ionización se omitió, se
+  // rechaza (y por S2 sus discrepancias llegan al modelo).
+  if (kind === 'mol3d' || kind === 'electronic') {
+    const h = kind === 'mol3d' ? leerHarnessDeMol(text) : leerHarnessDeJson(text);
+    if (h) {
+      findings.push(
+        `Harness: criterios ${h.criterios?.archivo || 'sin nombre'} (SHA-256 ${h.criterios?.sha256 ? h.criterios.sha256.slice(0, 12) : 'ausente'}); ${
+          (h.veredictos ?? []).map((v) => `${v.regla} ${v.estado}`).join(', ') || 'sin veredictos'
+        }${h.ionizacion ? `; carga usada ${h.ionizacion.cargaUsada}` : ''}.`
+      );
+      const d = discrepanciasDelHarness(h);
+      if (d.length > 0) {
+        discrepancies.push(...d);
+        return { verdict: 'rechaza', findings, discrepancies };
+      }
+    } else if (esSalidaDeHerramientaGobernada(kind, text)) {
+      // Corrección I4: una salida de geometría o electrónica sin bloque de
+      // harness no se acepta: no se sabe qué criterios ni qué ionización la
+      // gobernaron (p. ej. de una versión anterior o editada a mano).
+      findings.push('Salida de una herramienta gobernada por el harness, sin bloque de harness.');
+      discrepancies.push(
+        'Salida no gobernada: no registra los veredictos de los interlocks ni el SHA-256 del archivo de criterios (versión anterior o archivo editado). No se sabe con qué ionización ni con qué criterios se calculó.'
+      );
+      return { verdict: 'no_verificable', findings, discrepancies };
+    }
+  }
+
   return {
     verdict: 'acepta',
     findings,
@@ -670,28 +236,29 @@ export function auditFileContent(
   };
 }
 
+/**
+ * Salida de una herramienta gobernada, reconocida por su contenido: un .mol con
+ * la propiedad METHOD que escriben geometría 3D y minimizar, o un .json de
+ * propiedades electrónicas con su clave "method". Un .mol subido por el usuario
+ * no trae METHOD y no entra.
+ */
+function esSalidaDeHerramientaGobernada(kind: FileKind, text: string): boolean {
+  if (kind === 'mol3d') return /^> <METHOD>\s*$/m.test(text);
+  if (kind === 'electronic') return /"method"\s*:/.test(text);
+  return false;
+}
+
 export function inferFileKind(fileName: string, contentPreview?: string): FileKind {
   const lower = fileName.toLowerCase();
   if (lower.endsWith('.toml')) return 'criteria';
   if (lower.endsWith('.smi') || lower.endsWith('.smiles')) return 'smiles';
   if (lower.endsWith('.mol') || lower.endsWith('.sdf')) return 'mol3d';
-  if (lower.endsWith('.pdbqt')) return 'pdbqt';
-  if (lower.endsWith('.pdb')) return 'pdb';
-  if (lower.endsWith('.dlg')) return 'dlg';
   if (lower.endsWith('.html') || lower.endsWith('.htm')) return 'help_manual';
   if (lower.endsWith('.md') || lower.endsWith('.txt')) return 'notebook_doc';
   if (lower.endsWith('.json') && contentPreview) {
-    if (contentPreview.includes('"center"') && contentPreview.includes('"size"')) return 'box';
     if (contentPreview.includes('"clogP"') || contentPreview.includes('"tpsa"')) return 'descriptors';
     if (contentPreview.includes('"homoEv"') || contentPreview.includes('"lumoEv"') || contentPreview.includes('"energyHartree"')) return 'electronic';
-    if (contentPreview.includes('"clusters"')) return 'clusters';
-    if (contentPreview.includes('"interactions"')) return 'interactions';
-    if (contentPreview.includes('"ligandAtoms"') && contentPreview.includes('"residues"')) return 'contact_map';
-    if (contentPreview.includes('"deltaDeltaG"')) return 'null_comparison';
-    if (contentPreview.includes('"spearmanRhoSize"') && contentPreview.includes('"missingNullControl"')) return 'ranking';
-    if (contentPreview.includes('"proposals"')) return 'analog_proposal';
     if (contentPreview.includes('"centralTopic"') && contentPreview.includes('"nodes"')) return 'mindmap';
-    if (contentPreview.includes('"externalEngine"')) return 'external_job';
   }
   return 'raw';
 }
@@ -736,19 +303,4 @@ export function findLineNumber(text: string, needle: string | RegExp): number {
     }
   }
   return 1;
-}
-
-export function extractReferenceBoxes(files: WorkspaceFile[]): DockingBox[] {
-  const boxes: DockingBox[] = [];
-  for (const f of files) {
-    if (f.kind === 'box') {
-      try {
-        const parsed = JSON.parse(bytesToText(f.bytes)) as DockingBox;
-        if (parsed.center && parsed.size) boxes.push(parsed);
-      } catch {
-        // Ignore malformed
-      }
-    }
-  }
-  return boxes;
 }

@@ -144,6 +144,12 @@ Formato: qué pasó, por qué no se detectó antes, y la regla que lo habría at
 
 **Regla.** Una etiqueta de método se respalda con una medición contra otra implementación en al menos un caso neutro y uno iónico. Si no coincide en todos, la etiqueta dice lo que se midió. *Estado: en un test (`tests/browser/obabel.test.ts`). El 31-dic-2026 Dimas decidió que la etiqueta sea «Gasteiger» por ahora; lo medido para los iones viaja al lado, en `PDBQT_CHARGE_MODEL_DESCRIPCION`, y un test impide que la etiqueta aparezca sin esa salvedad en las descripciones.*
 
+### I-019 — Al quitar un dominio se fue también el harness (31-dic-2026)
+
+**Qué pasó.** Dimas ordenó «saca todo lo de docking» y, consultado por el borde, «seguí como te parezca con lo demás». Claude resolvió por su cuenta, en la rama `quitar-docking` (issue #19), borrar además el archivo de criterios editable con su hash (`src/lib/criteria.ts`), los nueve interlocks de campaña (`src/lib/interlocks.ts`), sus modales y la declaración de protonación, con el argumento de que todos sus umbrales eran de docking. Dos revisiones independientes juzgaron la rama contra ese alcance y no lo objetaron. Dimas lo frenó a las 14:22: los umbrales eran de docking, pero el mecanismo (criterios versionados, controles que bloquean, declaraciones obligatorias, trazabilidad de condiciones) es el harness que le da valor a la herramienta, para la IA y para el usuario. Nada de esto llegó a `main`.
+
+**Regla.** Antes de borrar un dominio se separa por escrito mecanismo de contenido: el contenido propio del dominio se quita; el mecanismo de control (criterios con hash, interlocks, declaraciones, auditoría, procedencia, control de cambios) no se quita sin una orden que lo nombre. Una delegación abierta («seguí como te parezca») no alcanza para borrar un control. Si un control queda sin reglas vigentes, se lo deja armado y se lleva al dueño la pregunta de qué reglas van. *Estado: en código y en test. El harness volvió en la rama `quitar-docking` con las reglas S1–S3 del diseño aprobado (`docs/superpowers/specs/2026-12-31-harness-solubilidad-design.md`); `tests/harness.test.ts` falla si una campaña nueva no trae el archivo de criterios o si un veredicto no registra su hash.*
+
 ## Cambios de alcance
 
 Decisiones de Dimas que cambian qué se construye. No son incidentes; se anotan para que el historial explique por qué quedó código sin uso.
@@ -154,6 +160,28 @@ Decisiones de Dimas que cambian qué se construye. No son incidentes; se anotan 
 - **Qué queda sin uso.** «Preparar PDBQT» con Open Babel (tarea 3, mergeada ese mismo día) pierde a su único consumidor; el generador de PDBQT propio (#14) pierde su motivo mientras el docking siga descartado.
 - **Qué queda inconsistente y hay que decidir.** La campaña de demostración precargada (`src/data/tpCampaign.ts`) sigue llamando al motor falso al cargarse y genera archivos con la etiqueta de Vina. La interfaz y los interlocks siguen siendo los de una campaña de docking.
 - **Qué no está decidido.** El método de solubilidad y los datos contra los que se valida.
+
+### 31-dic-2026, 13:35 — Se quita todo lo de docking, incluidos PDBQT y Open Babel
+
+- **Qué se decidió.** Dimas ordena sacar del código todo lo de docking, no sólo deshabilitarlo: «saca todo lo de docking», incluida la preparación de PDBQT y Open Babel, porque el PDBQT sólo sirve para docking. Issue [#19](https://github.com/dimacio/demos_computacional/issues/19); el producto queda enfocado en solubilidad.
+- **Qué salió.** El motor falso `runLocalDocking` y toda la cadena que colgaba de él: lectura de `.dlg` (clusters, poses, RMSD), interacciones, mapa de contactos, comparación contra el control nulo, ranking de ligandos, cajas, la campaña de demostración precargada (`src/data/tpCampaign.ts` queda sólo con el catálogo de herramientas y los dos archivos precargados), los nueve interlocks de campaña (`src/lib/interlocks.ts`), la vista «Selección para MD», los encargos externos (dinámica molecular y MM-GBSA), «Proponer modificaciones», el motor de Open Babel (`src/engines/obabel.ts`, `public/lib/openbabel/`) y `preparePdbqtFromLigand`. El visor 3D quedó reducido a mostrar una molécula sola (el confórmero `.mol`), que es lo único que sigue corriendo.
+- **Qué quedó.** Conformador y MMFF94 (OpenChemLib), GFN2-xTB (occjs), el árbol de archivos con procedencia y hash, el auditor por contenido, la cita por archivo y línea, el chat con herramientas y las herramientas de cuaderno.
+- **Qué quedó inconsistente.** `criterios_campana.toml` y `src/lib/criteria.ts` seguían declarando umbrales de go/no-go de docking sin gobernar ningún control; salieron en la ronda 1 de correcciones (ver abajo).
+- **Dónde está lo borrado.** Último commit con docking: `2939505`. Nada se perdió: está en el historial.
+
+### 31-dic-2026, 16:20 — Ronda 1 de correcciones del recorte (revisión independiente)
+
+- **Qué pasó.** La revisión independiente rechazó el primer recorte: la interfaz y el chat seguían mostrando los umbrales de go/no-go de la etapa anterior a través de `criterios_campana.toml`, y quedaban restos (el rótulo «Receptor» en la descarga de bases públicas, un placeholder que nombraba el formato de resultados, nombres de funciones con «Interlock», estados y funciones sin consumidor).
+- **Qué se hizo.** Salió toda la maquinaria de criterios (`src/lib/criteria.ts`, su vista en el inspector, su hallazgo en el auditor y su tipo de archivo); salió la descarga de receptores de RCSB PDB (cliente, modal y endpoint del servidor) y el tipo de archivo `pdb`, que quedaba sin consumidor; el barrido de ausencia pasó a cubrir también el formato de resultados, los interlocks, los umbrales y el receptor.
+- **Qué se agregó.** El modelo ahora recibe las discrepancias del auditor (`src/lib/contextoArchivos.ts`): es lo que la regla 4 del prompt le exige declarar antes de citar un archivo rechazado, y antes no las veía. Las campañas guardadas antes del recorte se abren filtrando los archivos de tipos retirados, con aviso visible de cuántos y cuáles.
+- **Regla que deja.** Quitar una herramienta no alcanza: hay que seguir el rastro de lo que la configuraba (archivos de criterios, descargas, etiquetas de la interfaz y textos de ayuda), porque es lo que el usuario sigue viendo.
+
+### 31-dic-2026, 17:40 — Ronda 2: los archivos de la etapa anterior no se borran
+
+- **Qué pasó.** La re-revisión marcó un crítico en lo hecho en la ronda 1: filtrar los archivos de tipos retirados al abrir una campaña no alcanzaba, porque cualquier gesto del usuario (marcar una casilla, mandar un mensaje, correr una herramienta) dispara un autoguardado de la campaña ya filtrada. Resultado: se borraban del navegador sin que nadie lo decidiera, y el aviso que decía «no se borraron de tu exportación» era falso.
+- **Qué se hizo.** Los archivos retirados se apartan en el propio registro de la campaña (`archivosRetirados`): no se muestran, no van al chat, no se auditan y ninguna herramienta los toca, pero se guardan y se exportan tal cual. `saveCampaign` además conserva lo que ya estaba guardado aunque el objeto que llega no lo traiga (la app no tiene ninguna forma de borrarlos, así que guardar nunca puede significar borrarlos). El aviso ahora dice la verdad: cuántos, de qué tipos, que siguen guardados acá y en la exportación, y que para abrirlos hace falta la versión anterior (commit 2939505).
+- **Cómo se probó.** En Chromium, contra el IndexedDB real: guardar una campaña vieja, abrirla, editarla (autoguardado), reabrirla y comprobar que el archivo retirado sigue byte a byte; abrir y guardar tres veces sin duplicar ni anidar; el camino de arranque que agrega el manual de ayuda; exportar e importar; y guardar un objeto al que se le sacó el campo.
+- **Regla que deja.** Un filtro de lectura sobre datos que se autoguardan es un borrado diferido. Si algo se oculta pero se conserva, la prueba tiene que ser el viaje completo por el almacenamiento real, no la función pura.
 
 ## Mediciones previas a la etapa 0
 

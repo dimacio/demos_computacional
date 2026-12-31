@@ -1,0 +1,230 @@
+import { EngineError } from '../engines/errors';
+import type { ProtonationDeclaration, WorkspaceFile } from '../types/workspace';
+import {
+  computeElectronicProperties,
+  extractSmilesFromText,
+  generate3DConformerMol,
+  minimizeGeometry3D,
+  type ElectronicProperties,
+} from './chemistry';
+import { resolveCampaignCriteria, type ResolvedCampaignCriteria } from './criteria';
+import {
+  agregarPropiedadesMol,
+  leerHarnessDeMol,
+  propiedadesMolDelHarness,
+  type BloqueHarness,
+  type RegistroIonizacion,
+  type VeredictoInterlock,
+} from './harnessContenido';
+import {
+  detectIonizableGroups,
+  estructuraParaIonizacion,
+  evaluarIonizacion,
+  InterlockError,
+  veredicto,
+} from './interlocks';
+import type { IonizableGroupHit } from '../types/workspace';
+import { bytesToText } from './provenance';
+
+// Cálculos gobernados por el harness. La app llama SÓLO a estas funciones para
+// geometría 3D, minimización y propiedades electrónicas: antes de cada motor
+// corre el interlock S1 (ionización declarada, carga declarada) y después el S3
+// (convergencia). Cada salida lleva sus veredictos con el SHA-256 del archivo de
+// criterios que los gobernó.
+
+export interface ContextoCalculo {
+  /** Archivos de la campaña: de acá sale el archivo de criterios. */
+  files: WorkspaceFile[];
+  /** Declaración de ionización (S1) para esta estructura. */
+  declaracion?: ProtonationDeclaration;
+  ahora?: string;
+}
+
+export interface SalidaGobernada {
+  veredictos: VeredictoInterlock[];
+  ionizacion: RegistroIonizacion;
+  /** Carga total que recibió el motor. */
+  cargaUsada: number;
+}
+
+/** Declaración de ionización de un archivo: la que hizo el usuario o la que viaja en su contenido (.mol de salida). */
+export function declaracionDeArchivo(file: WorkspaceFile): ProtonationDeclaration | undefined {
+  if (file.declaracionIonizacion) return file.declaracionIonizacion;
+  if (file.kind === 'mol3d') return leerHarnessDeMol(bytesToText(file.bytes))?.ionizacion?.declaracion;
+  return undefined;
+}
+
+/** SMILES de un archivo de ligando (.smi, o la propiedad SMILES de un .mol). */
+export function smilesDeArchivo(file: WorkspaceFile): string {
+  const text = bytesToText(file.bytes);
+  if (file.kind === 'smiles') return extractSmilesFromText(text);
+  const sdfMatch = text.match(/> <SMILES>\r?\n([^\r\n]+)/);
+  if (sdfMatch) return sdfMatch[1].trim();
+  return extractSmilesFromText(text);
+}
+
+/**
+ * Lo que necesita la ventana de declaración de S1 para un archivo y una
+ * herramienta: la misma estructura que evalúa el cálculo gobernado (la
+ * minimización de un .mol usa su molfile; el resto, el SMILES), sus grupos
+ * ionizables y el pH del archivo de criterios.
+ */
+export function contextoDeclaracion(
+  file: WorkspaceFile,
+  toolId: string,
+  files: WorkspaceFile[]
+): {
+  smiles: string;
+  cargaEstructura: number;
+  grupos: IonizableGroupHit[];
+  ph: number;
+  criteriosArchivo: string | null;
+  criteriosSha256: string | null;
+  criteriosValidos: boolean;
+} {
+  const criterios = resolveCampaignCriteria(files);
+  const e =
+    toolId === 'minimize' && file.kind === 'mol3d'
+      ? estructuraParaIonizacion({ molfile: bytesToText(file.bytes) })
+      : estructuraParaIonizacion({ smiles: smilesDeArchivo(file) });
+  const ion = criterios.criteria.ionizacion;
+  return {
+    smiles: e.smiles,
+    cargaEstructura: e.cargaFormal,
+    grupos: detectIonizableGroups(e.smiles, ion.pH, { pkaMin: ion.pka_min, pkaMax: ion.pka_max }),
+    ph: ion.pH,
+    criteriosArchivo: criterios.fileName,
+    criteriosSha256: criterios.sha256,
+    criteriosValidos: criterios.valid,
+  };
+}
+
+function gobernarS1(
+  estructura: { smiles: string; cargaFormal: number },
+  ctx: ContextoCalculo
+): { criterios: ResolvedCampaignCriteria; v1: VeredictoInterlock; registro: RegistroIonizacion } {
+  const criterios = resolveCampaignCriteria(ctx.files);
+  const r = evaluarIonizacion({ estructura, declaracion: ctx.declaracion, criterios, ahora: ctx.ahora });
+  if (r.veredicto.estado === 'bloquea' || !r.registro) throw new InterlockError(r.veredicto);
+  return { criterios, v1: r.veredicto, registro: r.registro };
+}
+
+/** Un motor que no convergió sale como S3; cualquier otro error sale tal cual. */
+function comoS3(e: unknown, criterios: ResolvedCampaignCriteria, ahora?: string): unknown {
+  if (e instanceof EngineError && e.noConvergio) {
+    return new InterlockError(veredicto('S3', 'bloquea', `S3: ${e.cause}`, criterios, ahora));
+  }
+  return e;
+}
+
+function exigirCarga(obtenida: number, registro: RegistroIonizacion, criterios: ResolvedCampaignCriteria, ahora?: string) {
+  if (obtenida !== registro.cargaUsada) {
+    throw new InterlockError(
+      veredicto(
+        'S1',
+        'bloquea',
+        `S1: el motor recibió carga ${obtenida} y la carga que correspondía era ${registro.cargaUsada}; no se informa el resultado.`,
+        criterios,
+        ahora
+      )
+    );
+  }
+}
+
+function bloque(criterios: ResolvedCampaignCriteria, registro: RegistroIonizacion, veredictos: VeredictoInterlock[]): BloqueHarness {
+  return {
+    criterios: { archivo: criterios.fileName ?? '', sha256: criterios.sha256 ?? '' },
+    ionizacion: registro,
+    veredictos,
+  };
+}
+
+/** Confórmero 3D + MMFF94, gobernado por S1 y S3. */
+export function calcularGeometria3D(
+  smiles: string,
+  title: string,
+  ctx: ContextoCalculo
+): ReturnType<typeof generate3DConformerMol> & SalidaGobernada {
+  const { criterios, v1, registro } = gobernarS1(estructuraParaIonizacion({ smiles }), ctx);
+  let conf: ReturnType<typeof generate3DConformerMol>;
+  try {
+    conf = generate3DConformerMol(smiles, title);
+  } catch (e) {
+    throw comoS3(e, criterios, ctx.ahora);
+  }
+  exigirCarga(conf.formalCharge, registro, criterios, ctx.ahora);
+  const v3 = veredicto('S3', 'pasa', 'S3: MMFF94 convergió.', criterios, ctx.ahora);
+  const veredictos = [v1, v3];
+  return {
+    ...conf,
+    molBlock: agregarPropiedadesMol(conf.molBlock, propiedadesMolDelHarness(bloque(criterios, registro, veredictos))),
+    veredictos,
+    ionizacion: registro,
+    cargaUsada: registro.cargaUsada,
+  };
+}
+
+/** Minimización MMFF94 de un .mol 3D o de un SMILES, gobernada por S1 y S3. */
+export function minimizarGeometria(
+  inputText: string,
+  fileKind: string,
+  title: string,
+  sourceName: string,
+  ctx: ContextoCalculo
+): ReturnType<typeof minimizeGeometry3D> & SalidaGobernada {
+  let estructura: { smiles: string; cargaFormal: number };
+  let declaracion = ctx.declaracion;
+  if (fileKind === 'mol3d') {
+    if (!inputText.includes('V2000')) throw new Error(`No se pudo leer una estructura de ${sourceName}`);
+    estructura = estructuraParaIonizacion({ molfile: inputText });
+    declaracion ??= leerHarnessDeMol(inputText)?.ionizacion?.declaracion;
+  } else {
+    const smiles = extractSmilesFromText(inputText);
+    if (!smiles) throw new Error(`No se pudo leer una estructura de ${sourceName}`);
+    estructura = estructuraParaIonizacion({ smiles });
+  }
+  const { criterios, v1, registro } = gobernarS1(estructura, { ...ctx, declaracion });
+  let min: ReturnType<typeof minimizeGeometry3D>;
+  try {
+    min = minimizeGeometry3D(inputText, fileKind, title, sourceName);
+  } catch (e) {
+    throw comoS3(e, criterios, ctx.ahora);
+  }
+  exigirCarga(min.formalCharge, registro, criterios, ctx.ahora);
+  const v3 = veredicto('S3', 'pasa', 'S3: MMFF94 convergió.', criterios, ctx.ahora);
+  const veredictos = [v1, v3];
+  return {
+    ...min,
+    molBlock: agregarPropiedadesMol(min.molBlock, propiedadesMolDelHarness(bloque(criterios, registro, veredictos))),
+    veredictos,
+    ionizacion: registro,
+    cargaUsada: registro.cargaUsada,
+  };
+}
+
+export type ElectronicaGobernada = ElectronicProperties & { harness: BloqueHarness };
+
+/**
+ * Propiedades electrónicas GFN2-xTB, gobernadas por S1 (la carga que recibe xTB
+ * es la declarada) y S3 (un SCF sin converger no da ningún número: falla).
+ */
+export async function calcularElectronica(
+  smiles: string,
+  ctx: ContextoCalculo & { signal?: AbortSignal }
+): Promise<ElectronicaGobernada> {
+  const { criterios, v1, registro } = gobernarS1(estructuraParaIonizacion({ smiles }), ctx);
+  let el: ElectronicProperties;
+  try {
+    el = await computeElectronicProperties(smiles, { signal: ctx.signal });
+  } catch (e) {
+    throw comoS3(e, criterios, ctx.ahora);
+  }
+  if (!el.converged) {
+    throw new InterlockError(
+      veredicto('S3', 'bloquea', `S3: ${el.cause ?? 'el SCF de GFN2-xTB no convergió.'}`, criterios, ctx.ahora)
+    );
+  }
+  exigirCarga(el.charge, registro, criterios, ctx.ahora);
+  const v3 = veredicto('S3', 'pasa', 'S3: MMFF94 y el SCF de GFN2-xTB convergieron.', criterios, ctx.ahora);
+  return { ...el, harness: bloque(criterios, registro, [v1, v3]) };
+}

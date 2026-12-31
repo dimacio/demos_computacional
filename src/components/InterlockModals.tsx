@@ -1,230 +1,233 @@
-import React, { useMemo, useState } from 'react';
-import {
-  ExternalReplicateDeclaration,
-  ExternalStatisticType,
-  WorkspaceFile,
+import React, { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, CheckCircle2, ShieldAlert, X } from 'lucide-react';
+import type {
+  IonizableGroupHit,
+  IonizableGroupType,
+  ProtonationDeclaration,
+  ProtonationStateChoice,
 } from '../types/workspace';
-import { buildExternalReplicateDeclaration } from '../lib/interlocks';
-import { AlertTriangle, CheckCircle2, X } from 'lucide-react';
+import {
+  cargaImplicadaPorProtonacion,
+  construirDeclaracion,
+  construirOmision,
+  discrepanciaDeDeclaracion,
+} from '../lib/interlocks';
 
-interface ExternalReplicatesModalProps {
-  open: boolean;
+// Ventana de declaración del interlock S1 (harness, I-019). El usuario declara el
+// estado de ionización de cada grupo detectado o deja constancia, con motivo, de
+// que lo omite. No hay tercera salida: cerrar la ventana no calcula.
+
+const TIPOS_BASE: ReadonlySet<IonizableGroupType> = new Set<IonizableGroupType>([
+  'amina_primaria',
+  'amina_secundaria',
+  'amina_terciaria',
+  'amidina',
+  'guanidina',
+]);
+
+export interface PedidoDeclaracionIonizacion {
   fileName: string;
-  initialDeclaration?: ExternalReplicateDeclaration;
-  existingFiles: WorkspaceFile[];
-  allowIncompleteImport?: boolean;
-  onClose: () => void;
-  onConfirm: (declaration: ExternalReplicateDeclaration | null) => void;
+  smiles: string;
+  cargaEstructura: number;
+  grupos: IonizableGroupHit[];
+  ph: number;
+  criteriosArchivo: string | null;
+  criteriosSha256: string | null;
+  /** Por qué se abre: el motivo del bloqueo de S1. */
+  motivo: string;
+  inicial?: ProtonationDeclaration;
 }
 
-export const ExternalReplicatesModal: React.FC<ExternalReplicatesModalProps> = ({
-  open,
-  fileName,
-  initialDeclaration,
-  existingFiles,
-  allowIncompleteImport = true,
+interface DeclaracionIonizacionModalProps {
+  pedido: PedidoDeclaracionIonizacion | null;
+  onClose: () => void;
+  onDeclarar: (declaracion: ProtonationDeclaration) => void;
+}
+
+export const DeclaracionIonizacionModal: React.FC<DeclaracionIonizacionModalProps> = ({
+  pedido,
   onClose,
-  onConfirm,
+  onDeclarar,
 }) => {
-  const [nReplicates, setNReplicates] = useState<string>(
-    initialDeclaration?.nReplicates ? String(initialDeclaration.nReplicates) : ''
-  );
-  const [statistic, setStatistic] = useState<ExternalStatisticType>(
-    initialDeclaration?.statistic ?? 'promedio'
-  );
-  const [lengthNs, setLengthNs] = useState<string>(
-    initialDeclaration?.lengthNs ? String(initialDeclaration.lengthNs) : ''
-  );
-  const [role, setRole] = useState<'sitio_activo' | 'control_nulo' | 'otro'>(
-    initialDeclaration?.role ?? 'sitio_activo'
-  );
+  const [decisiones, setDecisiones] = useState<Partial<Record<IonizableGroupType, ProtonationStateChoice>>>({});
+  const [motivoOmision, setMotivoOmision] = useState('');
 
-  const parsedN = parseInt(nReplicates, 10);
-  const parsedLen = parseFloat(lengthNs);
-  const isValid = Number.isFinite(parsedN) && parsedN >= 1 && Number.isFinite(parsedLen) && parsedLen > 0;
-  const isSingleReplicate = Number.isFinite(parsedN) && parsedN === 1;
-
-  // Check > 20% duration asymmetry against existing declared external results
-  const asymmetryWarnings = useMemo(() => {
-    if (!Number.isFinite(parsedLen) || parsedLen <= 0) return [];
-    const warnings: string[] = [];
-    for (const f of existingFiles) {
-      if (f.name === fileName) continue;
-      const rep = f.interlockMetadata?.externalReplicates;
-      if (!rep?.complete) continue;
-      const maxLen = Math.max(parsedLen, rep.lengthNs);
-      if (maxLen <= 0) continue;
-      const diffPct = Math.round((Math.abs(parsedLen - rep.lengthNs) / maxLen) * 100);
-      if (diffPct > 20) {
-        warnings.push(
-          `Comparación asimétrica con «${f.name}» (${rep.lengthNs} ns vs ${parsedLen} ns: diferencia de ${diffPct}%, > 20 %). Simetrizá la duración antes de comparar.`
-        );
-      }
+  useEffect(() => {
+    if (!pedido) return;
+    const inicial: Partial<Record<IonizableGroupType, ProtonationStateChoice>> = {};
+    for (const g of pedido.grupos) {
+      const previa = pedido.inicial?.decisions[g.type];
+      if (previa) inicial[g.type] = previa;
+      else if (!g.ambiguo) inicial[g.type] = g.suggestedState;
     }
-    return warnings;
-  }, [existingFiles, fileName, parsedLen]);
+    setDecisiones(inicial);
+    setMotivoOmision('');
+  }, [pedido]);
 
-  if (!open) return null;
+  const completa = pedido ? pedido.grupos.every((g) => Boolean(decisiones[g.type])) : false;
+  // Mismo chequeo que el interlock S1 (grupo por grupo y carga total): una
+  // declaración que va a bloquear no se puede guardar (corrección I5).
+  const { cargaImplicada, discrepancia } = useMemo(() => {
+    if (!pedido || !completa) return { cargaImplicada: null, discrepancia: null };
+    const decl = construirDeclaracion({ ph: pedido.ph, grupos: pedido.grupos, decisiones });
+    return {
+      cargaImplicada: cargaImplicadaPorProtonacion(decl),
+      discrepancia: discrepanciaDeDeclaracion({
+        grupos: pedido.grupos,
+        cargaEstructura: pedido.cargaEstructura,
+        declaracion: decl,
+      }),
+    };
+  }, [pedido, completa, decisiones]);
 
-  const handleSaveComplete = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!isValid) return;
-    const decl = buildExternalReplicateDeclaration({
-      nReplicates: parsedN,
-      statistic: isSingleReplicate ? 'unica_replica' : statistic,
-      lengthNs: parsedLen,
-      role,
-    });
-    onConfirm(decl);
-  };
+  if (!pedido) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#15130f]/40 p-4">
-      <div className="w-full max-w-lg bg-[#ffffff] border border-[#d8d5cc]">
+      <div className="w-full max-w-xl bg-[#ffffff] border border-[#d8d5cc] max-h-[92vh] flex flex-col">
         <div className="px-5 py-3.5 border-b border-[#e2dfd5] flex items-center justify-between gap-2">
           <div>
-            <h3 className="font-display text-xs text-[#15130f]">Interlock #8 — Estadístico sobre réplicas</h3>
-            <p className="text-[11px] text-[#6a665e] font-mono mt-0.5 truncate">{fileName}</p>
+            <h3 className="font-display text-xs text-[#15130f]">
+              Interlock S1 — Estado de ionización a pH {pedido.ph}
+            </h3>
+            <p className="text-[11px] text-[#6a665e] font-mono mt-0.5 truncate">
+              {pedido.fileName} · {pedido.smiles}
+            </p>
           </div>
-          <button type="button" onClick={onClose} className="text-[#6a665e] hover:text-[#15130f]">
+          <button type="button" onClick={onClose} className="text-[#6a665e] hover:text-[#15130f]" aria-label="Cerrar">
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSaveComplete} className="p-5 space-y-4">
+        <div className="p-5 space-y-4 overflow-y-auto">
+          <div className="border border-[#a0523a] bg-[#f3f1e8] p-3 flex items-start gap-2 text-xs">
+            <ShieldAlert className="w-4 h-4 text-[#a0523a] shrink-0 mt-0.5" />
+            <p className="text-[#15130f] leading-relaxed">{pedido.motivo}</p>
+          </div>
+
           <p className="text-xs text-[#6a665e] leading-relaxed">
-            Todo resultado externo (dinámica molecular o MM-GBSA) requiere declarar <strong>número de réplicas (n)</strong>,{' '}
-            <strong>estadístico reportado</strong> y <strong>longitud en nanosegundos (ns)</strong>. Sin estos tres campos el archivo queda bloqueado para citas y comparaciones en el chat.
+            Declarás el estado de cada grupo a pH {pedido.ph}, el del archivo{' '}
+            <span className="font-mono text-[#15130f]">{pedido.criteriosArchivo ?? 'sin archivo'}</span>
+            {pedido.criteriosSha256 && (
+              <>
+                {' '}
+                (SHA-256 <span className="font-mono">{pedido.criteriosSha256.slice(0, 12)}…</span>)
+              </>
+            )}
+            . La carga que reciben MMFF94 y GFN2-xTB sale de los átomos tal como están dibujados: tiene que
+            coincidir con la que implica tu declaración. La declaración queda registrada en el archivo y en cada
+            resultado.
           </p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs text-[#15130f] mb-1">Número de réplicas (n) *</label>
-              <input
-                type="number"
-                min={1}
-                step={1}
-                value={nReplicates}
-                onChange={(e) => {
-                  setNReplicates(e.target.value);
-                  if (e.target.value === '1') setStatistic('unica_replica');
-                  else if (statistic === 'unica_replica') setStatistic('promedio');
-                }}
-                placeholder="Ej. 3"
-                className="w-full bg-[#f3f1e8] border border-[#e2dfd5] px-2.5 py-2 text-xs font-mono tabular-nums text-[#15130f] focus:outline-none focus:border-[#684d5e]"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs text-[#15130f] mb-1">Longitud por réplica (ns) *</label>
-              <input
-                type="number"
-                min={0.1}
-                step="0.5"
-                value={lengthNs}
-                onChange={(e) => setLengthNs(e.target.value)}
-                placeholder="Ej. 50"
-                className="w-full bg-[#f3f1e8] border border-[#e2dfd5] px-2.5 py-2 text-xs font-mono tabular-nums text-[#15130f] focus:outline-none focus:border-[#684d5e]"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs text-[#15130f] mb-1">Estadístico reportado *</label>
-              <select
-                value={isSingleReplicate ? 'unica_replica' : statistic}
-                disabled={isSingleReplicate}
-                onChange={(e) => setStatistic(e.target.value as ExternalStatisticType)}
-                className="w-full bg-[#f3f1e8] border border-[#e2dfd5] px-2.5 py-2 text-xs text-[#15130f] focus:outline-none focus:border-[#684d5e] disabled:opacity-70"
-              >
-                <option value="promedio">Promedio entre réplicas</option>
-                <option value="mediana">Mediana entre réplicas</option>
-                <option value="peor_caso">Peor caso (cota conservadora)</option>
-                <option value="unica_replica">Única réplica (n = 1)</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs text-[#15130f] mb-1">Condición simulada</label>
-              <select
-                value={role}
-                onChange={(e) => setRole(e.target.value as 'sitio_activo' | 'control_nulo' | 'otro')}
-                className="w-full bg-[#f3f1e8] border border-[#e2dfd5] px-2.5 py-2 text-xs text-[#15130f] focus:outline-none focus:border-[#684d5e]"
-              >
-                <option value="sitio_activo">Sitio activo</option>
-                <option value="control_nulo">Control nulo / referencia</option>
-                <option value="otro">Otro</option>
-              </select>
-            </div>
+          <div className="space-y-2">
+            {pedido.grupos.map((g) => {
+              const opciones: ProtonationStateChoice[] = TIPOS_BASE.has(g.type)
+                ? ['protonado', 'neutro']
+                : ['desprotonado', 'neutro'];
+              return (
+                <div key={g.type} className="border border-[#e2dfd5] p-2.5 text-xs space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#15130f] font-medium">
+                      {g.label}
+                      {g.count > 1 ? ` ×${g.count}` : ''}
+                    </span>
+                    <select
+                      value={decisiones[g.type] ?? ''}
+                      onChange={(e) =>
+                        setDecisiones((prev) => ({ ...prev, [g.type]: e.target.value as ProtonationStateChoice }))
+                      }
+                      className="bg-[#f3f1e8] border border-[#e2dfd5] px-2 py-1 text-xs text-[#15130f] focus:outline-none focus:border-[#684d5e]"
+                      aria-label={`Estado de ${g.label}`}
+                    >
+                      <option value="" disabled>
+                        Elegí el estado
+                      </option>
+                      {opciones.map((o) => (
+                        <option key={o} value={o}>
+                          {o}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="text-[11px] text-[#6a665e]">
+                    {g.ambiguo
+                      ? 'Su pKa de catálogo cae dentro de la ventana [pka_min, pka_max] del archivo de criterios: no se preselecciona ningún estado.'
+                      : `Sugerido a pH ${pedido.ph}: ${g.suggestedState}.`}{' '}
+                    Dibujado: {(g.estadosDibujados ?? []).join(', ') || '—'}. {g.note}
+                  </div>
+                </div>
+              );
+            })}
           </div>
 
-          {isSingleReplicate && (
+          <p className="text-[11px] text-[#6a665e]">
+            La sugerencia sale de un pKa de catálogo aproximado, sin fuente verificada: decidí vos.
+          </p>
+
+          <div className="text-xs font-mono tabular-nums text-[#15130f]">
+            Carga de la estructura: {pedido.cargaEstructura} · carga implicada por la declaración:{' '}
+            {cargaImplicada ?? '—'}
+          </div>
+
+          {completa && discrepancia !== null && (
             <div className="border border-[#a0523a] bg-[#f3f1e8] p-3 flex items-start gap-2 text-xs">
               <AlertTriangle className="w-4 h-4 text-[#a0523a] shrink-0 mt-0.5" />
-              <div>
-                <div className="font-semibold text-[#a0523a]">
-                  Alarma automática: n = 1 — muestra de tamaño uno, no resultado estadístico
-                </div>
-                <p className="text-[11px] text-[#6a665e] mt-0.5">
-                  Podés guardar este archivo para explorarlo, pero quedará marcado como muestra única. Qué hacer: corré al menos 3 réplicas independientes antes de concluir estabilidad o energía.
-                </p>
-              </div>
+              <p className="text-[#15130f] leading-relaxed">
+                No coinciden: {discrepancia} Para dibujarla usá «Dibujar / pegar SMILES».
+              </p>
             </div>
           )}
-
-          {asymmetryWarnings.length > 0 && (
-            <div className="border border-[#a0523a] bg-[#f3f1e8] p-3 space-y-1 text-xs">
-              <div className="flex items-center gap-1.5 font-semibold text-[#a0523a]">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-                Asimetría de duración (&gt; 20 %)
-              </div>
-              {asymmetryWarnings.map((w, i) => (
-                <p key={i} className="text-[11px] text-[#6a665e]">
-                  {w}
-                </p>
-              ))}
-            </div>
-          )}
-
-          {isValid && !isSingleReplicate && asymmetryWarnings.length === 0 && (
+          {completa && discrepancia === null && (
             <div className="border border-[#e2dfd5] bg-[#f3f1e8] p-2.5 flex items-center gap-2 text-[11px] text-[#6a665e]">
               <CheckCircle2 className="w-3.5 h-3.5 text-[#684d5e] shrink-0" />
-              <span>
-                Declaración completa: n = {parsedN}, {statistic}, {parsedLen} ns. Quedará registrada en el linaje del archivo.
-              </span>
+              <span>La carga de la estructura coincide con la declarada ({cargaImplicada}).</span>
             </div>
           )}
 
-          <div className="pt-2 border-t border-[#e2dfd5] flex flex-wrap items-center justify-between gap-2">
-            {allowIncompleteImport ? (
-              <button
-                type="button"
-                onClick={() => onConfirm(null)}
-                className="text-[11px] text-[#a0523a] hover:underline"
-              >
-                Guardar incompleto (bloqueado para cita)
-              </button>
-            ) : (
-              <span />
-            )}
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-3 py-2 text-xs text-[#6a665e] hover:text-[#15130f]"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={!isValid}
-                className="px-4 py-2 text-xs font-medium bg-[#684d5e] text-white hover:bg-[#553e4c] disabled:opacity-40"
-              >
-                Declarar y habilitar cita
-              </button>
-            </div>
+          <div className="border-t border-[#e2dfd5] pt-3 space-y-1.5">
+            <label className="block text-xs text-[#15130f]" htmlFor="motivo-omision">
+              Omitir la declaración (queda constancia en el resultado y el auditor lo rechaza)
+            </label>
+            <textarea
+              id="motivo-omision"
+              rows={2}
+              value={motivoOmision}
+              onChange={(e) => setMotivoOmision(e.target.value)}
+              placeholder="Motivo de la omisión"
+              className="w-full bg-[#f3f1e8] border border-[#e2dfd5] p-2 text-xs text-[#15130f] focus:outline-none focus:border-[#684d5e]"
+            />
           </div>
-        </form>
+        </div>
+
+        <div className="px-5 py-3 border-t border-[#e2dfd5] bg-[#f3f1e8] flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            disabled={!motivoOmision.trim()}
+            onClick={() =>
+              onDeclarar(construirOmision({ ph: pedido.ph, grupos: pedido.grupos, motivo: motivoOmision }))
+            }
+            className="text-[11px] text-[#a0523a] hover:underline disabled:opacity-40 disabled:no-underline"
+          >
+            Omitir dejando constancia
+          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3 py-2 text-xs text-[#6a665e] hover:text-[#15130f]"
+            >
+              Cancelar (no calcula)
+            </button>
+            <button
+              type="button"
+              disabled={!completa || discrepancia !== null}
+              onClick={() => onDeclarar(construirDeclaracion({ ph: pedido.ph, grupos: pedido.grupos, decisiones }))}
+              className="px-4 py-2 text-xs font-medium bg-[#684d5e] text-white hover:bg-[#553e4c] disabled:opacity-40"
+            >
+              Declarar y calcular
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );

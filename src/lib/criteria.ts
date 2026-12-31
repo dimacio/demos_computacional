@@ -1,98 +1,52 @@
 import { WorkspaceFile } from '../types/workspace';
+import { auditFileContent, computeSha256, textToBytes } from './provenance';
+
+// Archivo de criterios de la campaña (restaurado de 2939505 por el incidente
+// I-019; diseño docs/superpowers/specs/2026-12-31-harness-solubilidad-design.md).
+// Es un TOML editable que vive DENTRO de la campaña como un archivo más: se audita,
+// se versiona y cada veredicto de interlock registra su SHA-256. Sólo trae claves
+// que algún control lee hoy (test: tests/harness.test.ts recorre las claves y
+// busca su consumidor).
 
 const utf8Decoder = new TextDecoder('utf-8');
 function decodeBytes(bytes: Uint8Array): string {
   return utf8Decoder.decode(bytes);
 }
 
-export const DEFAULT_CRITERIA_FILENAME = 'criterios_campana.toml';
+export const DEFAULT_CRITERIA_FILENAME = 'criterios.toml';
 
-export const DEFAULT_CRITERIA_TOML = `# Criterios de go/no-go — campaña cisteín-proteasas
-# Editable. El veredicto registra el hash de este archivo.
+/**
+ * Nombre del archivo de criterios de la etapa anterior (umbrales de otra
+ * herramienta, sin ningún control que los lea hoy). Una campaña vieja que lo
+ * trae lo conserva apartado en `archivosRetirados` y recibe el nuevo.
+ */
+export const NOMBRE_CRITERIOS_ETAPA_ANTERIOR = 'criterios_campana.toml';
 
-[pose]
-rmstol = 1.0            # el .dlg viene a 2,0 y junta poses distinguibles
-poblacion_minima = 0.10 # bajo esto el cluster no está muestreado
+export const DEFAULT_CRITERIA_TOML = `# Criterios de la campaña (harness)
+# Editable. Cada veredicto de interlock registra el SHA-256 de este archivo.
+# Sólo figuran claves que algún control lee hoy.
 
-[geometria]
-distancia_minima_pesados = 2.2  # átomos pesados; un contacto de
-                                # van der Waals empieza cerca de 3
-
-[scoring]
-rho_tamano_alerta = 0.5   # |rho| mayor: el ranking mide tamaño
-ordenes_dG_actividad = 2  # tolerancia entre Ki estimado y medido
-temperatura_K = 298.15    # para RT en Ki = exp(dG/RT)
-
-[protonacion]
-pH = 7.4
-pka_min = 6.0   # fuera de este rango la especie no cambia a pH 7,4
-pka_max = 10.0
-
-[sitio]
-distancia_maxima_catalitico = 15.0  # caja al residuo catalítico
-
-[replicas]
-estadistico = "media"   # nunca "primera"
-
-[control_nulo]
-delta_minimo = 1.0      # el del proyecto
+[ionizacion]
+# Interlock S1: antes de calcular geometría 3D o propiedades electrónicas se
+# declara el estado de ionización de cada grupo ionizable, a este pH.
+pH = 7.4        # pH de trabajo de la declaración
+pka_min = 6.0   # grupos con pKa aproximado dentro de [pka_min, pka_max]:
+pka_max = 10.0  # la sugerencia no alcanza y el estado no se preselecciona
 `;
 
 export interface CampaignCriteria {
-  pose: {
-    rmstol: number;
-    poblacion_minima: number;
-  };
-  geometria: {
-    distancia_minima_pesados: number;
-  };
-  scoring: {
-    rho_tamano_alerta: number;
-    ordenes_dG_actividad: number;
-    temperatura_K: number;
-  };
-  protonacion: {
+  ionizacion: {
     pH: number;
     pka_min: number;
     pka_max: number;
   };
-  sitio: {
-    distancia_maxima_catalitico: number;
-  };
-  replicas: {
-    estadistico: string;
-  };
-  control_nulo: {
-    delta_minimo: number;
-  };
 }
 
 export const DEFAULT_CAMPAIGN_CRITERIA: CampaignCriteria = {
-  pose: {
-    rmstol: 1.0,
-    poblacion_minima: 0.10,
-  },
-  geometria: {
-    distancia_minima_pesados: 2.2,
-  },
-  scoring: {
-    rho_tamano_alerta: 0.5,
-    ordenes_dG_actividad: 2,
-    temperatura_K: 298.15,
-  },
-  protonacion: {
+  ionizacion: {
     pH: 7.4,
     pka_min: 6.0,
     pka_max: 10.0,
-  },
-  sitio: {
-    distancia_maxima_catalitico: 15.0,
-  },
-  replicas: {
-    estadistico: 'media',
-  },
-  control_nulo: {
-    delta_minimo: 1.0,
   },
 };
 
@@ -107,9 +61,12 @@ export interface ParsedCriteriaResult {
 
 export interface ResolvedCampaignCriteria extends ParsedCriteriaResult {
   file?: WorkspaceFile;
-  fileName: string;
+  fileName: string | null;
   sha256: string | null;
 }
+
+/** Claves que el esquema reconoce; cada una tiene su consumidor en un interlock. */
+const CLAVES_REQUERIDAS = ['ionizacion.pH', 'ionizacion.pka_min', 'ionizacion.pka_max'] as const;
 
 function stripTomlComment(line: string): string {
   let inDouble = false;
@@ -174,13 +131,7 @@ function parseTomlScalar(raw: string): { ok: true; value: number | string | bool
 
 export function cloneDefaultCriteria(): CampaignCriteria {
   return {
-    pose: { ...DEFAULT_CAMPAIGN_CRITERIA.pose },
-    geometria: { ...DEFAULT_CAMPAIGN_CRITERIA.geometria },
-    scoring: { ...DEFAULT_CAMPAIGN_CRITERIA.scoring },
-    protonacion: { ...DEFAULT_CAMPAIGN_CRITERIA.protonacion },
-    sitio: { ...DEFAULT_CAMPAIGN_CRITERIA.sitio },
-    replicas: { ...DEFAULT_CAMPAIGN_CRITERIA.replicas },
-    control_nulo: { ...DEFAULT_CAMPAIGN_CRITERIA.control_nulo },
+    ionizacion: { ...DEFAULT_CAMPAIGN_CRITERIA.ionizacion },
   };
 }
 
@@ -212,7 +163,6 @@ export function parseCriteriaToml(tomlText: string): ParsedCriteriaResult {
     const stripped = stripTomlComment(lines[i]).trim();
     if (!stripped) continue;
 
-    // Section header [section]
     const secMatch = stripped.match(/^\[([A-Za-z0-9_.-]+)\]$/);
     if (secMatch) {
       currentSection = secMatch[1].trim();
@@ -237,116 +187,41 @@ export function parseCriteriaToml(tomlText: string): ParsedCriteriaResult {
     const v = parsedVal.value;
 
     switch (fullKey) {
-      case 'pose.rmstol':
+      case 'ionizacion.pH':
         assignNumber(fullKey, v, lineNo, (n) => {
-          criteria.pose.rmstol = n;
+          criteria.ionizacion.pH = n;
         });
         break;
-      case 'pose.poblacion_minima':
+      case 'ionizacion.pka_min':
         assignNumber(fullKey, v, lineNo, (n) => {
-          criteria.pose.poblacion_minima = n;
+          criteria.ionizacion.pka_min = n;
         });
         break;
-      case 'geometria.distancia_minima_pesados':
+      case 'ionizacion.pka_max':
         assignNumber(fullKey, v, lineNo, (n) => {
-          criteria.geometria.distancia_minima_pesados = n;
-        });
-        break;
-      case 'scoring.rho_tamano_alerta':
-        assignNumber(fullKey, v, lineNo, (n) => {
-          criteria.scoring.rho_tamano_alerta = n;
-        });
-        break;
-      case 'scoring.ordenes_dG_actividad':
-        assignNumber(fullKey, v, lineNo, (n) => {
-          criteria.scoring.ordenes_dG_actividad = n;
-        });
-        break;
-      case 'scoring.temperatura_K':
-        assignNumber(fullKey, v, lineNo, (n) => {
-          criteria.scoring.temperatura_K = n;
-        });
-        break;
-      case 'protonacion.pH':
-        assignNumber(fullKey, v, lineNo, (n) => {
-          criteria.protonacion.pH = n;
-        });
-        break;
-      case 'protonacion.pka_min':
-        assignNumber(fullKey, v, lineNo, (n) => {
-          criteria.protonacion.pka_min = n;
-        });
-        break;
-      case 'protonacion.pka_max':
-        assignNumber(fullKey, v, lineNo, (n) => {
-          criteria.protonacion.pka_max = n;
-        });
-        break;
-      case 'sitio.distancia_maxima_catalitico':
-        assignNumber(fullKey, v, lineNo, (n) => {
-          criteria.sitio.distancia_maxima_catalitico = n;
-        });
-        break;
-      case 'replicas.estadistico':
-        if (typeof v !== 'string') {
-          errors.push(`Línea ${lineNo}: replicas.estadistico debe ser texto ("media" o "mediana").`);
-        } else {
-          criteria.replicas.estadistico = v.trim().toLowerCase();
-          parsedKeys.push(fullKey);
-        }
-        break;
-      case 'control_nulo.delta_minimo':
-        assignNumber(fullKey, v, lineNo, (n) => {
-          criteria.control_nulo.delta_minimo = n;
+          criteria.ionizacion.pka_max = n;
         });
         break;
       default:
-        warnings.push(`Línea ${lineNo}: clave «${fullKey}» no reconocida en el esquema de criterios (se conserva intacta).`);
+        warnings.push(
+          `Línea ${lineNo}: clave «${fullKey}» no reconocida: ningún control la lee (se conserva intacta en el archivo).`
+        );
         break;
     }
   }
 
-  // Semantic checks on parsed criteria
-  if (criteria.pose.rmstol <= 0) {
-    errors.push('pose.rmstol debe ser > 0 Å.');
+  // Una clave que falta no se reemplaza en silencio por el valor por omisión:
+  // el archivo de la campaña es el que gobierna, y si no la trae no es válido.
+  for (const k of CLAVES_REQUERIDAS) {
+    if (!parsedKeys.includes(k)) errors.push(`Falta la clave ${k}.`);
   }
-  if (criteria.pose.poblacion_minima <= 0 || criteria.pose.poblacion_minima > 1) {
-    errors.push('pose.poblacion_minima debe estar en el rango (0, 1] (ej. 0.10 = 10%).');
+
+  const c = criteria.ionizacion;
+  if (c.pH < 0 || c.pH > 14) {
+    errors.push('ionizacion.pH debe estar entre 0 y 14.');
   }
-  if (criteria.geometria.distancia_minima_pesados <= 0) {
-    errors.push('geometria.distancia_minima_pesados debe ser > 0 Å.');
-  }
-  if (criteria.scoring.rho_tamano_alerta <= 0 || criteria.scoring.rho_tamano_alerta >= 1) {
-    errors.push('scoring.rho_tamano_alerta debe estar en (0, 1).');
-  }
-  if (criteria.scoring.ordenes_dG_actividad <= 0) {
-    errors.push('scoring.ordenes_dG_actividad debe ser > 0.');
-  }
-  if (criteria.scoring.temperatura_K <= 0) {
-    errors.push('scoring.temperatura_K debe ser > 0 K.');
-  }
-  if (criteria.protonacion.pka_min >= criteria.protonacion.pka_max) {
-    errors.push('protonacion.pka_min debe ser menor que protonacion.pka_max.');
-  }
-  if (criteria.sitio.distancia_maxima_catalitico <= 0) {
-    errors.push('sitio.distancia_maxima_catalitico debe ser > 0 Å.');
-  }
-  if (criteria.replicas.estadistico === 'primera' || criteria.replicas.estadistico === 'unica_replica') {
-    errors.push(
-      'replicas.estadistico = "primera" está prohibido por Interlock #8: nunca usar una única réplica; usar "media" o "mediana".'
-    );
-  } else if (
-    criteria.replicas.estadistico !== 'media' &&
-    criteria.replicas.estadistico !== 'promedio' &&
-    criteria.replicas.estadistico !== 'mediana' &&
-    criteria.replicas.estadistico !== 'peor_caso'
-  ) {
-    warnings.push(
-      `replicas.estadistico = "${criteria.replicas.estadistico}" no es estándar (recomendado: "media" o "mediana").`
-    );
-  }
-  if (criteria.control_nulo.delta_minimo < 0) {
-    errors.push('control_nulo.delta_minimo debe ser ≥ 0 kcal/mol (magnitud mínima de ventaja del sitio activo).');
+  if (c.pka_min >= c.pka_max) {
+    errors.push('ionizacion.pka_min debe ser menor que ionizacion.pka_max.');
   }
 
   return {
@@ -415,31 +290,36 @@ export function updateTomlKeyPreservingComments(
   return lines.join('\n');
 }
 
-export function findCampaignCriteriaFile(files: WorkspaceFile[]): WorkspaceFile | undefined {
-  const candidates = files.filter(
-    (f) =>
-      f.kind === 'criteria' ||
-      f.name.toLowerCase() === DEFAULT_CRITERIA_FILENAME ||
-      f.name.toLowerCase().endsWith('.toml')
-  );
-  if (candidates.length === 0) return undefined;
-  // Prefer exact filename match or highest version / most recent
-  const exact = candidates.filter((f) => f.name.toLowerCase().includes('criterios'));
-  const pool = exact.length > 0 ? exact : candidates;
-  return [...pool].sort((a, b) => {
-    if (b.version !== a.version) return b.version - a.version;
-    return b.createdAt.localeCompare(a.createdAt);
-  })[0];
+/**
+ * Corrección I1: gobierna UN solo archivo, identificado por su nombre fijo
+ * (`criterios.toml`), no «el más nuevo». Cualquier otro `.toml` de la campaña
+ * es un archivo más: se puede ver y editar, pero no gobierna los veredictos.
+ */
+export function esArchivoCriteriosGobernante(f: Pick<WorkspaceFile, 'kind' | 'name'>): boolean {
+  return f.kind === 'criteria' && f.name.toLowerCase() === DEFAULT_CRITERIA_FILENAME;
 }
 
+export function findCampaignCriteriaFile(files: WorkspaceFile[]): WorkspaceFile | undefined {
+  return files.find(esArchivoCriteriosGobernante);
+}
+
+/**
+ * Criterios que gobiernan la campaña. Sin archivo de criterios NO se cae a los
+ * valores por omisión: el resultado es inválido y nombra la falta, para que el
+ * interlock bloquee en vez de calcular con umbrales que nadie registró.
+ */
 export function resolveCampaignCriteria(files: WorkspaceFile[]): ResolvedCampaignCriteria {
   const file = findCampaignCriteriaFile(files);
   if (!file) {
-    const fallback = parseCriteriaToml(DEFAULT_CRITERIA_TOML);
     return {
-      ...fallback,
+      criteria: cloneDefaultCriteria(),
+      valid: false,
+      errors: [`La campaña no tiene archivo de criterios (${DEFAULT_CRITERIA_FILENAME}).`],
+      warnings: [],
+      parsedKeys: [],
+      rawText: '',
       file: undefined,
-      fileName: DEFAULT_CRITERIA_FILENAME,
+      fileName: null,
       sha256: null,
     };
   }
@@ -450,5 +330,28 @@ export function resolveCampaignCriteria(files: WorkspaceFile[]): ResolvedCampaig
     file,
     fileName: file.name,
     sha256: file.sha256,
+  };
+}
+
+/** Archivo de criterios que se precarga en cada campaña nueva (y en las viejas que no lo tienen). */
+export async function createCriteriaTomlFile(
+  tomlText = DEFAULT_CRITERIA_TOML,
+  now = new Date().toISOString()
+): Promise<WorkspaceFile> {
+  const bytes = textToBytes(tomlText);
+  const sha256 = await computeSha256(bytes);
+  const audit = auditFileContent(DEFAULT_CRITERIA_FILENAME, 'criteria', bytes);
+  return {
+    id: `f_criterios_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    name: DEFAULT_CRITERIA_FILENAME,
+    kind: 'criteria',
+    bytes,
+    byteLength: bytes.byteLength,
+    sha256,
+    createdAt: now,
+    version: 1,
+    origin: { type: 'preloaded', parentFileIds: [] },
+    audit,
+    selectedForContext: true,
   };
 }
