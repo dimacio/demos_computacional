@@ -75,6 +75,40 @@ export function smilesDeArchivo(file: WorkspaceFile): string {
   return extractSmilesFromText(text);
 }
 
+/** La estructura que S1 evalúa para ese archivo y esa herramienta (la minimización de un .mol usa su molfile; el resto, el SMILES). */
+function estructuraDelPaso(file: WorkspaceFile, toolId: string) {
+  return toolId === 'minimize' && file.kind === 'mol3d'
+    ? estructuraParaIonizacion({ molfile: bytesToText(file.bytes) })
+    : estructuraParaIonizacion({ smiles: smilesDeArchivo(file) });
+}
+
+/** La ventana de declaración de S1 puede destrabar este caso: criterios válidos, no es sal y hay grupos o carga que constatar. */
+export function ventanaS1Aplica(ctx: Pick<ReturnType<typeof contextoDeclaracion>, 'criteriosValidos' | 'bloqueadaPorSal' | 'grupos' | 'requiereConstanciaCarga'>): boolean {
+  return ctx.criteriosValidos && !ctx.bloqueadaPorSal && (ctx.grupos.length > 0 || ctx.requiereConstanciaCarga);
+}
+
+/**
+ * S1 evaluado ANTES de correr, con la misma estructura y la misma declaración
+ * (`declaracionDeArchivo`) que usa el paso. `bloquea` con `ventana: true` es lo
+ * que la ventana de S1 puede resolver declarando; `bloquea` con `ventana: false`
+ * (sal, criterios inválidos) no lo resuelve nada que el usuario pueda declarar.
+ * No corre ningún motor.
+ */
+export function evaluarS1Previo(
+  file: WorkspaceFile,
+  toolId: string,
+  files: WorkspaceFile[],
+  ahora?: string
+): { veredicto: VeredictoInterlock; ventana: boolean } {
+  const r = evaluarIonizacion({
+    estructura: estructuraDelPaso(file, toolId),
+    declaracion: declaracionDeArchivo(file),
+    criterios: resolveCampaignCriteria(files),
+    ahora,
+  });
+  return { veredicto: r.veredicto, ventana: r.veredicto.estado === 'bloquea' && ventanaS1Aplica(contextoDeclaracion(file, toolId, files)) };
+}
+
 /**
  * Lo que necesita la ventana de declaración de S1 para un archivo y una
  * herramienta: la misma estructura que evalúa el cálculo gobernado (la
@@ -99,10 +133,7 @@ export function contextoDeclaracion(
   criteriosValidos: boolean;
 } {
   const criterios = resolveCampaignCriteria(files);
-  const e =
-    toolId === 'minimize' && file.kind === 'mol3d'
-      ? estructuraParaIonizacion({ molfile: bytesToText(file.bytes) })
-      : estructuraParaIonizacion({ smiles: smilesDeArchivo(file) });
+  const e = estructuraDelPaso(file, toolId);
   const ion = criterios.criteria.ionizacion;
   const grupos = detectIonizableGroups(e.smiles, ion.pH, { pkaMin: ion.pka_min, pkaMax: ion.pka_max });
   return {

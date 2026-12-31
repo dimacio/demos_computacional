@@ -22,6 +22,13 @@ vi.mock('../src/components/Molecular3DViewer', () => ({ Molecular3DViewer: () =>
 const RAIZ = join(__dirname, '..');
 const leer = (...ruta: string[]) => readFileSync(join(RAIZ, ...ruta), 'utf8');
 const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
+function archivoDe(id: string, name: string, kind: WorkspaceFile['kind'], texto: string): WorkspaceFile {
+  const bytes = textToBytes(texto);
+  return {
+    id, name, kind, bytes, byteLength: bytes.byteLength, sha256: sha(bytes), createdAt: '2026-12-31T12:00:00.000Z', version: 1,
+    origin: { type: 'uploaded', parentFileIds: [] }, audit: { verdict: 'acepta', findings: [], discrepancies: [] }, selectedForContext: false,
+  };
+}
 const ESPECTRO: DiferenciaR1[] = [
   { que: 'criterios', registrado: 'criterios.toml (SHA-256 aaaa)', vigente: 'criterios.toml (SHA-256 bbbb)' },
   { que: 'motor', paso: 2, registrado: 'openchemlib@0.0.1', vigente: 'openchemlib@9.9.9' },
@@ -55,17 +62,19 @@ describe('el chat no repite experimentos ni aplica métodos', () => {
     expect(server).not.toContain('repetir_experimento');
   });
 
-  test('ningún archivo del chat ni del servidor importa la repetición; sólo App.tsx la llama', () => {
+  test('ningún archivo del chat ni del servidor importa la repetición ni los métodos; sólo App.tsx los llama', () => {
     const archivos = (ruta: string): string[] =>
       statSync(ruta).isFile() ? [ruta] : readdirSync(ruta).flatMap((n) => archivos(join(ruta, n)));
-    const usan = archivos(join(RAIZ, 'src'))
-      .filter((f) => /\.(ts|tsx)$/.test(f))
-      .filter((f) => /\brepetirExperimento\b/.test(readFileSync(f, 'utf8')))
-      .map((f) => f.slice(RAIZ.length + 1));
-    expect(usan.sort()).toEqual(['src/App.tsx', 'src/lib/experimentos/repeticion.ts']);
+    const fuentes = archivos(join(RAIZ, 'src')).filter((f) => /\.(ts|tsx)$/.test(f));
+    for (const nombre of ['repetirExperimento', 'aplicarMetodo', 'metodoDesdeExperimento', 'archivoDeMetodo']) {
+      const usan = fuentes
+        .filter((f) => new RegExp(`\\b${nombre}\\b`).test(readFileSync(f, 'utf8')))
+        .map((f) => f.slice(RAIZ.length + 1));
+      expect(usan.sort(), nombre).toEqual(['src/App.tsx', 'src/lib/experimentos/repeticion.ts']);
+    }
     for (const f of ['src/components/ChatPanel.tsx', 'src/lib/propuestas.ts']) {
       try {
-        expect(leer(f)).not.toMatch(/repeticion|repetirExperimento/);
+        expect(leer(f)).not.toMatch(/repeticion|repetirExperimento|aplicarMetodo|metodoDesdeExperimento/);
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
       }
@@ -198,5 +207,123 @@ identico = false
 
   test('sin la función de repetir (p. ej. otro contexto) no se ofrece el botón', () => {
     expect(inspector(experimento(TOML), false)).not.toContain('>Repetir<');
+  });
+});
+
+describe('«Guardar como método» en el inspector de un experimento', () => {
+  const TOML = `formato = 1
+creado = "2026-12-31T12:00:00.000Z"
+
+[muestra]
+nombre = "etanol.smi"
+sha256 = "${'a'.repeat(64)}"
+tipo = "smiles"
+
+[origen]
+tipo = "suelto"
+
+[[pasos]]
+herramienta = "descriptors"
+estado = "ok"
+fecha = "2026-12-31T12:00:00.000Z"
+veredictos = []
+[pasos.entrada]
+tipo = "muestra"
+[pasos.parametros]
+[pasos.entradaArchivo]
+nombre = "etanol.smi"
+sha256 = "${'a'.repeat(64)}"
+[[pasos.motores]]
+nombre = "openchemlib"
+version = "1.0.0"
+[pasos.criterios]
+nombre = "criterios.toml"
+sha256 = "${'c'.repeat(64)}"
+[pasos.salida]
+nombre = "etanol_descriptores.json"
+sha256 = "${'d'.repeat(64)}"
+[pasos.salida.valores]
+a = 1.5
+`;
+  const exp = (texto: string): WorkspaceFile => archivoDe('f_exp', 'etanol.experimento.toml', 'experiment', texto);
+  const ver = (f: WorkspaceFile, extra: Record<string, unknown>) =>
+    renderToStaticMarkup(createElement(FileInspector, { file: f, allFiles: [f], target: null, onOpenCitation: () => {}, onQuickTool: () => {}, ...extra }));
+
+  test('un experimento legible ofrece «Guardar como método» junto a «Repetir»', () => {
+    const html = ver(exp(TOML), { onRepetir: () => {}, onGuardarMetodo: () => {} });
+    expect(html).toContain('>Guardar como método<');
+    expect(html.indexOf('>Repetir<')).toBeGreaterThan(-1);
+    expect(html.indexOf('>Repetir<')).toBeLessThan(html.indexOf('>Guardar como método<'));
+  });
+
+  test('sin la función no se ofrece, y un experimento que no se lee tampoco', () => {
+    expect(ver(exp(TOML), { onRepetir: () => {} })).not.toContain('Guardar como método');
+    const html = ver(exp(TOML.replace('formato = 1', 'formato = 7')), { onGuardarMetodo: () => {} });
+    expect(html).toContain('No se puede leer este experimento');
+    expect(html).not.toContain('Guardar como método');
+  });
+});
+
+describe('«Aplicar a…» en el inspector de un método', () => {
+  const METODO = (tipos: string) => `formato = 1
+creado = "2026-12-31T12:00:00.000Z"
+tipoMuestra = ${tipos}
+
+[[pasos]]
+herramienta = "geometry_3d"
+[pasos.entrada]
+tipo = "muestra"
+[pasos.parametros]
+semilla = 42
+max_iteraciones = 4000
+`;
+  const metodo = (texto: string) => archivoDe('f_metodo', 'receta.metodo.toml', 'method', texto);
+  const smi = archivoDe('f_smi', 'etanol.smi', 'smiles', 'CCO\n');
+  const mol = archivoDe('f_mol', 'etanol_conf3d.mol', 'mol3d', 'x\n');
+  const json = archivoDe('f_json', 'etanol_descriptores.json', 'descriptors', '{}');
+  const ver = (f: WorkspaceFile, extra: Record<string, unknown> = { onAplicarMetodo: () => {} }) =>
+    renderToStaticMarkup(createElement(FileInspector, { file: f, allFiles: [f, smi, mol, json], target: null, onOpenCitation: () => {}, onQuickTool: () => {}, ...extra }));
+
+  test('el selector lista sólo los archivos cuyo tipo está en tipoMuestra', () => {
+    const solo = ver(metodo(METODO('["smiles"]')));
+    expect(solo).toContain('>Aplicar a…<');
+    expect(solo).toContain('value="f_smi"');
+    expect(solo).not.toContain('value="f_mol"');
+    expect(solo).not.toContain('value="f_json"');
+    const ambos = ver(metodo(METODO('["smiles", "mol3d"]')));
+    expect(ambos).toContain('value="f_smi"');
+    expect(ambos).toContain('value="f_mol"');
+    expect(ambos).not.toContain('value="f_json"');
+    expect(ambos).not.toContain('value="f_metodo"');
+  });
+
+  test('muestra los pasos del método', () => {
+    const html = ver(metodo(METODO('["smiles"]')));
+    expect(html).toContain('data-testid="metodo-visual"');
+    expect(html).toContain('geometry_3d');
+    expect(html).toContain('semilla');
+  });
+
+  test('sin ningún archivo del tipo no hay botón y se dice por qué', () => {
+    const html = ver(metodo(METODO('["mol3d"]')), { onAplicarMetodo: () => {} });
+    expect(html).toContain('value="f_mol"');
+    const sinMol = renderToStaticMarkup(
+      createElement(FileInspector, { file: metodo(METODO('["mol3d"]')), allFiles: [metodo(METODO('["mol3d"]')), smi], target: null, onOpenCitation: () => {}, onQuickTool: () => {}, onAplicarMetodo: () => {} })
+    );
+    expect(sinMol).not.toContain('>Aplicar a…<');
+    expect(sinMol).toContain('No hay archivos de tipo mol3d');
+  });
+
+  test('un método que no se lee muestra el error de formato y no ofrece ninguna acción', () => {
+    const html = ver(metodo(METODO('["smiles"]').replace('formato = 1', 'formato = 1\ncolor = "rojo"')));
+    expect(html).toContain('No se puede leer este método');
+    expect(html).toContain('color');
+    expect(html).toContain('receta.metodo.toml');
+    expect(html).not.toContain('Aplicar a…');
+    expect(html).not.toContain('<select');
+  });
+
+  test('sin la función de aplicar no se ofrece', () => {
+    expect(ver(metodo(METODO('["smiles"]')), {})).not.toContain('Aplicar a…');
   });
 });

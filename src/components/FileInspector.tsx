@@ -7,7 +7,7 @@ import {
   extractSmilesFromText,
   parseV2000Mol,
 } from '../lib/chemistry';
-import { leerExperimento, type Experimento } from '../lib/experimentos/formato';
+import { leerExperimento, leerMetodo, type Experimento, type Metodo } from '../lib/experimentos/formato';
 import { Molecular3DViewer } from './Molecular3DViewer';
 import { SmilesBuilder2D } from './SmilesBuilder2D';
 import { RichCitedText } from './RichCitedText';
@@ -49,7 +49,60 @@ interface FileInspectorProps {
   onRepetir?: (fileId: string) => void;
   /** Hay una repetición en curso: «Repetir» queda deshabilitado. */
   repitiendo?: boolean;
+  /** Guarda el experimento que se está viendo como un método (sólo herramientas, entradas y parámetros). Sin esta función no se ofrece. */
+  onGuardarMetodo?: (fileId: string) => void;
+  /** Aplica el método que se está viendo a una muestra de la campaña (S1 y S3 corren dentro de cada paso). Sin esta función no se ofrece. */
+  onAplicarMetodo?: (metodoId: string, muestraId: string) => void;
+  /** Hay una aplicación en curso: «Aplicar a…» queda deshabilitado. */
+  aplicando?: boolean;
 }
+
+/** Selector de muestra y botón «Aplicar a…» de un método: sólo los archivos cuyo tipo admite el método. */
+const AplicarMetodo: React.FC<{
+  metodo: Metodo;
+  metodoId: string;
+  allFiles: WorkspaceFile[];
+  aplicando: boolean;
+  onAplicar: (metodoId: string, muestraId: string) => void;
+}> = ({ metodo, metodoId, allFiles, aplicando, onAplicar }) => {
+  const candidatas = allFiles.filter((f) => (metodo.tipoMuestra as string[]).includes(f.kind));
+  const [elegida, setElegida] = useState('');
+  if (candidatas.length === 0) {
+    return (
+      <p className="text-[11px] text-[#6a665e]">
+        No hay archivos de tipo {metodo.tipoMuestra.join(' o ')} en la campaña a los que aplicar este método.
+      </p>
+    );
+  }
+  const muestraId = candidatas.some((f) => f.id === elegida) ? elegida : candidatas[0].id;
+  return (
+    <div className="pt-1 flex flex-wrap items-center gap-3">
+      <select
+        value={muestraId}
+        onChange={(e) => setElegida(e.target.value)}
+        aria-label="Muestra a la que aplicar el método"
+        className="bg-[#f3f1e8] border border-[#e2dfd5] px-2 py-1.5 text-xs font-mono focus:outline-none focus:border-[#684d5e]"
+      >
+        {candidatas.map((f) => (
+          <option key={f.id} value={f.id}>
+            {f.name}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        disabled={aplicando}
+        onClick={() => onAplicar(metodoId, muestraId)}
+        className="px-3 py-1.5 text-xs font-medium bg-[#684d5e] text-white hover:bg-[#553e4c] disabled:opacity-40"
+      >
+        Aplicar a…
+      </button>
+      <span className="text-[11px] text-[#6a665e]">
+        Corre todos los pasos sobre esa muestra. La declaración de ionización sale del archivo de la muestra; si falta, se pide como siempre.
+      </span>
+    </div>
+  );
+};
 
 /**
  * Qué control lee cada clave del archivo de criterios. Sólo claves con consumidor
@@ -146,6 +199,9 @@ export const FileInspector: React.FC<FileInspectorProps> = ({
   onSaveCriteriaToml,
   onRepetir,
   repitiendo = false,
+  onGuardarMetodo,
+  onAplicarMetodo,
+  aplicando = false,
 }) => {
   const [tab, setTab] = useState<'visual' | 'source' | 'audit'>('visual');
   const [criteriaDraft, setCriteriaDraft] = useState('');
@@ -685,6 +741,20 @@ export const FileInspector: React.FC<FileInspectorProps> = ({
                 </span>
               </div>
             )}
+            {onGuardarMetodo && (
+              <div className="pt-1 flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => onGuardarMetodo(file.id)}
+                  className="px-3 py-1.5 text-xs font-medium bg-[#f3f1e8] border border-[#684d5e] text-[#684d5e] hover:bg-[#e2dfd5]"
+                >
+                  Guardar como método
+                </button>
+                <span className="text-[11px] text-[#6a665e]">
+                  Guarda la receta (herramientas, entradas y parámetros), sin ionización ni resultados, para aplicarla a otra muestra.
+                </span>
+              </div>
+            )}
           </div>
           <div className="border border-[#e2dfd5] bg-[#ffffff] overflow-x-auto">
             <table className="w-full text-xs text-left">
@@ -724,6 +794,68 @@ export const FileInspector: React.FC<FileInspectorProps> = ({
                     </tr>
                   );
                 })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      );
+    }
+
+    // 5d. MÉTODO (TOML): pasos y «Aplicar a…» sobre una muestra de la campaña
+    if (file.kind === 'method') {
+      let metodo: Metodo | null = null;
+      let errorLectura: string | null = null;
+      try {
+        metodo = leerMetodo(rawText, file.name);
+      } catch (e) {
+        errorLectura = e instanceof Error ? e.message : String(e);
+      }
+      if (!metodo) {
+        return (
+          <div className="space-y-3" data-testid="metodo-ilegible">
+            <div className="border border-[#a0523a] bg-[#ffffff] p-3 flex items-start gap-2 text-xs">
+              <AlertTriangle className="w-4 h-4 text-[#a0523a] shrink-0 mt-0.5" />
+              <p className="text-[#15130f] leading-relaxed">
+                No se puede leer este método, así que no se ofrece aplicarlo: {errorLectura}
+              </p>
+            </div>
+          </div>
+        );
+      }
+      return (
+        <div className="space-y-3" data-testid="metodo-visual">
+          <div className="bg-[#ffffff] border border-[#e2dfd5] p-3 text-xs space-y-1">
+            <div className="text-[#15130f]">
+              Para muestras de tipo <span className="font-mono">{metodo.tipoMuestra.join(' o ')}</span>
+              {metodo.derivadoDe ? ` · derivado de ${metodo.derivadoDe.nombre} (SHA-256 ${metodo.derivadoDe.sha256.slice(0, 12)}…)` : ''}
+            </div>
+            {onAplicarMetodo && (
+              <AplicarMetodo metodo={metodo} metodoId={file.id} allFiles={allFiles} aplicando={aplicando} onAplicar={onAplicarMetodo} />
+            )}
+          </div>
+          <div className="border border-[#e2dfd5] bg-[#ffffff] overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-[#f3f1e8] text-[#6a665e] border-b border-[#e2dfd5]">
+                <tr>
+                  <th className="px-3 py-2 font-medium">Paso</th>
+                  <th className="px-3 py-2 font-medium">Herramienta</th>
+                  <th className="px-3 py-2 font-medium">Entrada</th>
+                  <th className="px-3 py-2 font-medium">Parámetros</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#e2dfd5]">
+                {metodo.pasos.map((p, i) => (
+                  <tr key={i}>
+                    <td className="px-3 py-2 font-mono tabular-nums text-[#15130f]">{i + 1}</td>
+                    <td className="px-3 py-2 font-mono text-[#15130f]">{p.herramienta}</td>
+                    <td className="px-3 py-2 text-[#15130f]">{p.entrada.tipo === 'muestra' ? 'la muestra' : `salida del paso ${p.entrada.numero}`}</td>
+                    <td className="px-3 py-2 font-mono tabular-nums text-[#15130f]">
+                      {Object.keys(p.parametros).length === 0
+                        ? '—'
+                        : Object.entries(p.parametros).map(([k, v]) => `${k} = ${String(v)}`).join(' · ')}
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>

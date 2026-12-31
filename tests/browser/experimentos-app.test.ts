@@ -3,10 +3,10 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import type { Campaign, WorkspaceFile } from '../../src/types/workspace';
-import { textToBytes } from '../../src/lib/provenance';
+import { auditFileContent, textToBytes } from '../../src/lib/provenance';
 import { DEFAULT_CRITERIA_TOML, createCriteriaTomlFile } from '../../src/lib/criteria';
 import { registerOclResources } from '../../src/engines/ocl3d';
-import { leerExperimento } from '../../src/lib/experimentos/formato';
+import { leerExperimento, leerMetodo } from '../../src/lib/experimentos/formato';
 import { escritoPorLaApp } from '../../src/lib/experimentos/registro';
 import { borrarTodasLasCampanas, loadAllCampaigns, saveCampaign } from '../../src/lib/storage';
 import App from '../../src/App';
@@ -143,4 +143,79 @@ test('un paso bloqueado por S1 queda en el experimento sin salida ni números, y
   expect(c.files.some((f) => f.name.endsWith('_conf3d.mol'))).toBe(false);
   const lig = c.files.find((f) => f.id === 'f_acetico')!;
   expect((lig.lineageNotes ?? []).join('\n')).toContain('Intento bloqueado');
+});
+
+const METODO_GEOMETRIA = `formato = 1
+creado = "2026-12-31T10:00:00.000Z"
+tipoMuestra = ["smiles"]
+
+[[pasos]]
+herramienta = "geometry_3d"
+[pasos.entrada]
+tipo = "muestra"
+[pasos.parametros]
+semilla = 42
+max_iteraciones = 4000
+`;
+
+test('«Aplicar a…»: sin declaración abre la ventana de S1 una vez, no corre nada hasta declarar, y al declarar aplica el método con esa declaración', async () => {
+  const acetico = await smiles('f_acetico', 'acetico.smi', 'CC(=O)O\tacetico\n');
+  const bytes = textToBytes(METODO_GEOMETRIA);
+  const metodo: WorkspaceFile = {
+    id: 'f_metodo', name: 'receta.metodo.toml', kind: 'method', bytes, byteLength: bytes.byteLength, sha256: await sha256(bytes),
+    createdAt: '2026-12-31T10:00:00.000Z', version: 1, origin: { type: 'uploaded', parentFileIds: [] },
+    audit: auditFileContent('receta.metodo.toml', 'method', bytes), selectedForContext: false,
+  };
+  await saveCampaign({
+    id: CAMP, name: 'Experimentos UI', description: '', createdAt: '2026-12-31T10:00:00.000Z', updatedAt: '2026-12-31T10:00:00.000Z',
+    files: [await createCriteriaTomlFile(DEFAULT_CRITERIA_TOML, '2026-12-31T09:00:00.000Z'), acetico, metodo], messages: [],
+  });
+  await montarApp();
+
+  await userEvent.click(page.getByText('receta.metodo.toml').first());
+  await userEvent.click(page.getByRole('button', { name: 'Aplicar a…' }));
+  // S1 pide la declaración: la ventana de siempre, y todavía no corrió ni se grabó nada
+  await expect.element(page.getByRole('button', { name: 'Declarar y calcular' })).toBeVisible();
+  let c = await guardada();
+  expect(c.files.some((f) => f.kind === 'experiment')).toBe(false);
+  expect(c.files.some((f) => f.name.endsWith('_conf3d_m1.mol') || f.name.endsWith('_conf3d.mol'))).toBe(false);
+
+  await userEvent.selectOptions(page.getByRole('combobox', { name: /Estado de/ }), 'neutro');
+  await userEvent.click(page.getByRole('button', { name: 'Declarar y calcular' }));
+  await vi.waitFor(async () => {
+    c = await guardada();
+    expect(c.files.some((f) => f.name === 'acetico.experimento_m1.toml')).toBe(true);
+  });
+  const exp = c.files.find((f) => f.name === 'acetico.experimento_m1.toml')!;
+  const e = leerExperimento(new TextDecoder().decode(exp.bytes), exp.name);
+  expect(e.origen).toEqual({ tipo: 'metodo', metodo: { nombre: 'receta.metodo.toml', sha256: await sha256(bytes) } });
+  expect(e.pasos.map((p) => [p.herramienta, p.estado])).toEqual([['geometry_3d', 'ok']]);
+  expect(e.pasos[0].ionizacion?.estado).toBe('declarada');
+  expect(c.files.some((f) => f.name === 'acetico_conf3d_m1.mol')).toBe(true);
+  expect(c.experimentosEscritos).toContain(exp.sha256);
+  // la declaración quedó en el archivo de la muestra, no en el método
+  expect(c.files.find((f) => f.id === 'f_acetico')?.declaracionIonizacion?.declared).toBe(true);
+  expect(new TextDecoder().decode(c.files.find((f) => f.id === 'f_metodo')!.bytes)).toBe(METODO_GEOMETRIA);
+});
+
+test('«Guardar como método»: el experimento de una muestra deja un archivo .metodo.toml sin ionización ni resultados', async () => {
+  await guardarCampana(await smiles('f_etanol', 'etanol.smi', 'CCO\tetanol\n'));
+  await montarApp();
+  await correr('Geometría 3D');
+  await vi.waitFor(async () => {
+    expect((await guardada()).files.some((f) => f.kind === 'experiment')).toBe(true);
+  });
+  await userEvent.click(page.getByText('etanol.experimento.toml').first());
+  await userEvent.click(page.getByRole('button', { name: 'Guardar como método' }));
+  await vi.waitFor(async () => {
+    expect((await guardada()).files.some((f) => f.kind === 'method')).toBe(true);
+  });
+  const c = await guardada();
+  const f = c.files.find((g) => g.kind === 'method')!;
+  expect(f.name).toBe('etanol.metodo.toml');
+  const texto = new TextDecoder().decode(f.bytes);
+  const m = leerMetodo(texto, f.name);
+  expect(m.pasos.map((p) => p.herramienta)).toEqual(['geometry_3d']);
+  expect(m.derivadoDe?.sha256).toBe(c.files.find((g) => g.kind === 'experiment')!.sha256);
+  for (const prohibido of ['ionizacion', 'salida', 'veredictos', 'estado']) expect(texto).not.toContain(prohibido);
 });

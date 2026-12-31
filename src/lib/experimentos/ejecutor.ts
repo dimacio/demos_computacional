@@ -85,14 +85,22 @@ function valoresDe(resultado: object): Record<string, number> {
 }
 
 /**
- * Los parámetros que la herramienta realmente usa con esa entrada: un parámetro
- * registrado que el motor no usa sería una afirmación falsa sobre lo que se hizo.
+ * Las claves de parámetro que la herramienta realmente usa con esa entrada: un
+ * parámetro registrado que el motor no usa sería una afirmación falsa sobre lo
+ * que se hizo. Es la única fuente de esta regla: la usan el registro del paso y
+ * la verificación previa de un método.
  */
-function parametrosUsados(herramienta: IdHerramienta, entrada: FileKind, p: ParametrosPaso): Partial<ParametrosPaso> {
-  if (herramienta === 'descriptors') return {};
+export function clavesUsadas(herramienta: IdHerramienta, entrada: FileKind): Array<keyof ParametrosPaso> {
+  if (herramienta === 'descriptors') return [];
   // Desde un .mol no se genera confórmero: la semilla no tiene efecto.
-  if (herramienta === 'minimize' && entrada === 'mol3d') return { max_iteraciones: p.max_iteraciones };
-  return { semilla: p.semilla, max_iteraciones: p.max_iteraciones };
+  if (herramienta === 'minimize' && entrada === 'mol3d') return ['max_iteraciones'];
+  return ['semilla', 'max_iteraciones'];
+}
+
+function parametrosUsados(herramienta: IdHerramienta, entrada: FileKind, p: ParametrosPaso): Partial<ParametrosPaso> {
+  const usados: Partial<ParametrosPaso> = {};
+  for (const clave of clavesUsadas(herramienta, entrada)) usados[clave] = p[clave];
+  return usados;
 }
 
 function conSufijo(base: string, sufijo: string | undefined, extension: string): string {

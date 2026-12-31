@@ -1,22 +1,27 @@
 import type { MotorRegistrado } from '../../engines/versiones';
-import type { Campaign, ProtonationDeclaration, WorkspaceFile } from '../../types/workspace';
-import { declaracionDeArchivo } from '../calculos';
+import type { Campaign, FileKind, ProtonationDeclaration, WorkspaceFile } from '../../types/workspace';
+import { parametrosEfectivos } from '../../engines/parametros';
+import { declaracionDeArchivo, evaluarS1Previo } from '../calculos';
 import { resolveCampaignCriteria } from '../criteria';
 import { InterlockError, veredicto } from '../interlocks';
 import { auditFileContent, bytesToText, computeSha256, textToBytes } from '../provenance';
-import { ejecutarPaso, MOTORES_POR_HERRAMIENTA, PasoBloqueado } from './ejecutor';
+import { correrCadena, grabarExperimentoCerrado, idNuevo, numeroLibre } from './cadena';
+import { clavesUsadas, MOTORES_POR_HERRAMIENTA, TIPOS_ADMITIDOS } from './ejecutor';
 import {
-  ErrorDeFormato,
+  FORMATO_VIGENTE,
   leerExperimento,
-  serializarExperimento,
+  leerMetodo,
+  serializarMetodo,
   type ArchivoRef,
   type DiferenciaR1,
   type Experimento,
+  type IdHerramienta,
+  type Metodo,
   type PasoRegistrado,
 } from './formato';
 import { escritoPorLaApp } from './registro';
 
-// Repetir un experimento: regla R1 (qué cambió desde la corrida original), la
+// Repetir un experimento y aplicar un método: regla R1 (qué cambió desde la corrida original), la
 // repetición paso por paso por las mismas funciones gobernadas y la comparación
 // valor por valor. Funciones puras sobre los archivos de la campaña: devuelven la
 // campaña nueva; quien llama la aplica por una vía serializada (`colaRegistro.ts`).
@@ -162,14 +167,6 @@ export function contarQueDifieren(exp: Experimento): number {
   return exp.pasos.reduce((n, p) => n + (p.comparacion ?? []).filter((c) => !c.identico).length, 0);
 }
 
-function numeroLibre(files: WorkspaceFile[]): number {
-  for (let k = 1; ; k++) if (!files.some((f) => f.name.includes(`_rep${k}.`))) return k;
-}
-
-function idNuevo(prefijo: string): string {
-  return `${prefijo}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-}
-
 /**
  * Repite todos los pasos del experimento, en orden, por `ejecutarPaso`.
  *
@@ -204,120 +201,55 @@ export async function repetirExperimento(
   }
 
   const shaOriginal = await computeSha256(archivoExp.bytes);
-  const k = numeroLibre(campana.files);
+  const k = numeroLibre(campana.files, '_rep');
   const sufijo = `_rep${k}`;
-  let files = campana.files;
-  const salidas: Array<WorkspaceFile | undefined> = [];
-  const pasos: PasoRegistrado[] = [];
-  let detenidoEn: number | undefined;
 
-  for (const [i, original] of exp.pasos.entries()) {
-    opts.signal?.throwIfAborted();
-    const noCorrido = (): PasoRegistrado => ({
-      herramienta: original.herramienta,
-      entrada: original.entrada,
-      parametros: original.parametros,
-      estado: 'no_corrido',
-      fecha: opts.ahora,
-      motores: MOTORES_POR_HERRAMIENTA[original.herramienta],
-      criterios: { nombre: criterios.fileName ?? original.criterios.nombre, sha256: criterios.sha256 ?? original.criterios.sha256 },
-      veredictos: [],
-    });
-    if (detenidoEn !== undefined) {
-      pasos.push(noCorrido());
-      salidas.push(undefined);
-      continue;
-    }
-    // La entrada es la muestra o la salida NUEVA del paso N de esta repetición; si ese paso no dejó salida, éste no corre.
-    const entrada = original.entrada.tipo === 'muestra' ? muestra : salidas[original.entrada.numero - 1];
-    if (!entrada) {
-      pasos.push(noCorrido());
-      salidas.push(undefined);
-      continue;
-    }
-    try {
-      const r = await ejecutarPaso(original.herramienta, entrada, original.entrada, {
-        files,
-        parametros: original.parametros,
-        signal: opts.signal,
-        ahora: opts.ahora,
-        sufijo,
-      });
-      const bytes = r.archivo.bytes;
-      const salida: WorkspaceFile = {
-        id: idNuevo('f'),
-        name: r.archivo.nombre,
-        kind: r.archivo.kind,
-        bytes,
-        byteLength: bytes.byteLength,
-        sha256: r.registro.salida!.sha256,
-        createdAt: opts.ahora,
-        version: 1,
-        origin: { type: 'generated', toolId: original.herramienta, toolLabel: `Repetición de experimento (${original.herramienta})`, parentFileIds: [entrada.id] },
-        audit: auditFileContent(r.archivo.nombre, r.archivo.kind, bytes),
-        selectedForContext: true,
-        lineageNotes: [`Repetición ${k} de ${archivoExp.name} (paso ${i + 1}, ${original.herramienta}) el ${opts.ahora}.`],
-      };
-      const registro = r.registro;
-      if (original.salida) {
-        registro.comparacion = compararValores(original.salida.valores, registro.salida!.valores);
-      }
-      pasos.push(registro);
-      salidas.push(salida);
-      files = [...files, salida];
-    } catch (e) {
-      if (!(e instanceof PasoBloqueado)) throw e;
-      pasos.push(e.registro);
-      salidas.push(undefined);
-      detenidoEn = i + 1;
-    }
-  }
+  const cadena = await correrCadena({
+    pasos: exp.pasos,
+    muestra,
+    files: campana.files,
+    criteriosDelPaso: (i) => ({
+      nombre: criterios.fileName ?? exp.pasos[i].criterios.nombre,
+      sha256: criterios.sha256 ?? exp.pasos[i].criterios.sha256,
+    }),
+    sufijo,
+    etiqueta: (h) => `Repetición de experimento (${h})`,
+    notaDeLinaje: (i, p) => `Repetición ${k} de ${archivoExp.name} (paso ${i + 1}, ${p.herramienta}) el ${opts.ahora}.`,
+    alTerminarPaso: (i, registro) => {
+      const original = exp.pasos[i];
+      if (original.salida) registro.comparacion = compararValores(original.salida.valores, registro.salida!.valores);
+    },
+    signal: opts.signal,
+    ahora: opts.ahora,
+  });
 
   const nuevo: Experimento = {
     formato: exp.formato,
     creado: opts.ahora,
     muestra: { nombre: muestra.name, sha256: muestra.sha256, tipo: muestra.kind as 'smiles' | 'mol3d' },
     origen: { tipo: 'repeticion', de: { nombre: archivoExp.name, sha256: shaOriginal } },
-    pasos,
+    pasos: cadena.pasos,
   };
   if (confirmada) nuevo.constanciaR1 = { fecha: opts.ahora, diferencias };
 
-  const nombre = `${muestra.name.replace(/\.[^.]+$/, '')}.experimento${sufijo}.toml`;
-  const texto = serializarExperimento(nuevo);
-  try {
-    leerExperimento(texto, nombre);
-  } catch (e) {
-    if (e instanceof ErrorDeFormato) throw new Error(`No se grabó la repetición en ${nombre}: el experimento resultante no se puede leer (${e.message})`);
-    throw e;
-  }
-  const bytes = textToBytes(texto);
-  const sha256 = await computeSha256(bytes);
   const lineageNotes = [`Repetición de ${archivoExp.name} (SHA-256 ${shaOriginal}) el ${opts.ahora}.`];
   if (confirmada) {
     lineageNotes.push(
       `Constancia R1 (${opts.ahora}): el usuario confirmó ${diferencias.length} diferencia(s) antes de repetir. ${diferencias.map((d, i) => `${i + 1}) ${textoDiferencia(d)}.`).join(' ')}`
     );
   }
-  const archivo: WorkspaceFile = {
-    id: idNuevo('f_experimento'),
-    name: nombre,
-    kind: 'experiment',
-    bytes,
-    byteLength: bytes.byteLength,
-    sha256,
-    createdAt: opts.ahora,
-    version: 1,
-    origin: { type: 'generated', toolLabel: 'Repetición de experimento', parentFileIds: [archivoExp.id] },
-    audit: auditFileContent(nombre, 'experiment', bytes),
-    selectedForContext: false,
+  const grabado = await grabarExperimentoCerrado({
+    nuevo,
+    nombre: `${muestra.name.replace(/\.[^.]+$/, '')}.experimento${sufijo}.toml`,
+    campana,
+    files: cadena.files,
+    toolLabel: 'Repetición de experimento',
+    padreId: archivoExp.id,
     lineageNotes,
-  };
-  const escritos = campana.experimentosEscritos ?? [];
-  return {
-    campana: { files: [...files, archivo], experimentosEscritos: escritos.includes(sha256) ? escritos : [...escritos, sha256] },
-    experimento: archivo,
-    ...(detenidoEn !== undefined ? { detenidoEn } : {}),
-  };
+    mensajeDeFallo: 'No se grabó la repetición en',
+    ahora: opts.ahora,
+  });
+  return { ...grabado, ...(cadena.detenidoEn !== undefined ? { detenidoEn: cadena.detenidoEn } : {}) };
 }
 
 /**
@@ -335,4 +267,212 @@ export function registrarRepeticionCancelada(
     `Repetición cancelada (${ahora}): R1 listó ${diferencias.length} diferencia(s) y el usuario no confirmó; no corrió ningún paso. ` +
     diferencias.map((d, i) => `${i + 1}) ${textoDiferencia(d)}.`).join(' ');
   return files.map((f) => (f.id === archivoExpId ? { ...f, lineageNotes: [...(f.lineageNotes ?? []), nota] } : f));
+}
+
+// ───────────────────────── métodos ─────────────────────────
+
+/** Nombre base del método: el del experimento sin `.experimento` ni `.toml` (`etanol.experimento_rep1.toml` → `etanol_rep1`). */
+function baseDeMetodo(archivoExp: WorkspaceFile, exp?: Experimento): string {
+  const m = archivoExp.name.match(/^(.*)\.experimento([-_][^.]*)?\.toml$/);
+  if (m) return `${m[1]}${m[2] ?? ''}`;
+  return (exp?.muestra.nombre ?? archivoExp.name).replace(/\.[^.]+$/, '');
+}
+
+/**
+ * La receta de un experimento: todos sus pasos (los bloqueados y los no corridos
+ * también) con herramienta, entrada y parámetros, y nada más: ni ionización, ni
+ * salidas, ni veredictos, ni el hash de la muestra. `tipoMuestra` es lo que admiten
+ * todos los pasos que parten de la muestra.
+ */
+export function metodoDesdeExperimento(exp: Experimento, archivoExp: WorkspaceFile, ahora: string): Metodo {
+  const desdeMuestra = exp.pasos.filter((p) => p.entrada.tipo === 'muestra');
+  const tipoMuestra = (['smiles', 'mol3d'] as const).filter((t) => desdeMuestra.every((p) => TIPOS_ADMITIDOS[p.herramienta].includes(t)));
+  if (exp.pasos.length === 0 || desdeMuestra.length === 0 || tipoMuestra.length === 0) {
+    throw new Error(
+      `No se puede guardar «${archivoExp.name}» como método: ${exp.pasos.length === 0 ? 'no tiene pasos' : 'ningún tipo de muestra lo admite en todos sus pasos que parten de la muestra'}.`
+    );
+  }
+  return {
+    formato: FORMATO_VIGENTE,
+    creado: ahora,
+    derivadoDe: { nombre: archivoExp.name, sha256: archivoExp.sha256 },
+    tipoMuestra: [...tipoMuestra],
+    pasos: exp.pasos.map((p) => ({ herramienta: p.herramienta, entrada: p.entrada, parametros: { ...p.parametros } })),
+  };
+}
+
+/**
+ * El archivo `${base}.metodo.toml` de un método derivado de un experimento. Si el
+ * nombre ya está en la campaña toma el sufijo de versión (`_v2`) como el resto de
+ * los archivos. Comprueba que el texto se lee de vuelta igual.
+ */
+export async function archivoDeMetodo(metodo: Metodo, archivoExp: WorkspaceFile, existentes: WorkspaceFile[], ahora: string): Promise<WorkspaceFile> {
+  const base = baseDeMetodo(archivoExp);
+  const version = existentes.filter((f) => f.kind === 'method' && f.name.replace(/_v\d+(\.metodo\.toml)$/, '$1') === `${base}.metodo.toml`).length + 1;
+  const nombre = version > 1 ? `${base}_v${version}.metodo.toml` : `${base}.metodo.toml`;
+  const texto = serializarMetodo(metodo);
+  leerMetodo(texto, nombre);
+  const bytes = textToBytes(texto);
+  return {
+    id: idNuevo('f_metodo'),
+    name: nombre,
+    kind: 'method',
+    bytes,
+    byteLength: bytes.byteLength,
+    sha256: await computeSha256(bytes),
+    createdAt: ahora,
+    version,
+    origin: { type: 'generated', toolLabel: 'Método guardado desde un experimento', parentFileIds: [archivoExp.id] },
+    audit: auditFileContent(nombre, 'method', bytes),
+    selectedForContext: false,
+    lineageNotes: [`Método derivado de ${archivoExp.name} (SHA-256 ${archivoExp.sha256}) el ${ahora}.`],
+  };
+}
+
+/** El tipo de la muestra no lo admite el método (o su primer paso): no corre nada. */
+export class MuestraNoAdmitida extends Error {
+  constructor(
+    public herramienta: IdHerramienta,
+    public tipo: string,
+    detalle?: string
+  ) {
+    super(
+      `No se aplica el método: la herramienta «${herramienta}» no admite una muestra de tipo «${tipo}»${detalle ? ` (${detalle})` : ''}. No corrió ningún paso.`
+    );
+    this.name = 'MuestraNoAdmitida';
+  }
+}
+
+/** El método se lee pero no se puede aplicar tal cual (un parámetro que el motor no usa, una entrada que la herramienta no admite): no corre nada. */
+export class MetodoInvalido extends Error {
+  constructor(
+    public archivo: string,
+    public paso: number,
+    motivo: string
+  ) {
+    super(`${archivo}: paso ${paso}: ${motivo} No corrió ningún paso.`);
+    this.name = 'MetodoInvalido';
+  }
+}
+
+/** S1 pediría una declaración para esta muestra y la ventana de S1 puede recogerla: el llamador la abre y vuelve a aplicar. */
+export class FaltaDeclaracion extends InterlockError {
+  constructor(
+    public causa: InterlockError,
+    public herramienta: IdHerramienta
+  ) {
+    super(causa.veredicto);
+    this.name = 'FaltaDeclaracion';
+  }
+}
+
+const KIND_DE_SALIDA: Record<IdHerramienta, string> = {
+  descriptors: 'descriptors',
+  geometry_3d: 'mol3d',
+  minimize: 'mol3d',
+  electronic: 'electronic',
+};
+
+/** Verifica el método contra la muestra antes de correr nada: tipo admitido, entradas que cada herramienta admite y parámetros que el motor usa. */
+function verificarMetodo(metodo: Metodo, nombreMetodo: string, muestra: WorkspaceFile): void {
+  const primero = metodo.pasos.find((p) => p.entrada.tipo === 'muestra') ?? metodo.pasos[0];
+  if (!(metodo.tipoMuestra as string[]).includes(muestra.kind)) {
+    throw new MuestraNoAdmitida(primero.herramienta, muestra.kind, `el método admite: ${metodo.tipoMuestra.join(', ')}`);
+  }
+  metodo.pasos.forEach((p, i) => {
+    const kind = p.entrada.tipo === 'muestra' ? muestra.kind : KIND_DE_SALIDA[metodo.pasos[p.entrada.numero - 1].herramienta];
+    if (!(TIPOS_ADMITIDOS[p.herramienta] as string[]).includes(kind)) {
+      if (p.entrada.tipo === 'muestra') throw new MuestraNoAdmitida(p.herramienta, kind);
+      throw new MetodoInvalido(
+        nombreMetodo,
+        i + 1,
+        `«${p.herramienta}» parte de la salida del paso ${p.entrada.numero} (${kind}) y sólo admite ${TIPOS_ADMITIDOS[p.herramienta].join(', ')}.`
+      );
+    }
+    const usadas: string[] = clavesUsadas(p.herramienta, kind as FileKind);
+    for (const [clave, valor] of Object.entries(p.parametros)) {
+      if (valor !== undefined && !usadas.includes(clave)) {
+        throw new MetodoInvalido(
+          nombreMetodo,
+          i + 1,
+          `el parámetro «${clave}» no lo usa «${p.herramienta}» con una entrada ${kind}${usadas.length ? ` (usa: ${usadas.join(', ')})` : ' (no usa ninguno)'}; sacalo del método.`
+        );
+      }
+    }
+    try {
+      parametrosEfectivos(p.parametros);
+    } catch (e) {
+      throw new MetodoInvalido(nombreMetodo, i + 1, `${e instanceof Error ? e.message : String(e)}`);
+    }
+  });
+}
+
+/**
+ * Aplica un método a una muestra como UNA operación y devuelve la campaña nueva
+ * (no cambia estado: quien llama la aplica por `colaRegistro.aplicar`).
+ *
+ * Antes de correr nada verifica que el método se lee, que la muestra y las
+ * entradas son de un tipo que cada herramienta admite, que cada parámetro lo usa
+ * el motor, y que S1 no frenaría el primer paso gobernado por una declaración que
+ * el usuario puede dar (`FaltaDeclaracion`: la interfaz abre la ventana de S1 de
+ * siempre y vuelve a aplicar). La declaración sale siempre del archivo de la
+ * muestra: un método no lleva ni aporta declaración, constancia ni omisión. S1 y
+ * S3 siguen corriendo dentro de cada paso: si uno bloquea (también una sal, que
+ * ninguna declaración destraba), el experimento lo registra sin números, los
+ * pasos siguientes figuran `no_corrido` y `detenidoEn` dice cuál fue.
+ */
+export async function aplicarMetodo(
+  archivoMetodo: WorkspaceFile,
+  muestra: WorkspaceFile,
+  campana: CampanaRepeticion,
+  opts: { signal?: AbortSignal; ahora: string }
+): Promise<{ campana: CampanaRepeticion; experimento: WorkspaceFile; detenidoEn?: number }> {
+  const metodo = leerMetodo(bytesToText(archivoMetodo.bytes), archivoMetodo.name);
+  verificarMetodo(metodo, archivoMetodo.name, muestra);
+
+  const primerGobernado = metodo.pasos.find((p) => p.herramienta !== 'descriptors' && p.entrada.tipo === 'muestra');
+  if (primerGobernado) {
+    const previo = evaluarS1Previo(muestra, primerGobernado.herramienta, campana.files, opts.ahora);
+    if (previo.ventana) throw new FaltaDeclaracion(new InterlockError(previo.veredicto), primerGobernado.herramienta);
+  }
+
+  const criterios = resolveCampaignCriteria(campana.files);
+  const shaMetodo = await computeSha256(archivoMetodo.bytes);
+  const k = numeroLibre(campana.files, '_m');
+  const sufijo = `_m${k}`;
+
+  const cadena = await correrCadena({
+    pasos: metodo.pasos,
+    muestra,
+    files: campana.files,
+    criteriosDelPaso: () => {
+      if (criterios.fileName === null || criterios.sha256 === null) throw new Error('La campaña no tiene archivo de criterios que gobierne los pasos.');
+      return { nombre: criterios.fileName, sha256: criterios.sha256 };
+    },
+    sufijo,
+    etiqueta: (h) => `Método aplicado (${h})`,
+    notaDeLinaje: (i, p) => `Método ${archivoMetodo.name} aplicado a ${muestra.name} (paso ${i + 1}, ${p.herramienta}) el ${opts.ahora}.`,
+    signal: opts.signal,
+    ahora: opts.ahora,
+  });
+
+  const nuevo: Experimento = {
+    formato: FORMATO_VIGENTE,
+    creado: opts.ahora,
+    muestra: { nombre: muestra.name, sha256: muestra.sha256, tipo: muestra.kind as 'smiles' | 'mol3d' },
+    origen: { tipo: 'metodo', metodo: { nombre: archivoMetodo.name, sha256: shaMetodo } },
+    pasos: cadena.pasos,
+  };
+  const grabado = await grabarExperimentoCerrado({
+    nuevo,
+    nombre: `${muestra.name.replace(/\.[^.]+$/, '')}.experimento${sufijo}.toml`,
+    campana,
+    files: cadena.files,
+    toolLabel: 'Aplicación de método',
+    padreId: archivoMetodo.id,
+    lineageNotes: [`Método ${archivoMetodo.name} (SHA-256 ${shaMetodo}) aplicado a ${muestra.name} el ${opts.ahora}.`],
+    mensajeDeFallo: 'No se grabó la aplicación del método en',
+    ahora: opts.ahora,
+  });
+  return { ...grabado, ...(cadena.detenidoEn !== undefined ? { detenidoEn: cadena.detenidoEn } : {}) };
 }

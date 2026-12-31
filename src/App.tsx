@@ -25,9 +25,13 @@ import type { IdHerramienta } from './lib/experimentos/formato';
 import { crearColaRegistro, grabarBloqueo } from './lib/experimentos/colaRegistro';
 import { leerExperimento, type DiferenciaR1 } from './lib/experimentos/formato';
 import {
+  FaltaDeclaracion,
   MuestraAusente,
   RepeticionBloqueadaR1,
+  aplicarMetodo,
+  archivoDeMetodo,
   contarQueDifieren,
+  metodoDesdeExperimento,
   registrarRepeticionCancelada,
   repetirExperimento,
 } from './lib/experimentos/repeticion';
@@ -125,12 +129,15 @@ export default function App() {
   const [propuestasDescartadas, setPropuestasDescartadas] = useState(0);
   /** Interlock S1: cálculo en espera de la declaración de ionización. */
   const [pedidoS1, setPedidoS1] = useState<
-    (PedidoDeclaracionIonizacion & { payload: ToolRunPayload; fileId: string }) | null
+    | (PedidoDeclaracionIonizacion & { fileId: string; payload: ToolRunPayload; metodo?: undefined })
+    | (PedidoDeclaracionIonizacion & { fileId: string; payload?: undefined; metodo: { metodoId: string; muestraId: string } })
+    | null
   >(null);
 
   /** Regla R1: repetición de un experimento en espera de la confirmación del usuario (o error que impide repetir). */
   const [pedidoR1, setPedidoR1] = useState<(PedidoRepeticionR1 & { archivoId: string }) | null>(null);
   const [repitiendo, setRepitiendo] = useState(false);
+  const [aplicando, setAplicando] = useState(false);
 
   // Propuestas de la IA (issue #23): el panel y la ventana de S1 abierta desde una propuesta.
   const [propuestasOpen, setPropuestasOpen] = useState(false);
@@ -597,16 +604,97 @@ export default function App() {
     [activeCampaign, executeToolAction, notify]
   );
 
+  /**
+   * Aplica un método a una muestra (sólo desde el inspector; el chat no puede). Calcula sobre
+   * la campaña vigente y aplica salidas, experimento nuevo y huella en UN cambio de estado, por
+   * la cola de registro. Si S1 pide una declaración que la ventana puede recoger, la abre una
+   * vez; al declarar, `handleDeclararIonizacion` vuelve a llamar acá con los archivos ya
+   * declarados (`archivosDeclarados`).
+   */
+  const aplicarDesdeInspector = useCallback(
+    async (metodoId: string, muestraId: string, archivosDeclarados?: WorkspaceFile[]) => {
+      if (!activeCampaign) return;
+      const campaignId = activeCampaign.id;
+      const camp = campaignsRef.current.find((c) => c.id === campaignId);
+      const files = archivosDeclarados ?? camp?.files;
+      const archivoMetodo = files?.find((f) => f.id === metodoId);
+      const muestra = files?.find((f) => f.id === muestraId);
+      if (!camp || !files || !archivoMetodo || !muestra) {
+        notify('No se puede aplicar el método: el método o la muestra ya no están en la campaña.');
+        return;
+      }
+      const antes = { files, experimentosEscritos: camp.experimentosEscritos };
+      setAplicando(true);
+      try {
+        const r = await aplicarMetodo(archivoMetodo, muestra, antes, { ahora: new Date().toISOString() });
+        await colaRegistro.aplicar(campaignId, antes, r.campana, (aplicar) => updateActiveCampaign((c) => aplicar(c)));
+        setTopSection('workspace');
+        setInspectorTarget({ fileId: r.experimento.id, tab: 'visual' });
+        setCenterView('inspector');
+        notify(
+          r.detenidoEn !== undefined
+            ? `Método aplicado a ${muestra.name}: se detuvo en el paso ${r.detenidoEn} por un control; los pasos siguientes figuran como no corridos (detalle en ${r.experimento.name}).`
+            : `Método aplicado a ${muestra.name}: detalle en ${r.experimento.name}.`
+        );
+      } catch (e) {
+        if (e instanceof FaltaDeclaracion) {
+          const ctx = contextoDeclaracion(muestra, e.herramienta, files);
+          setPedidoS1({
+            ...ctx,
+            fileName: muestra.name,
+            motivo: e.message,
+            inicial: declaracionDeArchivo(muestra),
+            fileId: muestra.id,
+            metodo: { metodoId, muestraId },
+          });
+        } else {
+          notify(e instanceof Error ? e.message : 'Error al aplicar el método.');
+        }
+      } finally {
+        setAplicando(false);
+      }
+    },
+    [activeCampaign, colaRegistro, updateActiveCampaign, notify]
+  );
+
+  /** Guarda un experimento como método (sólo desde el inspector; el chat no puede). */
+  const guardarMetodoDesdeInspector = useCallback(
+    async (archivoId: string) => {
+      if (!activeCampaign) return;
+      const camp = campaignsRef.current.find((c) => c.id === activeCampaign.id);
+      const archivoExp = camp?.files.find((f) => f.id === archivoId);
+      if (!camp || !archivoExp) {
+        notify('No se puede guardar el método: el experimento ya no está en la campaña.');
+        return;
+      }
+      try {
+        const ahora = new Date().toISOString();
+        const metodo = metodoDesdeExperimento(leerExperimento(bytesToText(archivoExp.bytes), archivoExp.name), archivoExp, ahora);
+        const archivo = await archivoDeMetodo(metodo, archivoExp, camp.files, ahora);
+        appendFileToCampaign(archivo);
+        notify(`Método guardado: ${archivo.name} (${metodo.pasos.length} paso(s), sin ionización ni resultados). Aplicalo desde su inspector con «Aplicar a…».`);
+      } catch (e) {
+        notify(e instanceof Error ? e.message : 'Error al guardar el método.');
+      }
+    },
+    [activeCampaign, appendFileToCampaign, notify]
+  );
+
   const handleDeclararIonizacion = useCallback(
     async (decl: ProtonationDeclaration) => {
       if (!activeCampaign || !pedidoS1) return;
-      const { payload, fileId, criteriosArchivo, criteriosSha256 } = pedidoS1;
+      const { payload, metodo, fileId, criteriosArchivo, criteriosSha256 } = pedidoS1;
       setPedidoS1(null);
       const files = guardarDeclaracion(activeCampaign.files, fileId, decl, notaS1(decl, criteriosArchivo, criteriosSha256));
       updateActiveCampaign((c) => ({
         ...c,
         files: c.files.map((f) => (f.id === fileId ? files.find((g) => g.id === fileId) ?? f : f)),
       }));
+      // Un método que esperaba la declaración se vuelve a aplicar (una sola vez por ventana; S1 corre de nuevo dentro de cada paso).
+      if (metodo) {
+        await aplicarDesdeInspector(metodo.metodoId, metodo.muestraId, files);
+        return;
+      }
       try {
         const res = await executeToolAction(payload, files);
         notify(res.summary);
@@ -614,7 +702,7 @@ export default function App() {
         notify(err instanceof Error ? err.message : 'Error al ejecutar herramienta.');
       }
     },
-    [activeCampaign, pedidoS1, updateActiveCampaign, executeToolAction, notify]
+    [activeCampaign, pedidoS1, updateActiveCampaign, executeToolAction, aplicarDesdeInspector, notify]
   );
 
   /**
@@ -1321,6 +1409,9 @@ export default function App() {
                 onSaveCriteriaToml={handleSaveCriteriaToml}
                 onRepetir={(id) => void repetirDesdeInspector(id)}
                 repitiendo={repitiendo}
+                onGuardarMetodo={(id) => void guardarMetodoDesdeInspector(id)}
+                onAplicarMetodo={(metodoId, muestraId) => void aplicarDesdeInspector(metodoId, muestraId)}
+                aplicando={aplicando}
               />
             ) : (
               <ChatPanel
@@ -1364,8 +1455,9 @@ export default function App() {
       <DeclaracionIonizacionModal
         pedido={pedidoS1}
         onClose={() => {
+          const eraMetodo = Boolean(pedidoS1?.metodo);
           setPedidoS1(null);
-          notify('S1: cálculo cancelado; no se declaró la ionización.');
+          notify(eraMetodo ? 'S1: no se aplicó el método; no se declaró la ionización.' : 'S1: cálculo cancelado; no se declaró la ionización.');
         }}
         onDeclarar={(decl) => void handleDeclararIonizacion(decl)}
       />
