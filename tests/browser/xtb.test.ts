@@ -82,6 +82,11 @@ test('agua en Chromium, por el worker real: energía, HOMO y LUMO contra tblite'
 }, TIMEOUT_CARGA_MS);
 
 test('cancelar termina el worker: la promesa rechaza con EngineError xtb y luego el motor sigue andando', async () => {
+  // Salvedad: si el aborto cae en pleno SCF o durante la carga de occjs depende
+  // de que el worker ya esté «caliente» por el test anterior de este archivo, y
+  // este test NO puede distinguir los dos casos: sólo prueba que abortar rechaza
+  // con EngineError de xtb y que el motor se recupera con un worker nuevo. Los
+  // contadores de Worker (`creados`, `mensajes`) dependen del orden de los tests.
   await registerOclResources();
   const alcano = minimizeMmff94(generateConformer('CCCCCCCCCCCCCCCCCCCC', 1).molfile).geometry;
   expect(alcano.atomicNumbers.length).toBeGreaterThanOrEqual(60);
