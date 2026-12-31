@@ -1,4 +1,4 @@
-import { parametrosEfectivos, type ParametrosPaso } from '../../engines/parametros';
+import { clavesUsadas, parametrosEfectivos, parametrosUsados, type ParametrosPaso } from '../../engines/parametros';
 import { MOTORES, type MotorRegistrado } from '../../engines/versiones';
 import type { FileKind, WorkspaceFile } from '../../types/workspace';
 import {
@@ -84,24 +84,8 @@ function valoresDe(resultado: object): Record<string, number> {
   return valores;
 }
 
-/**
- * Las claves de parámetro que la herramienta realmente usa con esa entrada: un
- * parámetro registrado que el motor no usa sería una afirmación falsa sobre lo
- * que se hizo. Es la única fuente de esta regla: la usan el registro del paso y
- * la verificación previa de un método.
- */
-export function clavesUsadas(herramienta: IdHerramienta, entrada: FileKind): Array<keyof ParametrosPaso> {
-  if (herramienta === 'descriptors') return [];
-  // Desde un .mol no se genera confórmero: la semilla no tiene efecto.
-  if (herramienta === 'minimize' && entrada === 'mol3d') return ['max_iteraciones'];
-  return ['semilla', 'max_iteraciones'];
-}
-
-function parametrosUsados(herramienta: IdHerramienta, entrada: FileKind, p: ParametrosPaso): Partial<ParametrosPaso> {
-  const usados: Partial<ParametrosPaso> = {};
-  for (const clave of clavesUsadas(herramienta, entrada)) usados[clave] = p[clave];
-  return usados;
-}
+/** La regla de qué parámetros usa cada herramienta vive en `engines/parametros.ts`; se reexporta para la cadena y la repetición. */
+export { clavesUsadas };
 
 function conSufijo(base: string, sufijo: string | undefined, extension: string): string {
   return `${base}${sufijo ?? ''}${extension}`;
@@ -153,7 +137,8 @@ export async function ejecutarPaso(
       motores = usados;
       nombre = conSufijo(`${base}_descriptores`, ctx.sufijo, '.json');
       kind = 'descriptors';
-      texto = JSON.stringify(desc, null, 2) + '\n';
+      // Como toda salida nueva, el archivo dice qué motor lo calculó (los números de `valores` no lo incluyen).
+      texto = JSON.stringify({ ...desc, motores: usados }, null, 2) + '\n';
       resumen = `MW ${desc.molecularWeight} Da, cLogP ${desc.clogP}, TPSA ${desc.tpsa} Å², MR ${desc.molarRefractivity}`;
       valores = valoresDe(desc);
     } else if (herramienta === 'geometry_3d') {

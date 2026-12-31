@@ -159,13 +159,13 @@ describe('ejecutarPaso', () => {
     for (const n of Object.values(v)) expect(Number.isFinite(n)).toBe(true);
   });
 
-  test('descriptors: mismo archivo que hoy (sin motores), resumen y registro sin ionización', async () => {
+  test('descriptors: archivo con su motor (objetivo 7 del diseño), resumen y registro sin ionización', async () => {
     const r = await ejecutarPaso('descriptors', smiles('CCO'), { tipo: 'muestra' }, { files });
     expect(r.archivo.nombre).toBe('etanol_descriptores.json');
     expect(r.archivo.kind).toBe('descriptors');
     const json = JSON.parse(new TextDecoder().decode(r.archivo.bytes));
     expect(json.formula).toBe('C2H6O');
-    expect(json).not.toHaveProperty('motores');
+    expect(json.motores).toEqual([MOTORES.openchemlib]);
     expect(new TextDecoder().decode(r.archivo.bytes).endsWith('}\n')).toBe(true);
     expect(r.resumen).toMatch(/^MW \d+(\.\d+)? Da, cLogP -?\d+(\.\d+)?, TPSA \d+(\.\d+)? Å², MR \d+(\.\d+)?$/);
     expect(r.registro.ionizacion).toBeUndefined();

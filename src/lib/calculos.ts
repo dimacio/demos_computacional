@@ -1,5 +1,5 @@
 import { EngineError } from '../engines/errors';
-import { parametrosEfectivos, type ParametrosPaso } from '../engines/parametros';
+import { parametrosEfectivos, parametrosUsados, type ParametrosPaso } from '../engines/parametros';
 import { MOTORES, type MotorRegistrado } from '../engines/versiones';
 import type { ProtonationDeclaration, WorkspaceFile } from '../types/workspace';
 import {
@@ -55,8 +55,8 @@ export interface SalidaGobernada {
   cargaUsada: number;
   /** Librerías y versiones que corrieron el cálculo. */
   motores: MotorRegistrado[];
-  /** Parámetros efectivos que recibió el motor. */
-  parametros: ParametrosPaso;
+  /** Parámetros que el motor usó con esta entrada (los mismos que registra el paso: `clavesUsadas`). */
+  parametros: Partial<ParametrosPaso>;
 }
 
 /** Declaración de ionización de un archivo: la que hizo el usuario o la que viaja en su contenido (.mol de salida). */
@@ -186,7 +186,7 @@ function bloque(
   registro: RegistroIonizacion,
   veredictos: VeredictoInterlock[],
   motores: MotorRegistrado[],
-  parametros: ParametrosPaso
+  parametros: Partial<ParametrosPaso>
 ): BloqueHarness {
   return {
     criterios: { archivo: criterios.fileName ?? '', sha256: criterios.sha256 ?? '' },
@@ -208,12 +208,13 @@ export function calcularGeometria3D(
   title: string,
   ctx: ContextoCalculo
 ): ReturnType<typeof generate3DConformerMol> & SalidaGobernada {
-  const parametros = parametrosEfectivos(ctx.parametros);
+  const efectivos = parametrosEfectivos(ctx.parametros);
+  const parametros = parametrosUsados('geometry_3d', 'smiles', efectivos);
   const motores = [MOTORES.openchemlib];
   const { criterios, v1, registro } = gobernarS1(estructuraParaIonizacion({ smiles }), ctx);
   let conf: ReturnType<typeof generate3DConformerMol>;
   try {
-    conf = generate3DConformerMol(smiles, title, parametros);
+    conf = generate3DConformerMol(smiles, title, efectivos);
   } catch (e) {
     throw comoS3(e, criterios, ctx.ahora);
   }
@@ -239,7 +240,8 @@ export function minimizarGeometria(
   sourceName: string,
   ctx: ContextoCalculo
 ): ReturnType<typeof minimizeGeometry3D> & SalidaGobernada {
-  const parametros = parametrosEfectivos(ctx.parametros);
+  const efectivos = parametrosEfectivos(ctx.parametros);
+  const parametros = parametrosUsados('minimize', fileKind, efectivos);
   const motores = [MOTORES.openchemlib];
   let estructura: { smiles: string; cargaFormal: number; atomosConCarga?: number; fragmentos?: number };
   let declaracion = ctx.declaracion;
@@ -255,7 +257,7 @@ export function minimizarGeometria(
   const { criterios, v1, registro } = gobernarS1(estructura, { ...ctx, declaracion });
   let min: ReturnType<typeof minimizeGeometry3D>;
   try {
-    min = minimizeGeometry3D(inputText, fileKind, title, sourceName, parametros);
+    min = minimizeGeometry3D(inputText, fileKind, title, sourceName, efectivos);
   } catch (e) {
     throw comoS3(e, criterios, ctx.ahora);
   }
@@ -283,12 +285,13 @@ export async function calcularElectronica(
   smiles: string,
   ctx: ContextoCalculo & { signal?: AbortSignal }
 ): Promise<ElectronicaGobernada> {
-  const parametros = parametrosEfectivos(ctx.parametros);
+  const efectivos = parametrosEfectivos(ctx.parametros);
+  const parametros = parametrosUsados('electronic', 'smiles', efectivos);
   const motores = [MOTORES.openchemlib, MOTORES.occjs];
   const { criterios, v1, registro } = gobernarS1(estructuraParaIonizacion({ smiles }), ctx);
   let el: ElectronicProperties;
   try {
-    el = await computeElectronicProperties(smiles, { signal: ctx.signal }, parametros);
+    el = await computeElectronicProperties(smiles, { signal: ctx.signal }, efectivos);
   } catch (e) {
     throw comoS3(e, criterios, ctx.ahora);
   }

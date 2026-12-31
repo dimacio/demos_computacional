@@ -42,8 +42,8 @@ export interface BloqueHarness {
   veredictos: VeredictoInterlock[];
   /** Librerías y versiones que corrieron el cálculo (los archivos anteriores no lo traen). */
   motores?: MotorRegistrado[];
-  /** Parámetros efectivos del cálculo (los archivos anteriores no lo traen). */
-  parametros?: ParametrosPaso;
+  /** Parámetros que el motor usó con esa entrada (los archivos anteriores no lo traen). */
+  parametros?: Partial<ParametrosPaso>;
 }
 
 const PROP_CRITERIOS = 'HARNESS_CRITERIOS';
@@ -102,7 +102,7 @@ export function leerHarnessDeMol(text: string): Partial<BloqueHarness> | null {
     veredictos: jsonSeguro<VeredictoInterlock[]>(ver),
     ionizacion: jsonSeguro<RegistroIonizacion>(ion),
     motores: jsonSeguro<MotorRegistrado[]>(mot),
-    parametros: jsonSeguro<ParametrosPaso>(par),
+    parametros: jsonSeguro<Partial<ParametrosPaso>>(par),
   };
 }
 

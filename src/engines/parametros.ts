@@ -33,3 +33,27 @@ export function parametrosEfectivos(pedidos?: Partial<ParametrosPaso>): Parametr
   }
   return efectivos;
 }
+
+/** Herramientas de cálculo que reciben parámetros (la misma lista que `IdHerramienta` del formato de experimentos). */
+export type HerramientaConParametros = 'descriptors' | 'geometry_3d' | 'minimize' | 'electronic';
+
+/**
+ * Las claves de parámetro que la herramienta realmente usa con esa entrada (tipo
+ * de archivo `smiles` o `mol3d`): un parámetro registrado que el motor no usa sería
+ * una afirmación falsa sobre lo que se hizo. Es la única fuente de esta regla: la
+ * usan el bloque del harness de cada salida (`calculos.ts`), el registro del paso
+ * (`ejecutor.ts`) y la verificación previa de un método o de una repetición.
+ */
+export function clavesUsadas(herramienta: HerramientaConParametros, entrada: string): Array<keyof ParametrosPaso> {
+  if (herramienta === 'descriptors') return [];
+  // Desde un .mol no se genera confórmero: la semilla no tiene efecto.
+  if (herramienta === 'minimize' && entrada === 'mol3d') return ['max_iteraciones'];
+  return ['semilla', 'max_iteraciones'];
+}
+
+/** De los parámetros efectivos, sólo los que la herramienta usa con esa entrada. */
+export function parametrosUsados(herramienta: HerramientaConParametros, entrada: string, p: ParametrosPaso): Partial<ParametrosPaso> {
+  const usados: Partial<ParametrosPaso> = {};
+  for (const clave of clavesUsadas(herramienta, entrada)) usados[clave] = p[clave];
+  return usados;
+}
