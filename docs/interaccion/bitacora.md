@@ -92,7 +92,7 @@ Formato: qué pasó, por qué no se detectó antes, y la regla que lo habría at
 
 **Qué pasó.** El README dice que cada tarea entra por un pull request, y el reparto de decisiones dice que Dimas decide qué entra a `main`. Las tareas 0 y 1 entraron por un merge directo (`5cdf0e9`) hecho por la IA al rescatar el trabajo del incidente I-008. La tabla de estado del README no se actualizó en ese merge y siguió describiendo la geometría como falsa.
 
-**Regla.** La IA no escribe en `main`: sube una rama y abre un pull request. El pull request que valida un motor actualiza la tabla de estado del README en el mismo cambio. *Estado: propuesta; pendiente de que Dimas confirme si el merge de `5cdf0e9` estuvo autorizado.*
+**Regla.** La IA no escribe en `main`: sube una rama y abre un pull request. El pull request que valida un motor actualiza la tabla de estado del README en el mismo cambio. *Estado: propuesta. Consultado el 31-dic, Dimas no sabe si el merge de `5cdf0e9` estuvo autorizado: que la persona no pueda decirlo es en sí el incidente. Desde el pull request #8 la autorización de cada merge queda escrita en el propio pull request.*
 
 ### I-011 — Un conteo de electrones escrito de memoria en un test estaba mal (31-dic-2026)
 
