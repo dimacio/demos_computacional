@@ -214,6 +214,7 @@ export const HELP_TOPICS: HelpTopic[] = [
           ['Descriptores', '.smi', 'MW, cLogP, TPSA, HBD, HBA, rotables, Lipinski'],
           ['Energías electrónicas', '.smi / .mol', 'HOMO, LUMO, gap y momento dipolar'],
           ['Cuaderno (resumen, informe, guía, línea de tiempo, mapa mental, preguntas)', 'Archivos tildados', 'Documento con citas a archivo y línea'],
+          ['Experimento (se graba solo) / Método (se guarda desde un experimento)', 'Los pasos de cálculo que corriste / una receta', 'Archivos .experimento.toml y .metodo.toml; ver «Experimentos y métodos»'],
         ],
       },
       {
@@ -221,13 +222,13 @@ export const HELP_TOPICS: HelpTopic[] = [
         text: 'Todo lo que la app muestra sale de un motor que corre de verdad en el navegador: OpenChemLib (2D, descriptores, MMFF94) y GFN2-xTB (occjs). Si un método no corre, no aparece como botón.',
       },
     ],
-    seeAlso: ['flujo_5_pasos', 'visor_3d', 'harness'],
+    seeAlso: ['flujo_5_pasos', 'visor_3d', 'harness', 'experimentos'],
   },
   {
     id: 'harness',
     chapterId: 'herramientas',
     chapterTitle: '4. Herramientas de cálculo',
-    title: 'Criterios de la campaña e interlocks (S1, S2, S3)',
+    title: 'Criterios de la campaña y reglas del harness (S1, S2, S3, R1)',
     keywords: ['criterios', 'toml', 'interlock', 'ionizacion', 'protonacion', 'ph', 'pka', 'carga', 'convergencia', 'bloqueo', 'harness'],
     summary:
       'Reglas embebidas en el programa que bloquean un cálculo si no se cumplen, y un archivo de criterios editable cuyo SHA-256 queda en cada resultado.',
@@ -270,7 +271,68 @@ export const HELP_TOPICS: HelpTopic[] = [
         text: 'Cerrar la ventana de declaración no calcula: el programa nunca sigue en silencio con una carga que nadie declaró.',
       },
     ],
-    seeAlso: ['herramientas_calculo', 'trazabilidad', 'errores_comunes', 'propuestas_ia'],
+    seeAlso: ['herramientas_calculo', 'trazabilidad', 'errores_comunes', 'propuestas_ia', 'experimentos'],
+  },
+  {
+    id: 'experimentos',
+    chapterId: 'herramientas',
+    chapterTitle: '4. Herramientas de cálculo',
+    title: 'Experimentos y métodos: grabar, repetir (R1), comparar y aplicar',
+    keywords: ['experimento', 'metodo', 'repetir', 'repeticion', 'r1', 'grabar', 'comparar', 'aplicar', 'receta', 'toml', 'huella', 'firma'],
+    summary:
+      'Cada cálculo se graba solo en un archivo de experimento que se puede repetir entero. Antes de repetir, la regla R1 lista lo que cambió y pide tu confirmación. De un experimento sale un método que se aplica a otra muestra.',
+    blocks: [
+      {
+        type: 'bullets',
+        items: [
+          'Experimento: el registro, en un archivo .experimento.toml del árbol, de los pasos que corriste sobre una muestra (un .smi o un .mol). Cada paso se graba solo, con resultado o bloqueado por un control, y dice la herramienta, de dónde tomó la entrada (la muestra o la salida de un paso anterior de ese mismo experimento), los parámetros, el nombre y la versión de cada motor, el archivo de criterios con su SHA-256, la ionización usada, los veredictos de los controles y los valores numéricos de la salida. Un paso bloqueado no deja ningún número.',
+          'Un archivo que ningún paso grabado produjo (la salida de una repetición o de un método, o una salida calculada antes de que existieran los experimentos) no se registra como si viniera de la muestra: un paso sobre él empieza su propio experimento, en el que ese archivo es la muestra (por ejemplo etanol_conf3d_rep1.experimento.toml), y los pasos siguientes sobre sus salidas siguen ahí. Así, repetir ese experimento corre desde el archivo que se usó de verdad.',
+          'Los pasos que corre el chat con sus funciones de cálculo se graban igual. Los de cuaderno (resumen, informe, etc.) no se graban: no se pueden repetir. Si no se puede grabar un paso que terminó con resultado, el cálculo se hizo igual: su salida queda en el árbol, el paso no queda en el experimento y la app muestra un «AVISO». Si lo que no se puede grabar es un intento bloqueado, no se calculó nada: el intento queda anotado, sin números, en el linaje del archivo de entrada, junto con el «AVISO» de que no quedó en el experimento.',
+          'Repetir: en el inspector de un experimento, el botón «Repetir» vuelve a correr todos sus pasos en orden por las mismas funciones gobernadas de siempre. Las salidas son archivos nuevos (sufijo _rep1, _rep2, …) y un experimento nuevo que apunta al original con su SHA-256; el original y sus salidas no se tocan. S1 y S3 siguen valiendo dentro de cada paso: si uno se bloquea, la repetición se detiene ahí, el experimento nuevo registra el bloqueo sin números y los pasos siguientes figuran «no corrido».',
+          'Guardar como método: «Guardar como método» saca del experimento un archivo .metodo.toml con la receta (herramientas, entradas y parámetros de todos los pasos, también los bloqueados y los no corridos) y nada más: sin muestra, sin ionización, sin resultados.',
+          'Aplicar: en el inspector de un método, «Aplicar a…» corre todos sus pasos sobre la muestra que elijas y graba un experimento nuevo (sufijo _m1, _m2, …) que apunta al método con nombre y SHA-256.',
+          'Los dos archivos se leen de forma estricta: una clave desconocida, faltante o de tipo equivocado, una herramienta que la app no tiene o un número de formato de otra versión es un error que nombra el archivo y la clave. Un archivo así se ve en el árbol con su error, pero no ofrece repetir ni aplicar.',
+        ],
+      },
+      {
+        type: 'bullets',
+        items: [
+          'Regla R1 (qué se compara): antes de repetir, la app compara lo registrado con lo vigente y no corre nada hasta tu confirmación si algo difiere. Compara el SHA-256 del archivo de criterios; el nombre y versión de cada motor de cada paso («motor sin registrar» es un paso cuya lista de motores está vacía); el SHA-256 de la muestra; la declaración de ionización de la muestra, no la fecha en que se hizo, sólo si algún paso registró ionización y contra el primero que la registró (un experimento de sólo descriptores no la compara); y si la app escribió el experimento.',
+          'Sin diferencias, repite directo. Con diferencias, una ventana las lista todas, cada una con el valor registrado y el vigente. Confirmar corre sólo con esa lista exacta y la deja escrita, con la fecha, en el experimento nuevo y en el linaje; cancelar no corre nada y deja una nota del intento en el linaje del original, sin números. Si la muestra ya no está en la campaña, no se puede repetir: hay un error con su nombre y no hay confirmación posible.',
+          'La comparación del resultado no usa ninguna tolerancia: para cada valor numérico dice «idéntico» o «difiere» y muestra los dos valores, el del original y el de la repetición. La comparación sólo existe para los pasos que corrieron con números de los dos lados; dentro de un paso comparado, un valor que falta de un lado cuenta como «difiere» y se muestra «ausente». Un paso detenido o bloqueado muestra «—», sin comparación y sin contarse. «Idéntico» quiere decir idéntico a la precisión con que la app guarda cada valor (redondeado a entre 2 y 8 decimales según la clave): una diferencia menor no se ve. No hay forma de decir que una repetición «pasa»: sólo se ve si cada valor coincide.',
+        ],
+      },
+      {
+        type: 'bullets',
+        items: [
+          '«Escrito por esta app» no es una firma. Es una lista de SHA-256 que guarda la campaña y viaja con la exportación: la app anota el hash de cada experimento que escribe. Eso detecta ediciones a mano y archivos de otra campaña subidos de a uno, que R1 lista como «origen no verificable»; una campaña importada entera trae su propia lista de huellas, y sus experimentos cuentan como escritos por la app. No protege de más: quien edite el archivo de la campaña exportada puede falsificarla, y un experimento restaurado a mano a los bytes exactos de una versión anterior que escribió la app cuenta como escrito por la app si el archivo conserva origen «generado», por ejemplo editando el JSON de la campaña exportada; un archivo vuelto a subir figura como subido y no cuenta.',
+          'Un experimento que la app no escribió (subido, editado a mano, traído de otra campaña, o que no se lee) no se continúa: los pasos nuevos van a otro archivo (…experimento-2.toml) y el archivo ajeno no se modifica ni se avala.',
+        ],
+      },
+      {
+        type: 'bullets',
+        items: [
+          'Un método nunca lleva declaración de ionización, constancia ni omisión. Al aplicarlo, la declaración sale del archivo de la muestra; si la muestra la necesita y no la tiene, se abre la ventana de S1 de siempre, una vez por intento de aplicar, antes de correr el primer paso gobernado que parte de la muestra, y recién al declarar corre; si la declaración sigue sin pasar S1, la ventana vuelve a abrirse. Los casos que S1 bloquea por diseño y que ninguna declaración destraba (una sal o mezcla con especies cargadas) no abren la ventana: se graban como bloqueados, sin números, y los pasos siguientes figuran «no corrido». Aplicar un método o repetir un experimento nunca saltea S1 ni S3.',
+          'Un método sólo admite los tipos de muestra para los que los parámetros escritos son exactamente los que el motor usa con ese tipo. Hoy los parámetros son la semilla del generador de confórmeros y el tope de iteraciones de MMFF94: «geometry_3d» y «electronic» usan los dos; «minimize» sobre un .smi usa los dos y sobre un .mol sólo el tope (no genera un confórmero, así que la semilla no tiene efecto y no se escribe); «descriptors» no usa ninguno. Un parámetro de más o de menos es un error antes de correr nada, y lo mismo vale al repetir un experimento: no hay valores por defecto silenciosos.',
+          '«electronic» (GFN2-xTB) arma su propia geometría desde el SMILES con la semilla registrada y no usa la geometría minimizada de un paso anterior (aplica además el tope de iteraciones de MMFF94 que registra): sus resultados no dependen de que «minimize» haya corrido antes.',
+        ],
+      },
+      {
+        type: 'bullets',
+        items: [
+          'Una repetición en curso no se puede cancelar.',
+          'El chat no repite experimentos ni aplica métodos: lo impone el código, porque no existe ninguna función del modelo que lo haga. Repetir y aplicar se hacen sólo desde el inspector. (El chat sí puede leer los archivos de experimento y de método si los tildás como contexto; lo que dice de ellos es una lectura, no una ejecución.)',
+          'Las salidas calculadas antes de este cambio no tienen experimento: no se reconstruyen. Una campaña guardada antes carga sin error y sin experimentos inventados.',
+          'La versión de cada motor se lee de la librería instalada, no está escrita a mano: si actualizás una librería, R1 lo lista como diferencia al repetir. No se reproduce una versión anterior de un motor: hay una sola instalada.',
+          'Por ahora los pasos son los cuatro que ya existen (descriptores, geometría 3D, minimización, energías electrónicas). No hay estados de validación de un método.',
+        ],
+      },
+      {
+        type: 'warn',
+        text: 'Una repetición sin diferencias que «da lo mismo» no prueba que el método sea correcto: sólo muestra que, con esas condiciones, el programa calcula igual. La medición hecha sobre etanol está en docs/validacion/repeticion-experimentos.md.',
+      },
+    ],
+    seeAlso: ['harness', 'herramientas_calculo', 'trazabilidad'],
   },
   {
     id: 'propuestas_ia',
@@ -343,6 +405,9 @@ export const HELP_TOPICS: HelpTopic[] = [
           ['«S1: … sin estado de ionización declarado»', 'La molécula tiene grupos ionizables', 'Declarar el estado en la ventana que se abre (o dejar constancia de que se omite).'],
           ['«S1: la estructura de entrada tiene carga formal …»', 'La especie dibujada no es la declarada', 'Dibujar la especie cargada con «Dibujar / pegar SMILES» o cambiar la declaración.'],
           ['«S3: … no convergió»', 'MMFF94 o el SCF de GFN2-xTB no convergieron', 'No hay número para esa molécula con ese método; no se reemplaza por otro.'],
+          ['«R1: no se repite …» o la ventana «Regla R1»', 'Desde la corrida original cambió el archivo de criterios, un motor, la muestra o la declaración de ionización, o el experimento no lo escribió esta app', 'Leer la lista (cada diferencia con el valor registrado y el vigente) y confirmar o cancelar; cancelar no corre nada.'],
+          ['«No se puede repetir: la muestra … ya no está»', 'Se borró el archivo de la muestra del experimento', 'Volver a cargarla con ese nombre; no hay confirmación posible.'],
+          ['Un experimento o un método no ofrece «Repetir» ni «Aplicar a…»', 'El archivo no se lee: clave desconocida, faltante o de tipo equivocado, o herramienta que la app no tiene', 'El inspector muestra el error con el archivo y la clave; corregir el archivo.'],
           ['Los cálculos dicen que no vale el archivo de criterios', 'criterios.toml con un error', 'Abrir criterios.toml en Fuentes y corregirlo, o «Restaurar base» y guardar.'],
         ],
       },
@@ -371,12 +436,15 @@ export const HELP_TOPICS: HelpTopic[] = [
           ['SMILES', 'Fórmula química en una línea de texto (ej. c1ccccc1 = benceno).'],
           ['cLogP / TPSA', 'Lipofilia calculada y área superficial polar topológica (Å²).'],
           ['SHA-256', 'Huella digital del archivo: cambia si se altera aunque sea un solo byte.'],
-          ['Interlock', 'Regla del harness. S1 y S3 bloquean el cálculo y dicen por qué; S2 es una regla que la app le impone al modelo a través del contexto.'],
+          ['Interlock', 'Regla del harness. S1 y S3 bloquean el cálculo y dicen por qué; R1 bloquea la repetición de un experimento hasta que confirmes la lista de diferencias; S2 es una regla que la app le impone al modelo a través del contexto.'],
+          ['Experimento', 'Archivo .experimento.toml con los pasos de cálculo que corriste sobre una muestra, cada uno con sus parámetros, motores, criterios, ionización y resultados. Lo escribe la app.'],
+          ['Método', 'Archivo .metodo.toml con la receta de un experimento (herramientas, entradas y parámetros), sin muestra, sin ionización y sin resultados. Se aplica a otra muestra.'],
+          ['R1', 'Regla que lista lo que cambió desde la corrida original (criterios, motor, muestra, ionización, origen) y no repite hasta que confirmes la lista.'],
           ['criterios.toml', 'Archivo editable con los valores que leen los interlocks; su SHA-256 queda en cada resultado.'],
         ],
       },
     ],
-    seeAlso: ['herramientas_calculo', 'trazabilidad'],
+    seeAlso: ['herramientas_calculo', 'trazabilidad', 'experimentos'],
   },
 ];
 

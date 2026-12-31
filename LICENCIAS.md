@@ -13,6 +13,7 @@ pasa. Apache-2.0 y no MIT porque incluye una concesión expresa de patentes.
 | OpenChemLib | 9.26.0 (`^9.26.0` en `package.json`) | BSD-3-Clause | SMILES, confórmero 3D, MMFF94 | npm, enlazado |
 | RDKit MinimalLib | 2026.9.x | BSD-3-Clause | Descriptores 2D | pendiente de incorporar |
 | 3Dmol.js | 3.0.0 (`^3.0.0` en `package.json`; `node_modules/3dmol/package.json` dice 3.0.0) | BSD-3-Clause | Visor 3D | enlazado |
+| smol-toml | 1.9.1 (`1.9.1` exacta en `package.json`; `node_modules/smol-toml/package.json` dice 1.9.1) | BSD-3-Clause | Leer y escribir los archivos de experimento y de método (TOML) | npm, enlazado |
 | occjs (OCC) | 0.9.7 | GPL-3.0-or-later **O** LGPL-3.0-or-later | GFN2-xTB, solvatación | npm. Se elige la opción **LGPL-3.0-or-later**, que permite enlazar desde código con otra licencia |
 
 ## Open Babel: ya no está en el repositorio

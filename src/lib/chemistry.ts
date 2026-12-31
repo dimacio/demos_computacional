@@ -8,6 +8,7 @@ import {
   type Geometry3D,
   type Mmff94Result,
 } from '../engines/ocl3d';
+import { parametrosEfectivos, type ParametrosPaso } from '../engines/parametros';
 import { gfn2SinglePoint, type Gfn2Result } from '../engines/xtb';
 import { Atom3D, Verdict } from '../types/workspace';
 
@@ -143,8 +144,6 @@ export function computeDescriptorsFromSmiles(smiles: string): ComputedDescriptor
   };
 }
 
-const CONFORMER_SEED = 42;
-
 /** Una minimización que no convergió no produce un archivo: falla con la causa. */
 function exigirConvergencia(res: Mmff94Result): Mmff94Result {
   if (!res.converged) {
@@ -201,7 +200,11 @@ function geometryToMolBlock(
  * hidrógenos incluidos (los pesados primero, en el orden del SMILES). Un SMILES
  * vacío o ilegible, o un elemento que MMFF94 no parametriza, tira EngineError.
  */
-export function generate3DConformerMol(smiles: string, title = 'Ligando_3D'): {
+export function generate3DConformerMol(
+  smiles: string,
+  title = 'Ligando_3D',
+  parametros?: Partial<ParametrosPaso>
+): {
   molBlock: string;
   atoms: Atom3D[];
   bonds: Array<[number, number, number]>;
@@ -209,8 +212,9 @@ export function generate3DConformerMol(smiles: string, title = 'Ligando_3D'): {
   /** Suma de cargas formales de la geometría que se escribió. */
   formalCharge: number;
 } {
-  const inicial = generateConformer(smiles, CONFORMER_SEED);
-  const res = exigirConvergencia(minimizeMmff94(inicial.molfile));
+  const p = parametrosEfectivos(parametros);
+  const inicial = generateConformer(smiles, p.semilla);
+  const res = exigirConvergencia(minimizeMmff94(inicial.molfile, { maxIterations: p.max_iteraciones }));
   const out = geometryToMolBlock(title, res.geometry, {
     SMILES: res.geometry.smiles,
     METHOD: OCL_METHOD,
@@ -329,7 +333,8 @@ export function minimizeGeometry3D(
   inputText: string,
   fileKind: string,
   title = 'Ligando_minimizado',
-  sourceName = title
+  sourceName = title,
+  parametros?: Partial<ParametrosPaso>
 ): {
   molBlock: string;
   initialEnergy: number;
@@ -340,6 +345,7 @@ export function minimizeGeometry3D(
   /** Suma de cargas formales de la geometría que se escribió. */
   formalCharge: number;
 } {
+  const p = parametrosEfectivos(parametros);
   const sinEstructura = () => new Error(`No se pudo leer una estructura de ${sourceName}`);
   let molfile: string;
   let smiles = '';
@@ -351,7 +357,7 @@ export function minimizeGeometry3D(
   } else {
     smiles = extractSmilesFromText(inputText);
     if (!smiles) throw sinEstructura();
-    molfile = generateConformer(smiles, CONFORMER_SEED).molfile;
+    molfile = generateConformer(smiles, p.semilla).molfile;
   }
 
   const entrada = Molecule.fromMolfile(molfile);
@@ -364,7 +370,7 @@ export function minimizeGeometry3D(
     }
   }
   const inicial = coordsOf(entrada);
-  const res = exigirConvergencia(minimizeMmff94(molfile));
+  const res = exigirConvergencia(minimizeMmff94(molfile, { maxIterations: p.max_iteraciones }));
   const final = res.geometry.xyz;
   let sq = 0;
   for (let i = 0; i < inicial.length; i++) sq += (final[i] - inicial[i]) ** 2;
@@ -464,11 +470,13 @@ export function electronicPropertiesFromXtb(
  */
 export async function computeElectronicProperties(
   smiles: string,
-  opts: { signal?: AbortSignal } = {}
+  opts: { signal?: AbortSignal } = {},
+  parametros?: Partial<ParametrosPaso>
 ): Promise<ElectronicProperties> {
   await registerOclResources();
-  const inicial = generateConformer(smiles, CONFORMER_SEED);
-  const g = exigirConvergencia(minimizeMmff94(inicial.molfile)).geometry;
+  const p = parametrosEfectivos(parametros);
+  const inicial = generateConformer(smiles, p.semilla);
+  const g = exigirConvergencia(minimizeMmff94(inicial.molfile, { maxIterations: p.max_iteraciones })).geometry;
   const xtb = await gfn2SinglePoint(g, { signal: opts.signal });
   return electronicPropertiesFromXtb(xtb, g);
 }

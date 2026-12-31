@@ -19,15 +19,22 @@ import {
   inferFileKind,
   textToBytes,
 } from './lib/provenance';
-import { computeDescriptorsFromSmiles } from './lib/chemistry';
+import { contextoDeclaracion, declaracionDeArchivo } from './lib/calculos';
+import { ejecutarPaso, PasoBloqueado, sanitizeBaseName, TIPOS_ADMITIDOS } from './lib/experimentos/ejecutor';
+import type { IdHerramienta } from './lib/experimentos/formato';
+import { crearColaRegistro, grabarBloqueo } from './lib/experimentos/colaRegistro';
+import { leerExperimento, type DiferenciaR1 } from './lib/experimentos/formato';
 import {
-  calcularElectronica,
-  calcularGeometria3D,
-  contextoDeclaracion,
-  declaracionDeArchivo,
-  minimizarGeometria,
-  smilesDeArchivo,
-} from './lib/calculos';
+  FaltaDeclaracion,
+  MuestraAusente,
+  RepeticionBloqueadaR1,
+  aplicarMetodo,
+  archivoDeMetodo,
+  contarQueDifieren,
+  metodoDesdeExperimento,
+  registrarRepeticionCancelada,
+  repetirExperimento,
+} from './lib/experimentos/repeticion';
 import {
   asegurarArchivosBase,
   crearCampanaVacia,
@@ -37,7 +44,7 @@ import {
 } from './lib/campanaBase';
 import { InterlockError } from './lib/interlocks';
 import type { VeredictoInterlock } from './lib/harnessContenido';
-import { DeclaracionIonizacionModal, type PedidoDeclaracionIonizacion } from './components/InterlockModals';
+import { DeclaracionIonizacionModal, RepeticionR1Modal, type PedidoDeclaracionIonizacion, type PedidoRepeticionR1 } from './components/InterlockModals';
 import { armarArchivoParaModelo } from './lib/contextoArchivos';
 import { verificarHerramientaHabilitada } from './lib/herramientas';
 import { despacharPropuestaDelModelo, trazaDePropuesta, type Propuesta } from './lib/propuestas';
@@ -72,13 +79,15 @@ import { CheckCircle2, XCircle, HelpCircle, ShieldCheck } from 'lucide-react';
 type TopSection = 'workspace' | 'audit';
 type CenterView = 'chat' | 'inspector';
 
-function sanitizeBaseName(name: string): string {
-  return name
-    .replace(/\.[^.]+$/, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '_')
-    .replace(/^_|_$/g, '')
-    .slice(0, 36) || 'ligando';
+const MENSAJE_SIN_LIGANDO: Record<IdHerramienta, string> = {
+  descriptors: 'No hay un archivo de ligando en el árbol.',
+  geometry_3d: 'Seleccioná un ligando para generar su confórmero 3D.',
+  minimize: 'Seleccioná un ligando para minimizar.',
+  electronic: 'Seleccioná un ligando para el cálculo electrónico.',
+};
+
+function esHerramientaDeCalculo(id: string): id is IdHerramienta {
+  return Object.hasOwn(MENSAJE_SIN_LIGANDO, id);
 }
 
 /** Resumen de los veredictos del harness para el linaje del archivo de salida. */
@@ -105,6 +114,12 @@ export default function App() {
   const [busyToolId, setBusyToolId] = useState<string | null>(null);
   // Cancelación del cálculo electrónico en curso (GFN2-xTB corre en un worker que se puede terminar).
   const electronicAbortRef = useRef<AbortController | null>(null);
+  // Las campañas vigentes y la cola del registro de pasos. `registrarPaso` es
+  // asíncrono (SHA-256) y un actualizador de estado de React no puede esperar,
+  // así que el experimento se calcula antes de actualizar, a partir de la campaña
+  // vigente (no de la captura de un cierre, que en el chat queda vieja), y los
+  // registros se encolan para que dos pasos seguidos no partan del mismo estado.
+  const campaignsRef = useRef<Campaign[]>([]);
   const [isSendingChat, setIsSendingChat] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -114,8 +129,15 @@ export default function App() {
   const [propuestasDescartadas, setPropuestasDescartadas] = useState(0);
   /** Interlock S1: cálculo en espera de la declaración de ionización. */
   const [pedidoS1, setPedidoS1] = useState<
-    (PedidoDeclaracionIonizacion & { payload: ToolRunPayload; fileId: string }) | null
+    | (PedidoDeclaracionIonizacion & { fileId: string; payload: ToolRunPayload; metodo?: undefined })
+    | (PedidoDeclaracionIonizacion & { fileId: string; payload?: undefined; metodo: { metodoId: string; muestraId: string } })
+    | null
   >(null);
+
+  /** Regla R1: repetición de un experimento en espera de la confirmación del usuario (o error que impide repetir). */
+  const [pedidoR1, setPedidoR1] = useState<(PedidoRepeticionR1 & { archivoId: string }) | null>(null);
+  const [repitiendo, setRepitiendo] = useState(false);
+  const [aplicando, setAplicando] = useState(false);
 
   // Propuestas de la IA (issue #23): el panel y la ventana de S1 abierta desde una propuesta.
   const [propuestasOpen, setPropuestasOpen] = useState(false);
@@ -173,6 +195,10 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    campaignsRef.current = campaigns;
+  }, [campaigns]);
+
   const activeCampaign = useMemo(
     () => campaigns.find((c) => c.id === activeCampaignId) ?? campaigns[0] ?? null,
     [campaigns, activeCampaignId]
@@ -224,9 +250,24 @@ export default function App() {
     []
   );
 
+  // Cola de registro de pasos (ver `colaRegistro.ts`): lee y escribe la campaña vigente en `campaignsRef`.
+  const colaRegistro = useMemo(
+    () =>
+      crearColaRegistro({
+        leer: (id) => campaignsRef.current.find((c) => c.id === id),
+        escribir: (id, aplicar) => {
+          campaignsRef.current = campaignsRef.current.map((c) => (c.id === id ? aplicar(c) : c));
+        },
+      }),
+    []
+  );
+
   const appendFileToCampaign = useCallback(
-    (newFile: WorkspaceFile, openInInspector = true, sceneMode?: 'ligand3d') => {
-      updateActiveCampaign((c) => ({ ...c, files: [...c.files, newFile] }));
+    (newFile: WorkspaceFile, openInInspector = true, sceneMode?: 'ligand3d', aplicar?: (c: Campaign) => Campaign) => {
+      updateActiveCampaign((c) => {
+        const base = aplicar ? aplicar(c) : c;
+        return base.files.some((f) => f.id === newFile.id) ? base : { ...base, files: [...base.files, newFile] };
+      });
       if (openInInspector) {
         setTopSection('workspace');
         setInspectorTarget({ fileId: newFile.id, tab: 'visual', sceneMode });
@@ -318,8 +359,6 @@ export default function App() {
     [activeCampaign, createWorkspaceFile, appendFileToCampaign, notify]
   );
 
-  const resolveLigandSmiles = smilesDeArchivo;
-
   // Core local + AI tool executor (used by BOTH the editable-prompt right panel AND Gemini function calling!)
   const executeToolAction = useCallback(
     async (
@@ -373,112 +412,49 @@ export default function App() {
           return { createdFile: wf, summary: `Estructura 2D guardada como ${wf.name}` };
         }
 
-        // 2. Descriptors
-        if (tool.id === 'descriptors') {
-          const lig = pickFile(payload.ligandFileId, ['smiles', 'mol3d']);
-          if (!lig) throw new Error('No hay un archivo de ligando en el árbol.');
-          const smiles = resolveLigandSmiles(lig);
-          const desc = computeDescriptorsFromSmiles(smiles);
-          const outName = `${sanitizeBaseName(lig.name)}_descriptores.json`;
-          const wf = await createWorkspaceFile(
-            outName,
-            'descriptors',
-            textToBytes(JSON.stringify(desc, null, 2) + '\n'),
-            { type: 'generated', toolId: tool.id, toolLabel: tool.name, parentFileIds: [lig.id], promptUsed: prompt },
-            files,
-            true
-          );
-          appendFileToCampaign(wf, openOutputInInspector);
-          return {
-            createdFile: wf,
-            summary: `MW ${desc.molecularWeight} Da, cLogP ${desc.clogP}, TPSA ${desc.tpsa} Å², MR ${desc.molarRefractivity}`,
-          };
-        }
-
-        // 3. Geometry 3D (MMFF94)
-        if (tool.id === 'geometry_3d') {
-          const lig = pickFile(payload.ligandFileId, ['smiles', 'mol3d']);
-          if (!lig) throw new Error('Seleccioná un ligando para generar su confórmero 3D.');
-          ligandoEnCurso = lig;
-          const smiles = resolveLigandSmiles(lig);
-          const base = sanitizeBaseName(lig.name);
-          const conf = calcularGeometria3D(smiles, base, { files, declaracion: declaracionDeArchivo(lig) });
-          const wf = await createWorkspaceFile(
-            `${base}_conf3d.mol`,
-            'mol3d',
-            textToBytes(conf.molBlock),
-            { type: 'generated', toolId: tool.id, toolLabel: tool.name, parentFileIds: [lig.id], promptUsed: prompt },
-            files,
-            true
-          );
-          wf.lineageNotes = [notaVeredictos(conf.veredictos)];
-          appendFileToCampaign(wf, openOutputInInspector, 'ligand3d');
-          return {
-            createdFile: wf,
-            summary: `Confórmero 3D MMFF94 generado (${conf.atoms.length} átomos, con hidrógenos; carga ${conf.cargaUsada})`,
-          };
-        }
-
-        // 4. Minimize
-        if (tool.id === 'minimize') {
-          const lig = pickFile(payload.ligandFileId, ['mol3d', 'smiles']);
-          if (!lig) throw new Error('Seleccioná un ligando para minimizar.');
-          ligandoEnCurso = lig;
-          const base = sanitizeBaseName(lig.name);
-          const minRes = minimizarGeometria(bytesToText(lig.bytes), lig.kind, `${base}_min`, lig.name, {
-            files,
-            declaracion: declaracionDeArchivo(lig),
-          });
-          const wf = await createWorkspaceFile(
-            `${base}_minimizado.mol`,
-            'mol3d',
-            textToBytes(minRes.molBlock),
-            { type: 'generated', toolId: tool.id, toolLabel: tool.name, parentFileIds: [lig.id], promptUsed: prompt },
-            files,
-            true
-          );
-          wf.lineageNotes = [notaVeredictos(minRes.veredictos)];
-          appendFileToCampaign(wf, openOutputInInspector, 'ligand3d');
-          return {
-            createdFile: wf,
-            summary: `Energía ${minRes.initialEnergy} → ${minRes.finalEnergy} kcal/mol (ΔE ${minRes.deltaEnergy}, RMSD ${minRes.rmsdShift} Å)`,
-          };
-        }
-
-        // 5. Electronic energies (HOMO / LUMO / Gap / Dipole)
-        if (tool.id === 'electronic') {
-          const lig = pickFile(payload.ligandFileId, ['smiles', 'mol3d']);
-          if (!lig) throw new Error('Seleccioná un ligando para el cálculo electrónico.');
-          ligandoEnCurso = lig;
-          const smiles = resolveLigandSmiles(lig);
-          const abort = new AbortController();
-          electronicAbortRef.current = abort;
-          let el: Awaited<ReturnType<typeof calcularElectronica>>;
-          try {
-            el = await calcularElectronica(smiles, {
-              files,
-              declaracion: declaracionDeArchivo(lig),
-              signal: abort.signal,
-            });
-          } finally {
-            if (electronicAbortRef.current === abort) electronicAbortRef.current = null;
+        // 2-5. Cálculos (descriptores, geometría 3D, minimización, electrónica): los corre el ejecutor de pasos.
+        if (esHerramientaDeCalculo(tool.id)) {
+          const lig = pickFile(payload.ligandFileId, TIPOS_ADMITIDOS[tool.id]);
+          if (!lig) throw new Error(MENSAJE_SIN_LIGANDO[tool.id]);
+          // Descriptores no tiene interlocks: no hay intento bloqueado que registrar.
+          if (tool.id !== 'descriptors') ligandoEnCurso = lig;
+          let abort: AbortController | undefined;
+          if (tool.id === 'electronic') {
+            abort = new AbortController();
+            electronicAbortRef.current = abort;
           }
-          const outName = `${sanitizeBaseName(lig.name)}_electronica.json`;
+          let paso: Awaited<ReturnType<typeof ejecutarPaso>>;
+          try {
+            paso = await ejecutarPaso(tool.id, lig, { tipo: 'muestra' }, { files, signal: abort?.signal });
+          } finally {
+            if (abort && electronicAbortRef.current === abort) electronicAbortRef.current = null;
+          }
           const wf = await createWorkspaceFile(
-            outName,
-            'electronic',
-            textToBytes(JSON.stringify(el, null, 2) + '\n'),
+            paso.archivo.nombre,
+            paso.archivo.kind,
+            paso.archivo.bytes,
             { type: 'generated', toolId: tool.id, toolLabel: tool.name, parentFileIds: [lig.id], promptUsed: prompt },
             files,
             true
           );
-          wf.lineageNotes = [notaVeredictos(el.harness.veredictos)];
-          appendFileToCampaign(wf, openOutputInInspector);
-          // S3: calcularElectronica ya falló si el SCF no convergió; acá siempre hay convergencia.
-          return {
-            createdFile: wf,
-            summary: `HOMO ${el.homoEv} eV, LUMO ${el.lumoEv} eV, Gap ${el.gapEv} eV, Dipolo ${el.dipoleDebye} D (${el.method}; carga ${el.charge})`,
-          };
+          if (tool.id !== 'descriptors') wf.lineageNotes = [notaVeredictos(paso.veredictos)];
+          const escena = tool.id === 'geometry_3d' || tool.id === 'minimize' ? 'ligand3d' : undefined;
+          // El paso se graba en el experimento de su muestra dentro del mismo cambio de estado que agrega la salida.
+          // El archivo de experimento queda en el árbol y NO abre el inspector: sólo la salida lo abre.
+          let aviso = '';
+          let agregada = false;
+          try {
+            await colaRegistro.grabar(activeCampaign.id, lig, paso.registro, wf, (aplicar) => {
+              appendFileToCampaign(wf, openOutputInInspector, escena, aplicar);
+              agregada = true;
+            });
+          } catch (errRegistro) {
+            const motivo = errRegistro instanceof Error ? errRegistro.message : String(errRegistro);
+            console.error('[experimento] No se pudo grabar el paso:', errRegistro);
+            aviso = ` AVISO: el cálculo se hizo, pero no se pudo grabar el paso en el experimento: ${motivo}`;
+          }
+          if (!agregada) appendFileToCampaign(wf, openOutputInInspector, escena);
+          return { createdFile: wf, summary: paso.resumen + aviso };
         }
 
         // 6. Herramientas de cuaderno con IA (Resumen, Informe, Guía de estudio, Línea de tiempo, Mapa mental, Preguntas frecuentes)
@@ -551,20 +527,42 @@ export default function App() {
         }
 
         throw new Error(`Herramienta no reconocida: ${tool.id}`);
-      } catch (err) {
+      } catch (e) {
+        // El ejecutor envuelve el control que frenó el paso; para la interfaz sigue siendo el InterlockError.
+        const err = e instanceof PasoBloqueado ? e.causa : e;
         if (err instanceof InterlockError && ligandoEnCurso) {
-          const ligId = ligandoEnCurso.id;
-          updateActiveCampaign((c) => ({
+          const lig = ligandoEnCurso;
+          const conIntento = (c: Campaign): Campaign => ({
             ...c,
-            files: registrarIntentoBloqueado(c.files, ligId, tool.id, err),
-          }));
+            files: registrarIntentoBloqueado(c.files, lig.id, tool.id, err),
+          });
+          // El paso bloqueado también queda en el experimento (sin números), junto con la nota de intento.
+          let registrado = false;
+          let aviso: string | undefined;
+          if (e instanceof PasoBloqueado) {
+            const r = await grabarBloqueo(colaRegistro, activeCampaign.id, lig, e.registro, (aplicar) => {
+              updateActiveCampaign((c) => aplicar(conIntento(c)));
+            });
+            registrado = r.grabado;
+            if (!r.grabado) aviso = r.aviso;
+          }
+          if (!registrado) {
+            // No se pudo grabar el bloqueo en el experimento: queda dicho en el linaje y se le avisa al usuario.
+            updateActiveCampaign((c) => {
+              const con = conIntento(c);
+              return aviso
+                ? { ...con, files: con.files.map((f) => (f.id === lig.id ? { ...f, lineageNotes: [...(f.lineageNotes ?? []), aviso] } : f)) }
+                : con;
+            });
+            if (aviso) notify(aviso);
+          }
         }
         throw err;
       } finally {
         setBusyToolId(null);
       }
     },
-    [activeCampaign, createWorkspaceFile, appendFileToCampaign, updateActiveCampaign]
+    [activeCampaign, createWorkspaceFile, appendFileToCampaign, updateActiveCampaign, colaRegistro, notify]
   );
 
   /**
@@ -606,16 +604,97 @@ export default function App() {
     [activeCampaign, executeToolAction, notify]
   );
 
+  /**
+   * Aplica un método a una muestra (sólo desde el inspector; el chat no puede). Calcula sobre
+   * la campaña vigente y aplica salidas, experimento nuevo y huella en UN cambio de estado, por
+   * la cola de registro. Si S1 pide una declaración que la ventana puede recoger, la abre una
+   * vez; al declarar, `handleDeclararIonizacion` vuelve a llamar acá con los archivos ya
+   * declarados (`archivosDeclarados`).
+   */
+  const aplicarDesdeInspector = useCallback(
+    async (metodoId: string, muestraId: string, archivosDeclarados?: WorkspaceFile[]) => {
+      if (!activeCampaign) return;
+      const campaignId = activeCampaign.id;
+      const camp = campaignsRef.current.find((c) => c.id === campaignId);
+      const files = archivosDeclarados ?? camp?.files;
+      const archivoMetodo = files?.find((f) => f.id === metodoId);
+      const muestra = files?.find((f) => f.id === muestraId);
+      if (!camp || !files || !archivoMetodo || !muestra) {
+        notify('No se puede aplicar el método: el método o la muestra ya no están en la campaña.');
+        return;
+      }
+      const antes = { files, experimentosEscritos: camp.experimentosEscritos };
+      setAplicando(true);
+      try {
+        const r = await aplicarMetodo(archivoMetodo, muestra, antes, { ahora: new Date().toISOString() });
+        await colaRegistro.aplicar(campaignId, antes, r.campana, (aplicar) => updateActiveCampaign((c) => aplicar(c)));
+        setTopSection('workspace');
+        setInspectorTarget({ fileId: r.experimento.id, tab: 'visual' });
+        setCenterView('inspector');
+        notify(
+          r.detenidoEn !== undefined
+            ? `Método aplicado a ${muestra.name}: se detuvo en el paso ${r.detenidoEn} por un control; los pasos siguientes figuran como no corridos (detalle en ${r.experimento.name}).`
+            : `Método aplicado a ${muestra.name}: detalle en ${r.experimento.name}.`
+        );
+      } catch (e) {
+        if (e instanceof FaltaDeclaracion) {
+          const ctx = contextoDeclaracion(muestra, e.herramienta, files);
+          setPedidoS1({
+            ...ctx,
+            fileName: muestra.name,
+            motivo: e.message,
+            inicial: declaracionDeArchivo(muestra),
+            fileId: muestra.id,
+            metodo: { metodoId, muestraId },
+          });
+        } else {
+          notify(e instanceof Error ? e.message : 'Error al aplicar el método.');
+        }
+      } finally {
+        setAplicando(false);
+      }
+    },
+    [activeCampaign, colaRegistro, updateActiveCampaign, notify]
+  );
+
+  /** Guarda un experimento como método (sólo desde el inspector; el chat no puede). */
+  const guardarMetodoDesdeInspector = useCallback(
+    async (archivoId: string) => {
+      if (!activeCampaign) return;
+      const camp = campaignsRef.current.find((c) => c.id === activeCampaign.id);
+      const archivoExp = camp?.files.find((f) => f.id === archivoId);
+      if (!camp || !archivoExp) {
+        notify('No se puede guardar el método: el experimento ya no está en la campaña.');
+        return;
+      }
+      try {
+        const ahora = new Date().toISOString();
+        const metodo = metodoDesdeExperimento(leerExperimento(bytesToText(archivoExp.bytes), archivoExp.name), archivoExp, ahora);
+        const archivo = await archivoDeMetodo(metodo, archivoExp, camp.files, ahora);
+        appendFileToCampaign(archivo);
+        notify(`Método guardado: ${archivo.name} (${metodo.pasos.length} paso(s), sin ionización ni resultados). Aplicalo desde su inspector con «Aplicar a…».`);
+      } catch (e) {
+        notify(e instanceof Error ? e.message : 'Error al guardar el método.');
+      }
+    },
+    [activeCampaign, appendFileToCampaign, notify]
+  );
+
   const handleDeclararIonizacion = useCallback(
     async (decl: ProtonationDeclaration) => {
       if (!activeCampaign || !pedidoS1) return;
-      const { payload, fileId, criteriosArchivo, criteriosSha256 } = pedidoS1;
+      const { payload, metodo, fileId, criteriosArchivo, criteriosSha256 } = pedidoS1;
       setPedidoS1(null);
       const files = guardarDeclaracion(activeCampaign.files, fileId, decl, notaS1(decl, criteriosArchivo, criteriosSha256));
       updateActiveCampaign((c) => ({
         ...c,
         files: c.files.map((f) => (f.id === fileId ? files.find((g) => g.id === fileId) ?? f : f)),
       }));
+      // Un método que esperaba la declaración se vuelve a aplicar (una sola vez por ventana; S1 corre de nuevo dentro de cada paso).
+      if (metodo) {
+        await aplicarDesdeInspector(metodo.metodoId, metodo.muestraId, files);
+        return;
+      }
       try {
         const res = await executeToolAction(payload, files);
         notify(res.summary);
@@ -623,7 +702,66 @@ export default function App() {
         notify(err instanceof Error ? err.message : 'Error al ejecutar herramienta.');
       }
     },
-    [activeCampaign, pedidoS1, updateActiveCampaign, executeToolAction, notify]
+    [activeCampaign, pedidoS1, updateActiveCampaign, executeToolAction, aplicarDesdeInspector, notify]
+  );
+
+  /**
+   * Repite un experimento (sólo desde el inspector; el chat no puede). Calcula sobre la
+   * campaña vigente y aplica salidas, experimento nuevo y huella en UN cambio de estado,
+   * por la cola de registro. Ante `R1` abre la ventana con la lista; al confirmar vuelve
+   * a llamar con exactamente esa lista, y si la lista cambió entre tanto R1 bloquea de nuevo.
+   */
+  const repetirDesdeInspector = useCallback(
+    async (archivoId: string, confirmacion?: { diferencias: DiferenciaR1[] }) => {
+      if (!activeCampaign) return;
+      const campaignId = activeCampaign.id;
+      const camp = campaignsRef.current.find((c) => c.id === campaignId);
+      const archivoExp = camp?.files.find((f) => f.id === archivoId);
+      if (!camp || !archivoExp) {
+        notify(
+          !camp
+            ? 'No se puede repetir: la campaña ya no está.'
+            : 'No se puede repetir: el experimento ya no está en la campaña (¿se borró mientras se abría la ventana?).'
+        );
+        setPedidoR1(null);
+        return;
+      }
+      const antes = { files: camp.files, experimentosEscritos: camp.experimentosEscritos };
+      setPedidoR1(null);
+      setRepitiendo(true);
+      try {
+        const r = await repetirExperimento(archivoExp, antes, { confirmacion, ahora: new Date().toISOString() });
+        await colaRegistro.aplicar(campaignId, antes, r.campana, (aplicar) => updateActiveCampaign((c) => aplicar(c)));
+        setTopSection('workspace');
+        setInspectorTarget({ fileId: r.experimento.id, tab: 'visual' });
+        setCenterView('inspector');
+        const nuevo = leerExperimento(bytesToText(r.experimento.bytes), r.experimento.name);
+        const valores = nuevo.pasos.flatMap((p) => p.comparacion ?? []);
+        const difieren = contarQueDifieren(nuevo);
+        const comparacion = `${valores.length - difieren} valores idénticos y ${difieren} que difieren (detalle en ${r.experimento.name}).`;
+        notify(
+          r.detenidoEn !== undefined
+            ? `Repetición detenida en el paso ${r.detenidoEn} por un control; los pasos siguientes figuran como no corridos. ${comparacion}`
+            : `Repetición terminada: ${comparacion}`
+        );
+      } catch (e) {
+        if (e instanceof RepeticionBloqueadaR1) {
+          setPedidoR1({ archivoId, archivoNombre: archivoExp.name, diferencias: e.diferencias });
+        } else if (e instanceof MuestraAusente) {
+          setPedidoR1({ archivoId, archivoNombre: archivoExp.name, diferencias: [], error: e.message });
+        } else {
+          setPedidoR1({
+            archivoId,
+            archivoNombre: archivoExp.name,
+            diferencias: [],
+            error: e instanceof Error ? e.message : 'Error al repetir el experimento.',
+          });
+        }
+      } finally {
+        setRepitiendo(false);
+      }
+    },
+    [activeCampaign, colaRegistro, updateActiveCampaign, notify]
   );
 
   const handleSaveCriteriaToml = useCallback(
@@ -1269,6 +1407,11 @@ export default function App() {
                 }}
                 onBackToChat={() => setCenterView('chat')}
                 onSaveCriteriaToml={handleSaveCriteriaToml}
+                onRepetir={(id) => void repetirDesdeInspector(id)}
+                repitiendo={repitiendo}
+                onGuardarMetodo={(id) => void guardarMetodoDesdeInspector(id)}
+                onAplicarMetodo={(metodoId, muestraId) => void aplicarDesdeInspector(metodoId, muestraId)}
+                aplicando={aplicando}
               />
             ) : (
               <ChatPanel
@@ -1312,10 +1455,29 @@ export default function App() {
       <DeclaracionIonizacionModal
         pedido={pedidoS1}
         onClose={() => {
+          const eraMetodo = Boolean(pedidoS1?.metodo);
           setPedidoS1(null);
-          notify('S1: cálculo cancelado; no se declaró la ionización.');
+          notify(eraMetodo ? 'S1: no se aplicó el método; no se declaró la ionización.' : 'S1: cálculo cancelado; no se declaró la ionización.');
         }}
         onDeclarar={(decl) => void handleDeclararIonizacion(decl)}
+      />
+
+      <RepeticionR1Modal
+        pedido={pedidoR1}
+        onCancelar={() => {
+          if (pedidoR1 && !pedidoR1.error) {
+            const { archivoId, diferencias } = pedidoR1;
+            updateActiveCampaign((c) => ({
+              ...c,
+              files: registrarRepeticionCancelada(c.files, archivoId, diferencias, new Date().toISOString()),
+            }));
+            notify('R1: repetición cancelada; no corrió ningún paso.');
+          }
+          setPedidoR1(null);
+        }}
+        onConfirmar={(diferencias) => {
+          if (pedidoR1) void repetirDesdeInspector(pedidoR1.archivoId, { diferencias });
+        }}
       />
 
       <PropuestasPanel

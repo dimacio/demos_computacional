@@ -1,3 +1,4 @@
+import { leerExperimento, leerMetodo, ErrorDeFormato } from './experimentos/formato';
 import { AuditReport, FileKind, ProvenanceNumber, Verdict, WorkspaceFile } from '../types/workspace';
 import { buildHelpPlainTextForRag } from '../data/helpManual';
 import { parseCriteriaToml } from './criteria';
@@ -185,6 +186,25 @@ export function auditFileContent(name: string, kind: FileKind, bytes: Uint8Array
     };
   }
 
+  // Experimento o método: se leen con el lector estricto; un error de formato
+  // lo rechaza y su mensaje (archivo, clave, qué se esperaba) viaja como discrepancia.
+  if (kind === 'experiment' || kind === 'method') {
+    try {
+      if (kind === 'experiment') {
+        const e = leerExperimento(text, name);
+        findings.push(`Experimento TOML (formato ${e.formato}): ${e.pasos.length} paso(s) sobre ${e.muestra.nombre}.`);
+      } else {
+        const m = leerMetodo(text, name);
+        findings.push(`Método TOML (formato ${m.formato}): ${m.pasos.length} paso(s) para muestras ${m.tipoMuestra.join(' o ')}.`);
+      }
+    } catch (e) {
+      if (!(e instanceof ErrorDeFormato)) throw e;
+      discrepancies.push(e.message);
+      return { verdict: 'rechaza', findings, discrepancies };
+    }
+    return { verdict: 'acepta', findings, discrepancies };
+  }
+
   // Archivo de criterios de la campaña (harness): se valida con el mismo parser
   // que usan los interlocks; un error lo rechaza y bloquea los cálculos.
   if (kind === 'criteria') {
@@ -250,6 +270,9 @@ function esSalidaDeHerramientaGobernada(kind: FileKind, text: string): boolean {
 
 export function inferFileKind(fileName: string, contentPreview?: string): FileKind {
   const lower = fileName.toLowerCase();
+  // Un método o un experimento se reconocen por el nombre; cualquier otro .toml es un archivo de criterios.
+  if (lower.endsWith('.metodo.toml')) return 'method';
+  if (/\.experimento.*\.toml$/.test(lower)) return 'experiment';
   if (lower.endsWith('.toml')) return 'criteria';
   if (lower.endsWith('.smi') || lower.endsWith('.smiles')) return 'smiles';
   if (lower.endsWith('.mol') || lower.endsWith('.sdf')) return 'mol3d';

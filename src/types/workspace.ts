@@ -11,6 +11,8 @@ export type FileKind =
   | 'mindmap'
   | 'help_manual'
   | 'criteria'
+  | 'experiment'
+  | 'method'
   | 'raw';
 
 export interface FileOrigin {
@@ -185,6 +187,14 @@ export interface Campaign {
    * vieja que no lo trae carga con la lista vacía.
    */
   propuestas?: Propuesta[];
+  /**
+   * SHA-256 de cada versión de archivo de experimento que escribió la app en esta
+   * campaña. Un experimento cuyo hash no está acá (editado a mano, subido o traído
+   * de otra campaña) es de «origen no verificable». No es una firma: quien edite a
+   * mano el archivo exportado de la campaña puede falsificarla. Una campaña vieja
+   * que no lo trae carga con la lista vacía.
+   */
+  experimentosEscritos?: string[];
   messages: ChatMessage[];
 }
 

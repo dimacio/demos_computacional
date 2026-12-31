@@ -36,4 +36,12 @@ export const INTERLOCKS_ACTIVOS: readonly InterlockActivo[] = [
     siNoSeCumple: 'La herramienta falla nombrando qué no convergió y no escribe ningún número.',
     gobierna: ['geometry_3d', 'minimize', 'electronic'],
   },
+  {
+    regla: 'R1',
+    titulo:
+      'Un experimento no se repite si cambiaron los criterios, el motor, la muestra o la ionización desde la corrida original, hasta que el usuario lo confirme viendo la lista',
+    siNoSeCumple:
+      'No corre ningún paso: la ventana lista cada diferencia con el valor registrado y el vigente, y sólo corre si el usuario confirma esa misma lista (la constancia queda en el experimento nuevo). La marca de «escrito por esta app» detecta ediciones a mano y archivos de otra campaña («origen no verificable»), pero no es una firma. Si la muestra ya no está, no se puede repetir. R1 no reemplaza a ningún control: cada paso de la repetición pasa por los que lo gobiernan hoy (S1 y S3 en geometría 3D, minimización y energías electrónicas; los descriptores no tienen ninguno). Se repite desde el inspector de un experimento: el chat no repite.',
+    gobierna: ['repetir_experimento'],
+  },
 ];

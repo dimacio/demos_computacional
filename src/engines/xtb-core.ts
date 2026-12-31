@@ -24,7 +24,7 @@ const Z_MAX_GFN2 = 86;
  */
 const DISTANCIA_MINIMA_A = 0.5;
 
-/** Lo mínimo de occjs que se usa (el .d.ts de 0.9.7 no tipa XtbCalculator). */
+/** Lo mínimo de occjs que se usa (el .d.ts de la versión instalada, ver `MOTORES`, no tipa XtbCalculator). */
 type Vec = { size(): number; get(i: number): number; delete?(): void };
 type Mat = { get(row: number, col: number): number; set(row: number, col: number, v: number): void; delete?(): void };
 type Borrable = { delete?(): void };

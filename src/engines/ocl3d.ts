@@ -7,6 +7,7 @@
  */
 import { ConformerGenerator, ForceFieldMMFF94, Molecule, Resources } from 'openchemlib';
 import { EngineError } from './errors';
+import { PARAMETROS_POR_DEFECTO } from './parametros';
 
 export const OCL_METHOD = 'MMFF94 (OpenChemLib ForceFieldMMFF94)';
 
@@ -35,7 +36,7 @@ export type Mmff94Result = {
   converged: boolean;
 };
 
-const MAX_ITERACIONES = 4000; // el valor por defecto de OpenChemLib
+const MAX_ITERACIONES = PARAMETROS_POR_DEFECTO.max_iteraciones; // 4000: el valor por defecto de OpenChemLib
 
 let recursosRegistrados = false;
 let falloRegistro: EngineError | null = null;

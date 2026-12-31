@@ -14,6 +14,7 @@ import {
   discrepanciaDeDeclaracion,
 } from '../lib/interlocks';
 import type { PropuestaIonizacion } from '../lib/propuestas';
+import type { DiferenciaR1 } from '../lib/experimentos/formato';
 
 // Ventana de declaración del interlock S1 (harness, I-019). El usuario declara el
 // estado de ionización de cada grupo detectado o deja constancia, con motivo, de
@@ -301,6 +302,103 @@ export const DeclaracionIonizacionModal: React.FC<DeclaracionIonizacionModalProp
                 : 'Declarar y calcular'}
             </button>
           </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// Ventana de la regla R1 (repetición con diferencias). Lista TODAS las diferencias con
+// el valor registrado y el vigente; «Confirmar y repetir» devuelve esa misma lista
+// (la que el usuario vio) y «Cancelar» no corre nada. Con `error` no hay nada que
+// confirmar (p. ej. la muestra ya no está): sólo se cierra.
+
+export interface PedidoRepeticionR1 {
+  archivoNombre: string;
+  diferencias: DiferenciaR1[];
+  /** Si está, no se puede repetir: se muestra el motivo y no hay confirmación posible. */
+  error?: string;
+}
+
+interface RepeticionR1ModalProps {
+  pedido: PedidoRepeticionR1 | null;
+  onCancelar: () => void;
+  onConfirmar: (diferencias: DiferenciaR1[]) => void;
+}
+
+const ROTULO_DIFERENCIA: Record<DiferenciaR1['que'], string> = {
+  criterios: 'Archivo de criterios',
+  motor: 'Motor',
+  muestra: 'Muestra',
+  ionizacion: 'Declaración de ionización',
+  origen: 'Origen del experimento',
+};
+
+export const RepeticionR1Modal: React.FC<RepeticionR1ModalProps> = ({ pedido, onCancelar, onConfirmar }) => {
+  if (!pedido) return null;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#15130f]/40 p-4" data-testid="ventana-r1">
+      <div className="w-full max-w-2xl bg-[#ffffff] border border-[#d8d5cc] max-h-[92vh] flex flex-col">
+        <div className="px-5 py-3.5 border-b border-[#e2dfd5] flex items-center justify-between gap-2">
+          <div>
+            <h3 className="font-display text-xs text-[#15130f]">
+              {pedido.error ? 'No se puede repetir' : 'Regla R1 — Repetición con diferencias'}
+            </h3>
+            <p className="text-[11px] text-[#6a665e] font-mono mt-0.5 truncate">{pedido.archivoNombre}</p>
+          </div>
+          <button type="button" onClick={onCancelar} className="text-[#6a665e] hover:text-[#15130f]" aria-label="Cerrar">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="p-5 space-y-3 overflow-y-auto">
+          {pedido.error ? (
+            <div className="border border-[#a0523a] bg-[#f3f1e8] p-3 flex items-start gap-2 text-xs">
+              <ShieldAlert className="w-4 h-4 text-[#a0523a] shrink-0 mt-0.5" />
+              <p className="text-[#15130f] leading-relaxed">{pedido.error}</p>
+            </div>
+          ) : (
+            <>
+              <div className="border border-[#a0523a] bg-[#f3f1e8] p-3 flex items-start gap-2 text-xs">
+                <ShieldAlert className="w-4 h-4 text-[#a0523a] shrink-0 mt-0.5" />
+                <p className="text-[#15130f] leading-relaxed">
+                  Desde la corrida original {pedido.diferencias.length === 1 ? 'cambió 1 cosa' : `cambiaron ${pedido.diferencias.length} cosas`}. No corrió ningún
+                  paso. Si repetís, los resultados pueden diferir por estas causas, y la lista queda escrita como
+                  constancia en el experimento nuevo.
+                </p>
+              </div>
+              <ol className="space-y-2" data-testid="lista-diferencias-r1">
+                {pedido.diferencias.map((d, i) => (
+                  <li key={i} className="border border-[#e2dfd5] p-2.5 text-xs space-y-1">
+                    <div className="font-medium text-[#15130f]">
+                      {i + 1}. {ROTULO_DIFERENCIA[d.que]}
+                      {d.paso !== undefined ? ` (paso ${d.paso})` : ''}
+                    </div>
+                    <div className="text-[11px] text-[#6a665e]">Registrado:</div>
+                    <div className="font-mono text-[11px] text-[#15130f] break-all">{d.registrado}</div>
+                    <div className="text-[11px] text-[#6a665e]">Vigente:</div>
+                    <div className="font-mono text-[11px] text-[#15130f] break-all">{d.vigente}</div>
+                  </li>
+                ))}
+              </ol>
+              <p className="text-[11px] text-[#6a665e]">
+                «Escrito por esta app» detecta ediciones a mano y archivos de otra campaña, pero no es una firma.
+              </p>
+            </>
+          )}
+        </div>
+        <div className="px-5 py-3 border-t border-[#e2dfd5] bg-[#f3f1e8] flex items-center justify-end gap-2">
+          <button type="button" onClick={onCancelar} className="px-3 py-2 text-xs text-[#6a665e] hover:text-[#15130f]">
+            {pedido.error ? 'Cerrar' : 'Cancelar (no repite)'}
+          </button>
+          {!pedido.error && (
+            <button
+              type="button"
+              onClick={() => onConfirmar(pedido.diferencias)}
+              className="px-4 py-2 text-xs font-medium bg-[#684d5e] text-white hover:bg-[#553e4c]"
+            >
+              Confirmar y repetir
+            </button>
+          )}
         </div>
       </div>
     </div>

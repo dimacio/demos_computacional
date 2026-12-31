@@ -434,8 +434,8 @@ describe('S3: sin convergencia no hay número', () => {
 });
 
 describe('interlocks activos y criterios: sólo lo que corre', () => {
-  test('los interlocks activos son exactamente S1, S2 y S3', () => {
-    expect(INTERLOCKS_ACTIVOS.map((i) => i.regla)).toEqual(['S1', 'S2', 'S3']);
+  test('los interlocks activos son exactamente S1, S2, S3 y R1', () => {
+    expect(INTERLOCKS_ACTIVOS.map((i) => i.regla)).toEqual(['S1', 'S2', 'S3', 'R1']);
   });
 
   function archivosSrc(ruta: string): string[] {
@@ -496,11 +496,19 @@ describe('la app calcula sólo a través del harness', () => {
   const app = readFileSync(join(RAIZ, 'src', 'App.tsx'), 'utf8');
 
   test('App.tsx no llama a los motores sin gobernar', () => {
-    for (const crudo of ['generate3DConformerMol(', 'minimizeGeometry3D(', 'computeElectronicProperties(']) {
+    for (const crudo of ['generate3DConformerMol(', 'minimizeGeometry3D(', 'computeElectronicProperties(', 'computeDescriptorsFromSmiles(']) {
       expect(app, crudo).not.toContain(crudo);
     }
-    for (const gobernado of ['calcularGeometria3D(', 'minimizarGeometria(', 'calcularElectronica(']) {
-      expect(app, gobernado).toContain(gobernado);
+    expect(app).toContain('ejecutarPaso(');
+  });
+
+  test('el ejecutor de pasos calcula sólo con las funciones gobernadas', () => {
+    const ejecutor = readFileSync(join(RAIZ, 'src', 'lib', 'experimentos', 'ejecutor.ts'), 'utf8');
+    for (const gobernado of ['calcularGeometria3D(', 'minimizarGeometria(', 'calcularElectronica(', 'calcularDescriptores(']) {
+      expect(ejecutor, gobernado).toContain(gobernado);
+    }
+    for (const crudo of ['generate3DConformerMol(', 'minimizeGeometry3D(', 'computeElectronicProperties(', 'computeDescriptorsFromSmiles(']) {
+      expect(ejecutor, crudo).not.toContain(crudo);
     }
   });
 

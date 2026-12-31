@@ -1,3 +1,5 @@
+import type { MotorRegistrado } from '../engines/versiones';
+import type { ParametrosPaso } from '../engines/parametros';
 import type { ProtonationDeclaration } from '../types/workspace';
 
 // Formato con que los veredictos del harness viajan DENTRO del archivo de salida
@@ -7,7 +9,7 @@ import type { ProtonationDeclaration } from '../types/workspace';
 // sus discrepancias viajan al modelo (S2).
 
 /** Interlocks activos hoy (diseño 2026-12-31). S4–S9 no existen en el código hasta que tengan su control. */
-export type ReglaActiva = 'S1' | 'S2' | 'S3';
+export type ReglaActiva = 'S1' | 'S2' | 'S3' | 'R1';
 
 export type EstadoVeredicto = 'pasa' | 'bloquea' | 'omitida';
 
@@ -38,11 +40,17 @@ export interface BloqueHarness {
   criterios: { archivo: string; sha256: string };
   ionizacion: RegistroIonizacion;
   veredictos: VeredictoInterlock[];
+  /** Librerías y versiones que corrieron el cálculo (los archivos anteriores no lo traen). */
+  motores?: MotorRegistrado[];
+  /** Parámetros que el motor usó con esa entrada (los archivos anteriores no lo traen). */
+  parametros?: Partial<ParametrosPaso>;
 }
 
 const PROP_CRITERIOS = 'HARNESS_CRITERIOS';
 const PROP_VEREDICTOS = 'HARNESS_VEREDICTOS';
 const PROP_IONIZACION = 'IONIZACION';
+const PROP_MOTORES = 'HARNESS_MOTORES';
+const PROP_PARAMETROS = 'HARNESS_PARAMETROS';
 
 /** Propiedades del bloque MOL (una línea de JSON por propiedad). */
 export function propiedadesMolDelHarness(b: BloqueHarness): Record<string, string> {
@@ -50,6 +58,8 @@ export function propiedadesMolDelHarness(b: BloqueHarness): Record<string, strin
     [PROP_IONIZACION]: JSON.stringify(b.ionizacion),
     [PROP_CRITERIOS]: `${b.criterios.archivo} sha256=${b.criterios.sha256}`,
     [PROP_VEREDICTOS]: JSON.stringify(b.veredictos),
+    ...(b.motores ? { [PROP_MOTORES]: JSON.stringify(b.motores) } : {}),
+    ...(b.parametros ? { [PROP_PARAMETROS]: JSON.stringify(b.parametros) } : {}),
   };
 }
 
@@ -83,12 +93,16 @@ export function leerHarnessDeMol(text: string): Partial<BloqueHarness> | null {
   const crit = propiedadMol(text, PROP_CRITERIOS);
   const ver = propiedadMol(text, PROP_VEREDICTOS);
   const ion = propiedadMol(text, PROP_IONIZACION);
-  if (crit === undefined && ver === undefined && ion === undefined) return null;
+  const mot = propiedadMol(text, PROP_MOTORES);
+  const par = propiedadMol(text, PROP_PARAMETROS);
+  if ([crit, ver, ion, mot, par].every((p) => p === undefined)) return null;
   const m = crit?.match(/^(.*?) sha256=(\S*)\s*$/);
   return {
     criterios: m ? { archivo: m[1], sha256: m[2] } : undefined,
     veredictos: jsonSeguro<VeredictoInterlock[]>(ver),
     ionizacion: jsonSeguro<RegistroIonizacion>(ion),
+    motores: jsonSeguro<MotorRegistrado[]>(mot),
+    parametros: jsonSeguro<Partial<ParametrosPaso>>(par),
   };
 }
 

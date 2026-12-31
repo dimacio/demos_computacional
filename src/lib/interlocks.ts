@@ -12,7 +12,7 @@ import type { ReglaActiva, RegistroIonizacion, VeredictoInterlock } from './harn
 // Interlocks del harness (restaurado de 2939505 por el incidente I-019; diseño
 // docs/superpowers/specs/2026-12-31-harness-solubilidad-design.md). Un interlock
 // es un control que BLOQUEA: si no se cumple, el cálculo no corre y el motivo
-// sale nombrando la regla. Activos: S1, S2 y S3. Las reglas S4–S9 están
+// sale nombrando la regla. Activos: S1, S2, S3 y R1. Las reglas S4–S9 están
 // especificadas en el diseño y entran con la herramienta que las aplique.
 
 export { INTERLOCKS_ACTIVOS, type InterlockActivo } from './reglasActivas';
