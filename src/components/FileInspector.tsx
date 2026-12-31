@@ -22,10 +22,6 @@ import {
   FileSearch,
   ShieldAlert,
   ArrowLeft,
-  AlertTriangle,
-  RotateCcw,
-  Save,
-  SlidersHorizontal,
 } from 'lucide-react';
 
 interface FileInspectorProps {

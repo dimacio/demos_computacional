@@ -9,7 +9,6 @@ import {
   Atom,
   Table2,
   BookOpen,
-  SlidersHorizontal,
 } from 'lucide-react';
 
 interface FileTreePanelProps {

@@ -9,10 +9,10 @@ import {
   verificarHerramientaHabilitada,
 } from '../src/lib/herramientas';
 
-// Hallazgo I4 de la revisión: al quitar el docking desaparecieron los tests de la
-// guarda del despachador, que sigue viva y es la que impide correr una
-// herramienta deshabilitada. Se prueba con herramientas sintéticas, sin depender
-// de que haya alguna deshabilitada de verdad en el catálogo.
+// Hallazgo I4 de la revisión: con el recorte del issue #19 desaparecieron los
+// tests de la guarda del despachador, que sigue viva y es la que impide correr
+// una herramienta deshabilitada. Se prueba con herramientas sintéticas, sin
+// depender de que haya alguna deshabilitada de verdad en el catálogo.
 
 const MOTIVO = 'Deshabilitada de prueba: su motor no corre.';
 

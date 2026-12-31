@@ -8,9 +8,10 @@ import {
 } from '../src/lib/storage';
 
 // Hallazgo I5 de la revisión: una campaña guardada antes del recorte (issue #19)
-// trae archivos de tipos que ya no existen (.dlg, .pdbqt, cajas, receptores,
-// criterios). Al abrirla, `KIND_LABELS[f.kind]` era undefined y la interfaz
-// rompía al filtrar o al listar. Se filtran y se le avisa al usuario.
+// trae archivos de tipos que ya no existen. Al abrirla, `KIND_LABELS[f.kind]` era
+// undefined y la interfaz rompía al filtrar o al listar. Se filtran y se le avisa
+// al usuario. Este archivo tiene que nombrar esos tipos retirados: son el dato de
+// entrada de la regresión. Vive en `tests/`, fuera del barrido de ausencia.
 
 async function archivo(name: string, kind: string, texto = 'contenido\n'): Promise<WorkspaceFile> {
   const bytes = textToBytes(texto);

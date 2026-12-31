@@ -12,7 +12,6 @@ import {
 } from './types/workspace';
 import {
   auditFileContent,
-  base64ToBytes,
   buildNumberedPreview,
   bytesToText,
   computeSha256,
