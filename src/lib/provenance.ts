@@ -270,6 +270,9 @@ function esSalidaDeHerramientaGobernada(kind: FileKind, text: string): boolean {
 
 export function inferFileKind(fileName: string, contentPreview?: string): FileKind {
   const lower = fileName.toLowerCase();
+  // Un método o un experimento se reconocen por el nombre; cualquier otro .toml es un archivo de criterios.
+  if (lower.endsWith('.metodo.toml')) return 'method';
+  if (/\.experimento.*\.toml$/.test(lower)) return 'experiment';
   if (lower.endsWith('.toml')) return 'criteria';
   if (lower.endsWith('.smi') || lower.endsWith('.smiles')) return 'smiles';
   if (lower.endsWith('.mol') || lower.endsWith('.sdf')) return 'mol3d';

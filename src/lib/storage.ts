@@ -86,6 +86,12 @@ export function apartarArchivosRetirados(
   };
 }
 
+/** La lista de huellas de experimentos escritos por la app: sólo textos, sin repetidos; lo que no es lista queda vacío. */
+function normalizarHuellas(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  return [...new Set(v.filter((x): x is string => typeof x === 'string'))];
+}
+
 /**
  * Deja una campaña lista para usar en esta versión: con los archivos retirados
  * apartados en su propio campo. Es idempotente: pasarla dos veces no duplica ni
@@ -102,7 +108,7 @@ export function normalizarCampanaCargada(campaign: Campaign): {
     campaign.files ?? [],
     campaign.archivosRetirados ?? []
   );
-  const normalizada: Campaign = { ...campaign, files, propuestas };
+  const normalizada: Campaign = { ...campaign, files, propuestas, experimentosEscritos: normalizarHuellas(campaign.experimentosEscritos) };
   if (retirados.length > 0) normalizada.archivosRetirados = retirados;
   else delete normalizada.archivosRetirados;
   return { campaign: normalizada, omitidos, propuestasDescartadas: descartadas };
@@ -376,6 +382,7 @@ export async function importCampaignFromJson(jsonText: string): Promise<{
     files,
     messages: Array.isArray(parsed.messages) ? parsed.messages : [],
     propuestas,
+    experimentosEscritos: normalizarHuellas(parsed.experimentosEscritos),
     ...(retirados.length > 0 ? { archivosRetirados: retirados } : {}),
   });
 

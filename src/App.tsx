@@ -21,7 +21,8 @@ import {
 } from './lib/provenance';
 import { contextoDeclaracion, declaracionDeArchivo } from './lib/calculos';
 import { ejecutarPaso, PasoBloqueado, sanitizeBaseName, TIPOS_ADMITIDOS } from './lib/experimentos/ejecutor';
-import type { IdHerramienta } from './lib/experimentos/formato';
+import type { IdHerramienta, PasoRegistrado } from './lib/experimentos/formato';
+import { fusionarRegistro, registrarPaso } from './lib/experimentos/registro';
 import {
   asegurarArchivosBase,
   crearCampanaVacia,
@@ -101,6 +102,13 @@ export default function App() {
   const [busyToolId, setBusyToolId] = useState<string | null>(null);
   // Cancelación del cálculo electrónico en curso (GFN2-xTB corre en un worker que se puede terminar).
   const electronicAbortRef = useRef<AbortController | null>(null);
+  // Las campañas vigentes y la cola del registro de pasos. `registrarPaso` es
+  // asíncrono (SHA-256) y un actualizador de estado de React no puede esperar,
+  // así que el experimento se calcula antes de actualizar, a partir de la campaña
+  // vigente (no de la captura de un cierre, que en el chat queda vieja), y los
+  // registros se encolan para que dos pasos seguidos no partan del mismo estado.
+  const campaignsRef = useRef<Campaign[]>([]);
+  const colaRegistroRef = useRef<Promise<void>>(Promise.resolve());
   const [isSendingChat, setIsSendingChat] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -169,6 +177,10 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    campaignsRef.current = campaigns;
+  }, [campaigns]);
+
   const activeCampaign = useMemo(
     () => campaigns.find((c) => c.id === activeCampaignId) ?? campaigns[0] ?? null,
     [campaigns, activeCampaignId]
@@ -220,9 +232,49 @@ export default function App() {
     []
   );
 
+  /**
+   * Agrega un paso terminado al experimento de su muestra y llama a `aplicarAlEstado`
+   * con lo que hay que aplicar a la campaña (el experimento nuevo o su versión
+   * siguiente, la lista de huellas y, si hay, el archivo de salida) para que el
+   * llamador lo ponga en el MISMO `updateActiveCampaign` que su propio cambio.
+   * Se encola: una tarea termina (y aplica) antes de que empiece la siguiente.
+   */
+  const grabarPaso = useCallback(
+    (
+      campaignId: string,
+      entrada: WorkspaceFile,
+      registro: PasoRegistrado,
+      salida: WorkspaceFile | undefined,
+      aplicarAlEstado: (aplicar: (c: Campaign) => Campaign) => void
+    ): Promise<void> => {
+      const tarea = colaRegistroRef.current.then(async () => {
+        const actual = campaignsRef.current.find((c) => c.id === campaignId);
+        if (!actual) throw new Error('No se encontró la campaña donde registrar el paso.');
+        const antes = { files: actual.files, experimentosEscritos: actual.experimentosEscritos };
+        const despues = await registrarPaso(antes, entrada, registro, new Date().toISOString());
+        const aplicar = (c: Campaign): Campaign => {
+          const fusionada = fusionarRegistro(c, antes, despues);
+          return salida && !fusionada.files.some((f) => f.id === salida.id)
+            ? { ...fusionada, files: [...fusionada.files, salida] }
+            : fusionada;
+        };
+        // La campaña vigente ya trae el registro antes de que React termine de aplicar el estado:
+        // el paso siguiente de la cola parte de él.
+        campaignsRef.current = campaignsRef.current.map((c) => (c.id === campaignId ? aplicar(c) : c));
+        aplicarAlEstado(aplicar);
+      });
+      colaRegistroRef.current = tarea.catch(() => undefined);
+      return tarea;
+    },
+    []
+  );
+
   const appendFileToCampaign = useCallback(
-    (newFile: WorkspaceFile, openInInspector = true, sceneMode?: 'ligand3d') => {
-      updateActiveCampaign((c) => ({ ...c, files: [...c.files, newFile] }));
+    (newFile: WorkspaceFile, openInInspector = true, sceneMode?: 'ligand3d', aplicar?: (c: Campaign) => Campaign) => {
+      updateActiveCampaign((c) => {
+        const base = aplicar ? aplicar(c) : c;
+        return base.files.some((f) => f.id === newFile.id) ? base : { ...base, files: [...base.files, newFile] };
+      });
       if (openInInspector) {
         setTopSection('workspace');
         setInspectorTarget({ fileId: newFile.id, tab: 'visual', sceneMode });
@@ -393,8 +445,23 @@ export default function App() {
             true
           );
           if (tool.id !== 'descriptors') wf.lineageNotes = [notaVeredictos(paso.veredictos)];
-          appendFileToCampaign(wf, openOutputInInspector, tool.id === 'geometry_3d' || tool.id === 'minimize' ? 'ligand3d' : undefined);
-          return { createdFile: wf, summary: paso.resumen };
+          const escena = tool.id === 'geometry_3d' || tool.id === 'minimize' ? 'ligand3d' : undefined;
+          // El paso se graba en el experimento de su muestra dentro del mismo cambio de estado que agrega la salida.
+          // El archivo de experimento queda en el árbol y NO abre el inspector: sólo la salida lo abre.
+          let aviso = '';
+          let agregada = false;
+          try {
+            await grabarPaso(activeCampaign.id, lig, paso.registro, wf, (aplicar) => {
+              appendFileToCampaign(wf, openOutputInInspector, escena, aplicar);
+              agregada = true;
+            });
+          } catch (errRegistro) {
+            const motivo = errRegistro instanceof Error ? errRegistro.message : String(errRegistro);
+            console.error('[experimento] No se pudo grabar el paso:', errRegistro);
+            aviso = ` AVISO: el cálculo se hizo, pero no se pudo grabar el paso en el experimento: ${motivo}`;
+          }
+          if (!agregada) appendFileToCampaign(wf, openOutputInInspector, escena);
+          return { createdFile: wf, summary: paso.resumen + aviso };
         }
 
         // 6. Herramientas de cuaderno con IA (Resumen, Informe, Guía de estudio, Línea de tiempo, Mapa mental, Preguntas frecuentes)
@@ -471,18 +538,31 @@ export default function App() {
         // El ejecutor envuelve el control que frenó el paso; para la interfaz sigue siendo el InterlockError.
         const err = e instanceof PasoBloqueado ? e.causa : e;
         if (err instanceof InterlockError && ligandoEnCurso) {
-          const ligId = ligandoEnCurso.id;
-          updateActiveCampaign((c) => ({
+          const lig = ligandoEnCurso;
+          const conIntento = (c: Campaign): Campaign => ({
             ...c,
-            files: registrarIntentoBloqueado(c.files, ligId, tool.id, err),
-          }));
+            files: registrarIntentoBloqueado(c.files, lig.id, tool.id, err),
+          });
+          // El paso bloqueado también queda en el experimento (sin números), junto con la nota de intento.
+          let registrado = false;
+          if (e instanceof PasoBloqueado) {
+            try {
+              await grabarPaso(activeCampaign.id, lig, e.registro, undefined, (aplicar) => {
+                updateActiveCampaign((c) => aplicar(conIntento(c)));
+                registrado = true;
+              });
+            } catch (errRegistro) {
+              console.error('[experimento] No se pudo grabar el paso bloqueado:', errRegistro);
+            }
+          }
+          if (!registrado) updateActiveCampaign(conIntento);
         }
         throw err;
       } finally {
         setBusyToolId(null);
       }
     },
-    [activeCampaign, createWorkspaceFile, appendFileToCampaign, updateActiveCampaign]
+    [activeCampaign, createWorkspaceFile, appendFileToCampaign, updateActiveCampaign, grabarPaso]
   );
 
   /**
