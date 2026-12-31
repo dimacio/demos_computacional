@@ -183,6 +183,12 @@ Decisiones de Dimas que cambian qué se construye. No son incidentes; se anotan 
 - **Cómo se probó.** En Chromium, contra el IndexedDB real: guardar una campaña vieja, abrirla, editarla (autoguardado), reabrirla y comprobar que el archivo retirado sigue byte a byte; abrir y guardar tres veces sin duplicar ni anidar; el camino de arranque que agrega el manual de ayuda; exportar e importar; y guardar un objeto al que se le sacó el campo.
 - **Regla que deja.** Un filtro de lectura sobre datos que se autoguardan es un borrado diferido. Si algo se oculta pero se conserva, la prueba tiene que ser el viaje completo por el almacenamiento real, no la función pura.
 
+### 31-dic-2026, 15:24 — Alcance del control de ionización (S1)
+
+- **Qué se decidió.** (a) Una estructura con carga formal y sin grupo ionizable detectado (piridinio, amonio cuaternario, N-óxido) también pide constancia antes de calcular (issue #21). (b) Fosfatos con dos cargas, grupos iguales en estados distintos, betaínas y sales con contraión **siguen bloqueados**: «por ahora que no entren»; no se rehace la declaración grupo por grupo con carga propia.
+- **Por qué.** Dimas prevé cambiar más adelante a un motor que maneje mejor las cargas; hasta entonces el control falla del lado seguro.
+- **Qué queda sin poder calcularse.** Los casos de (b). El catálogo heredado tampoco detecta piridinas, imidazoles ni anilinas neutras: se calculan sin ventana.
+
 ## Mediciones previas a la etapa 0
 
 Hechas el 31-dic-2026 para saber si los tests del plan se podían correr.
