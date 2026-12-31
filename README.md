@@ -27,7 +27,7 @@ Cada tarea entra por un pull request. Esta tabla se actualiza cuando un motor qu
 | Motor | Estado |
 |---|---|
 | Geometría 3D y MMFF94 | reemplazado; contrastado en Node contra RDKit 2026.09.3 (`tests/engines/ocl3d.test.ts`) |
-| GFN2-xTB | reemplazado; contrastado en Node contra tblite 0.8.0 nativo en agua, efavirenz y paracetamol (`tests/engines/xtb.test.ts`). La carga en el navegador (worker) todavía no se probó en un navegador real |
+| GFN2-xTB | reemplazado; contrastado contra tblite 0.8.0 nativo en agua, efavirenz y paracetamol (energía, HOMO, LUMO y dipolo) en Node (`tests/engines/xtb.test.ts`). En Chromium headless, por el worker real y con occjs servido por la app, se verificó el agua contra la misma referencia y la cancelación (termina el worker y el motor sigue andando) (`tests/browser/xtb.test.ts`). Sin verificar: efavirenz y paracetamol en el navegador, falla de carga de occjs (sin conexión), navegador sin `SharedArrayBuffer`, el botón «Cancelar cálculo» de la interfaz y moléculas grandes en el navegador |
 | Preparación de PDBQT | pendiente |
 | Docking | pendiente |
 
