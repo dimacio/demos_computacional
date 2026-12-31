@@ -144,6 +144,17 @@ Formato: qué pasó, por qué no se detectó antes, y la regla que lo habría at
 
 **Regla.** Una etiqueta de método se respalda con una medición contra otra implementación en al menos un caso neutro y uno iónico. Si no coincide en todos, la etiqueta dice lo que se midió. *Estado: en un test (`tests/browser/obabel.test.ts`). El 31-dic-2026 Dimas decidió que la etiqueta sea «Gasteiger» por ahora; lo medido para los iones viaja al lado, en `PDBQT_CHARGE_MODEL_DESCRIPCION`, y un test impide que la etiqueta aparezca sin esa salvedad en las descripciones.*
 
+## Cambios de alcance
+
+Decisiones de Dimas que cambian qué se construye. No son incidentes; se anotan para que el historial explique por qué quedó código sin uso.
+
+### 31-dic-2026, 12:10 — Se descarta el docking; el foco pasa a la solubilidad
+
+- **Qué se decidió.** No se hace el docking real (tareas 4 y 5 del plan de la etapa 0, issues #3 y #4). La herramienta de docking, cuyo motor no es AutoDock Vina, se deshabilita sin borrar código (#16). El trabajo se orienta a problemas de solubilidad como primer diferencial.
+- **Qué queda sin uso.** «Preparar PDBQT» con Open Babel (tarea 3, mergeada ese mismo día) pierde a su único consumidor; el generador de PDBQT propio (#14) pierde su motivo mientras el docking siga descartado.
+- **Qué queda inconsistente y hay que decidir.** La campaña de demostración precargada (`src/data/tpCampaign.ts`) sigue llamando al motor falso al cargarse y genera archivos con la etiqueta de Vina. La interfaz y los interlocks siguen siendo los de una campaña de docking.
+- **Qué no está decidido.** El método de solubilidad y los datos contra los que se valida.
+
 ## Mediciones previas a la etapa 0
 
 Hechas el 31-dic-2026 para saber si los tests del plan se podían correr.

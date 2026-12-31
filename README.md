@@ -4,6 +4,14 @@ Espacio de trabajo de química computacional asistido por IA, que corre en el na
 
 La primera versión la generó el app builder de Google AI Studio a partir de una especificación. El primer commit de este repositorio es esa exportación, sin tocar.
 
+## Foco del proyecto: solubilidad
+
+Desde el 31-dic-2026 el trabajo de este repositorio se orienta a **problemas de solubilidad**, que es el primer diferencial que se busca construir. El docking quedó descartado ([#16](https://github.com/dimacio/demos_computacional/issues/16)).
+
+- **Qué sirve de lo que ya hay:** la geometría 3D y la minimización con MMFF94 (OpenChemLib) y el cálculo electrónico con GFN2-xTB (occjs), los dos contrastados contra una implementación independiente (ver la tabla de estado), y el harness: procedencia con hash, auditoría por contenido y cita por archivo.
+- **Qué no existe todavía:** ninguna herramienta de solubilidad. No está decidido qué método se usa ni contra qué datos experimentales se valida; cuando se decida, entra con las mismas reglas que los motores: referencia externa citada en el test y tolerancia declarada antes de correr.
+- **Qué quedó de la etapa anterior:** la app nació como un entorno de campañas de docking, y la interfaz, los interlocks y la campaña de demostración precargada todavía lo son. La herramienta de docking está deshabilitada; el resto de esa interfaz sigue como estaba.
+
 ## Estado: qué se puede usar y qué no
 
 **La herramienta de docking está deshabilitada y sus números no se pueden usar.** Al leer el código exportado se encontró que cinco herramientas no corrían el método que su etiqueta nombra. Cuatro ya se reemplazaron; la quinta, el docking, se descartó (decisión del 31-dic-2026, [#16](https://github.com/dimacio/demos_computacional/issues/16)): no se ofrece en el panel de herramientas ni al asistente de chat, y si algo intenta despacharla falla con un mensaje (`tests/docking-deshabilitado.test.ts`). El código del motor falso sigue en el repositorio, sin borrar:
@@ -36,7 +44,7 @@ Cada tarea entra por un pull request. Esta tabla se actualiza cuando un motor qu
 - **[#12](https://github.com/dimacio/demos_computacional/issues/12), abierto.** El adaptador de geometría guarda las coordenadas en dos orientaciones giradas 180° entre sí: el `.mol` que escriben «Geometría 3D» y «Minimizar» y el PDBQT de «Preparar PDBQT» no se superponen. Además el SMILES que va a la procedencia puede declarar un enantiómero que la entrada no especificaba. Distancias, energías y quiralidad no cambian.
 - **[#9](https://github.com/dimacio/demos_computacional/issues/9), corregido.** Hasta el 31-dic-2026 el minimizador MMFF94 se informaba como no convergido en toda molécula que necesitara más de 50 iteraciones (ibuprofeno, paracetamol, efavirenz, cafeína, colesterol), y «Geometría 3D», «Minimizar» y «Energías electrónicas» fallaban con ellas.
 
-Después viene un segundo dominio sobre el mismo núcleo: compatibilidad fármaco–excipiente para tecnología farmacéutica.
+Lo que sigue es la solubilidad (ver «Foco del proyecto», arriba). El dominio de compatibilidad fármaco–excipiente para tecnología farmacéutica, que era el paso siguiente previsto, queda supeditado a esa decisión.
 
 ## Cómo correrla
 
