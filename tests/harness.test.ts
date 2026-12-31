@@ -476,3 +476,37 @@ describe('interlocks activos y criterios: sólo lo que corre', () => {
     expect(res.veredictos.find((v) => v.regla === 'S1')?.estado).toBe('pasa');
   });
 });
+
+describe('la app calcula sólo a través del harness', () => {
+  const app = readFileSync(join(RAIZ, 'src', 'App.tsx'), 'utf8');
+
+  test('App.tsx no llama a los motores sin gobernar', () => {
+    for (const crudo of ['generate3DConformerMol(', 'minimizeGeometry3D(', 'computeElectronicProperties(']) {
+      expect(app, crudo).not.toContain(crudo);
+    }
+    for (const gobernado of ['calcularGeometria3D(', 'minimizarGeometria(', 'calcularElectronica(']) {
+      expect(app, gobernado).toContain(gobernado);
+    }
+  });
+
+  test('la campaña nueva y la hidratación de las guardadas salen de campanaBase', () => {
+    expect(app).toContain('crearCampanaVacia(');
+    expect(app).toContain('asegurarArchivosBase(');
+    expect(app).not.toMatch(/async function crearCampanaVacia/);
+  });
+
+  test('la app abre la ventana de declaración de ionización', () => {
+    expect(app).toContain('DeclaracionIonizacionModal');
+  });
+});
+
+describe('S2 en el contexto del modelo', () => {
+  test('el bloque de un archivo rechazado nombra el interlock S2 y lleva sus discrepancias', async () => {
+    const { armarArchivoParaModelo, bloqueDeArchivoParaPrompt } = await import('../src/lib/contextoArchivos');
+    const f = await smi('x', 'C');
+    const rechazado = { ...f, audit: { verdict: 'rechaza' as const, findings: [], discrepancies: ['contradicción A'] } };
+    const bloque = bloqueDeArchivoParaPrompt(armarArchivoParaModelo(rechazado, 'L1: C'));
+    expect(bloque).toContain('S2');
+    expect(bloque).toContain('contradicción A');
+  });
+});
