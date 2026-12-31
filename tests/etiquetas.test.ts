@@ -18,11 +18,11 @@ const PROHIBIDAS = [
 // y .css). Un archivo futuro con otra extensión (.svg, .mjs, ...) quedaría
 // FUERA del escaneo; si aparece uno, hay que agregarlo acá.
 const EXTENSIONES_TEXTO = /\.(ts|tsx|js|jsx|css|html|json|md)$/;
-// Cantidad de hallazgos que quedan en el repo. Bajó de 2 a 0 al quitar el
-// docking (issue #19): las dos cadenas prohibidas que quedaban vivían en el
-// código de docking de `src/lib/chemistry.ts` (el SMILES de paracetamol como
-// ligando de relleno en `runLocalDocking` y el REMARK «Motor compatible» del
-// .dlg falso), y se fueron con ese código.
+// Cantidad de hallazgos que quedan en el repo. Bajó de 2 a 0 con el recorte del
+// issue #19: las dos cadenas prohibidas que quedaban vivían en el código que se
+// quitó de `src/lib/chemistry.ts` (el SMILES de paracetamol como ligando de
+// relleno del motor falso y el REMARK «Motor compatible» que escribía en su
+// archivo de resultados), y se fueron con él.
 const HALLAZGOS_LINEA_BASE = 0;
 
 function archivos(ruta: string): string[] {
