@@ -154,7 +154,7 @@ Formato: qué pasó, por qué no se detectó antes, y la regla que lo habría at
 
 **Qué pasó.** Claude escribió en el README una sección «Qué es» (commit `3eca648`) y se la mostró a Dimas, que la aprobó. Decía que lo que el auditor rechaza «no se cita», que el chat «cita de dónde sale cada número» y que sin ionización declarada «no hay número». Las dos primeras son reglas del prompt que la interfaz acompaña, no bloqueos en código; la tercera omitía que una omisión con constancia sí deja calcular. La revisión independiente de la rama `ia-propone` lo marcó como hallazgo importante: es la primera regla del proyecto (ninguna etiqueta nombra algo que no corre), violada en el texto que describe el proyecto.
 
-**Regla.** Un texto que describe qué hace el producto (README, manual, descripción de un PR) se contrasta contra el código antes de mostrárselo al dueño, y distingue «lo impone el código» de «se lo exige el prompt al modelo». La aprobación del dueño sobre un texto no reemplaza ese contraste: él aprueba la idea, no verifica el código. *Estado: en un test (`tests/` — el que verifica la sección «Qué es» del README falla si vuelve a decir «no se cita» sin la salvedad).*
+**Regla.** Un texto que describe qué hace el producto (README, manual, descripción de un PR) se contrasta contra el código antes de mostrárselo al dueño, y distingue «lo impone el código» de «se lo exige el prompt al modelo». La aprobación del dueño sobre un texto no reemplaza ese contraste: él aprueba la idea, no verifica el código. *Estado: en un test (`tests/propuestas-correccion.test.ts`, «no dice que lo rechazado «no se cita» sin la salvedad de que es una regla impuesta al modelo»).*
 
 ## Cambios de alcance
 
