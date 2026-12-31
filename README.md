@@ -10,7 +10,23 @@ Desde el 31-dic-2026 el trabajo de este repositorio se orienta a **problemas de 
 
 - **Qué sirve de lo que ya hay:** la geometría 3D y la minimización con MMFF94 (OpenChemLib) y el cálculo electrónico con GFN2-xTB (occjs), los dos contrastados contra una implementación independiente (ver la tabla de estado), y el harness: procedencia con hash, auditoría por contenido y cita por archivo.
 - **Qué no existe todavía:** ninguna herramienta de solubilidad. No está decidido qué método se usa ni contra qué datos experimentales se valida; cuando se decida, entra con las mismas reglas que los motores: referencia externa citada en el test y tolerancia declarada antes de correr.
-- **Qué quedó de la etapa anterior:** el harness de campañas (árbol de archivos con casillas de contexto, inspector, chat con herramientas y auditoría por contenido). Los criterios de go/no-go en TOML también salieron: todos sus umbrales eran de la etapa anterior y ya no gobernaban ningún control. Si la solubilidad necesita criterios configurables, se escriben de nuevo.
+- **Qué quedó de la etapa anterior:** el árbol de archivos con casillas de contexto, el inspector, el chat con herramientas y la auditoría por contenido. Los umbrales de go/no-go de la etapa anterior salieron; el mecanismo que los aplicaba (criterios versionados con hash, interlocks, declaraciones) se había ido con ellos por error y volvió con reglas de solubilidad (ver «Harness», abajo; incidente I-019 en `docs/interaccion/bitacora.md`).
+
+## Harness: criterios e interlocks
+
+Reglas embebidas en el código que bloquean un cálculo si no se cumplen, para que ni el usuario ni la IA repitan errores conocidos, y que dejan trazadas las condiciones de cada resultado. Diseño aprobado: [`docs/superpowers/specs/2026-12-31-harness-solubilidad-design.md`](docs/superpowers/specs/2026-12-31-harness-solubilidad-design.md).
+
+- **Archivo de criterios.** Toda campaña trae `criterios.toml` en Fuentes (`src/lib/criteria.ts`). Hoy tiene sólo `[ionizacion]` (`pH`, `pka_min`, `pka_max`), porque es la única sección que algún control lee (`tests/harness.test.ts` recorre las claves y busca su consumidor). Se edita en el inspector conservando los comentarios; cada guardado sube la versión y cambia el SHA-256. Sin archivo, o con uno inválido, los cálculos se bloquean: no se cae a valores por omisión. Una campaña vieja que trae el archivo de criterios de la etapa anterior (`criterios_campana.toml`) lo conserva apartado y recibe el nuevo.
+- **Veredictos con hash.** Cada resultado de geometría 3D, minimización y energías electrónicas guarda adentro (propiedades del `.mol`, clave `harness` del `.json`) los veredictos de los interlocks con el nombre y el SHA-256 del archivo de criterios. Si falta el hash, el auditor rechaza el archivo.
+
+| Regla | Qué exige | Estado |
+|---|---|---|
+| S1 | Estado de ionización declarado por compuesto y pH antes de calcular; la carga que reciben MMFF94 y GFN2-xTB es la declarada (tiene que coincidir con la carga formal de la estructura dibujada; si no, bloquea). Omitir se puede, con motivo, y el auditor rechaza el resultado | **Activa** (`src/lib/interlocks.ts`, `src/lib/calculos.ts`, ventana en `src/components/InterlockModals.tsx`) |
+| S2 | Un archivo que el auditor rechaza no se cita sin declarar sus discrepancias, que viajan al modelo | **Activa** (`src/lib/contextoArchivos.ts`, regla 4 del prompt) |
+| S3 | Sin convergencia (MMFF94 o SCF de GFN2-xTB) no hay número | **Activa** (motores + `src/lib/calculos.ts`) |
+| S4–S9 | Ranking sólo entre solventes comparables, estadístico sobre confórmeros, caso de referencia con correlación mínima, dominio validado, procedencia de datos experimentales, solvente por SMILES | **Especificadas** en el diseño; entran con la herramienta de solvatación. No figuran en el archivo de criterios ni en la interfaz hasta que exista el control que las aplique |
+
+Los pKa aproximados del catálogo de grupos ionizables son heredados del commit `2939505`, sin fuente verificada: sólo sugieren el estado en la ventana de declaración; no deciden nada.
 
 ## Estado: qué se puede usar y qué no
 
@@ -20,9 +36,9 @@ Al leer el código exportado se encontró que cinco herramientas no corrían el 
 |---|---|---|---|
 | Geometría 3D | MMFF94 | **Reemplazado:** confórmero de OpenChemLib minimizado con MMFF94 (`ForceFieldMMFF94`) | `src/engines/ocl3d.ts` |
 | Minimizar | `MMFF94_steepest_descent_140_steps` | **Reemplazado:** MMFF94 de OpenChemLib; si no converge, falla | `src/engines/ocl3d.ts` |
-| Energías electrónicas | «GFN2-xTB proxy local» | **Reemplazado:** GFN2-xTB real (occjs 0.9.7) sobre la geometría MMFF94, con la carga formal de la estructura; si el SCF no converge no informa HOMO ni LUMO | `src/engines/xtb.ts` |
+| Energías electrónicas | «GFN2-xTB proxy local» | **Reemplazado:** GFN2-xTB real (occjs 0.9.7) sobre la geometría MMFF94, con la carga formal de la estructura, que el interlock S1 exige que sea la declarada; si el SCF no converge la herramienta falla (S3) | `src/engines/xtb.ts` |
 | Preparación de archivos para acoplamiento | Cargas Gasteiger o Mulliken | **Reemplazada primero y quitada después.** El 31-dic-2026 se reemplazó por Open Babel real (WebAssembly, en su propio worker) sobre la geometría MMFF94, contrastado átomo por átomo contra Open Babel 3.1.0 nativo (ibuprofeno a pH 7,4 y 2,0, y benceno); la opción Mulliken se había quitado porque ningún motor la calculaba. Ese mismo día, con el acoplamiento descartado, quedó sin consumidor y salió entera (#19) junto con el motor de Open Babel | antes en `src/engines/obabel.ts` y `public/lib/openbabel/` |
-| Acoplamiento molecular | «VINA 1.2.3 (Motor compatible en navegador)» | **Quitado** (#16, #19): era una función de puntaje reescrita en TypeScript, no AutoDock Vina. Se fue con todo lo que dependía de él (lectura de resultados, clusters, interacciones, mapa de contactos, control nulo, ranking, interlocks de campaña y selección para dinámica molecular) | antes en `src/lib/chemistry.ts` y `src/lib/interlocks.ts` |
+| Acoplamiento molecular | «VINA 1.2.3 (Motor compatible en navegador)» | **Quitado** (#16, #19): era una función de puntaje reescrita en TypeScript, no AutoDock Vina. Se fue con todo lo que dependía de él (lectura de resultados, clusters, interacciones, mapa de contactos, control nulo, ranking, los interlocks de docking y selección para dinámica molecular). El mecanismo de interlocks volvió con reglas de solubilidad (ver «Harness») | antes en `src/lib/chemistry.ts` y `src/lib/interlocks.ts` |
 
 Lo que sí funciona como dice y no depende de esos motores: la procedencia con hash, el auditor que contrasta el nombre de un archivo con su contenido, la cita por archivo y línea, el visor 3D (3Dmol.js) y el chat con herramientas.
 
