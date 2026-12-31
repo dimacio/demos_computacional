@@ -12,7 +12,6 @@ import {
   Plus,
   Download,
   Upload,
-  RotateCcw,
 } from 'lucide-react';
 
 export interface ToolRunPayload {
@@ -331,7 +330,6 @@ interface CampaignModalProps {
   onClose: () => void;
   onSwitchCampaign: (id: string) => void;
   onCreateEmptyCampaign: (name: string) => void;
-  onResetTpCampaign: () => void;
   onExportCampaign: () => void;
   onImportCampaign: (file: File) => Promise<void>;
 }
@@ -343,7 +341,6 @@ export const CampaignModal: React.FC<CampaignModalProps> = ({
   onClose,
   onSwitchCampaign,
   onCreateEmptyCampaign,
-  onResetTpCampaign,
   onExportCampaign,
   onImportCampaign,
 }) => {
@@ -470,17 +467,6 @@ export const CampaignModal: React.FC<CampaignModalProps> = ({
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                onResetTpCampaign();
-                onClose();
-              }}
-              className="flex items-center gap-1.5 px-3 py-2 text-xs text-[#6a665e] hover:text-[#a0523a] transition-colors"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Recargar TP de ejemplo
-            </button>
           </div>
 
           {importStatus && <div className="text-xs text-[#a0523a]">{importStatus}</div>}
