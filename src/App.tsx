@@ -97,6 +97,8 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   /** Archivos de campañas viejas que la app ya no sabe mostrar (issue #19). */
   const [filesOmitted, setFilesOmitted] = useState<ArchivoOmitido[]>([]);
+  // Propuestas de la IA mal formadas que se descartaron al abrir o importar (mismo aviso que los archivos apartados).
+  const [propuestasDescartadas, setPropuestasDescartadas] = useState(0);
   /** Interlock S1: cálculo en espera de la declaración de ionización. */
   const [pedidoS1, setPedidoS1] = useState<
     (PedidoDeclaracionIonizacion & { payload: ToolRunPayload; fileId: string }) | null
@@ -113,8 +115,9 @@ export default function App() {
   useEffect(() => {
     let active = true;
     (async () => {
-      const { campaigns: existing, omittedFiles } = await loadAllCampaigns();
+      const { campaigns: existing, omittedFiles, propuestasDescartadas: malas } = await loadAllCampaigns();
       if (!active) return;
+      if (malas > 0) setPropuestasDescartadas(malas);
       if (omittedFiles.length > 0) {
         setFilesOmitted(omittedFiles);
       }
@@ -851,6 +854,7 @@ export default function App() {
       const text = await file.text();
       const importada = await importCampaignFromJson(text);
       const { verifiedCount, mismatchCount, omittedFiles } = importada;
+      if (importada.propuestasDescartadas > 0) setPropuestasDescartadas(importada.propuestasDescartadas);
       // Una campaña exportada antes del harness recibe el archivo de criterios (I-019).
       const { campaign } = await asegurarArchivosBase(importada.campaign);
       if (omittedFiles.length > 0) setFilesOmitted(omittedFiles);
@@ -866,6 +870,10 @@ export default function App() {
         }${
           omittedFiles.length > 0
             ? `; ${omittedFiles.length} archivo(s) quedaron apartados (tipo retirado) y se conservan sin mostrarse`
+            : ''
+        }${
+          importada.propuestasDescartadas > 0
+            ? `; ${importada.propuestasDescartadas} propuesta(s) de la IA mal formadas se descartaron`
             : ''
         }.`
       );
@@ -1174,15 +1182,26 @@ export default function App() {
       />
 
       {/* Aviso: archivos de campañas viejas que esta versión no muestra (issue #19) */}
-      {filesOmitted.length > 0 && (
+      {(filesOmitted.length > 0 || propuestasDescartadas > 0) && (
         <div className="fixed bottom-4 left-4 z-50 max-w-md bg-[#ffffff] border border-[#a0523a] px-3.5 py-2.5 text-xs text-[#15130f] shadow-md space-y-1">
           <div className="flex items-start gap-2">
             <ShieldCheck className="w-4 h-4 text-[#a0523a] shrink-0 mt-0.5" />
             <div className="space-y-1">
+              {propuestasDescartadas > 0 && (
+                <p className="text-[11px] text-[#6a665e] leading-snug">
+                  <span className="font-semibold text-[#a0523a]">
+                    {propuestasDescartadas} propuesta(s) de la IA se descartaron:
+                  </span>{' '}
+                  venían mal formadas (campos de otro tipo, estado o tipo desconocido, o repetidas) y no se
+                  pueden mostrar. Las demás se conservan tal cual.
+                </p>
+              )}
+              {filesOmitted.length > 0 && (
               <div className="font-semibold text-[#a0523a]">
                 {filesOmitted.length} archivo(s) apartados:{' '}
                 {Array.from(new Set(filesOmitted.map((o) => o.kind))).join(', ')}
               </div>
+              )}
               {filesOmitted.some((o) => o.motivo === 'tipo_retirado') && (
                 <p className="text-[11px] text-[#6a665e] leading-snug">
                   Los de tipo {Array.from(new Set(filesOmitted.filter((o) => o.motivo === 'tipo_retirado').map((o) => o.kind))).join(', ')}{' '}
@@ -1197,10 +1216,12 @@ export default function App() {
                   criterios que gobiernan esta campaña están en criterios.toml.
                 </p>
               )}
+              {filesOmitted.length > 0 && (
               <p className="text-[11px] text-[#6a665e] leading-snug">
                 Siguen guardados en este navegador y en lo que exportes desde acá, pero no aparecen en
                 Fuentes, no van al chat y ninguna herramienta los lee.
               </p>
+              )}
               <ul className="text-[11px] font-mono text-[#6a665e] max-h-24 overflow-y-auto">
                 {filesOmitted.map((o, i) => (
                   <li key={`${o.name}_${i}`}>
@@ -1210,7 +1231,10 @@ export default function App() {
               </ul>
               <button
                 type="button"
-                onClick={() => setFilesOmitted([])}
+                onClick={() => {
+                  setFilesOmitted([]);
+                  setPropuestasDescartadas(0);
+                }}
                 className="text-[11px] text-[#684d5e] hover:underline"
               >
                 Entendido

@@ -1,6 +1,7 @@
 import { Campaign, FileKind, WorkspaceFile } from '../types/workspace';
 import { auditFileContent, base64ToBytes, bytesToBase64, computeSha256 } from './provenance';
 import { NOMBRE_CRITERIOS_ETAPA_ANTERIOR } from './criteria';
+import { normalizarPropuestas } from './propuestas';
 
 /**
  * Tipos de archivo que la app de hoy sabe mostrar (lista blanca). Una campaña
@@ -91,15 +92,18 @@ export function apartarArchivosRetirados(
 export function normalizarCampanaCargada(campaign: Campaign): {
   campaign: Campaign;
   omitidos: ArchivoOmitido[];
+  /** Propuestas de la IA mal formadas que se descartaron al normalizar. */
+  propuestasDescartadas: number;
 } {
+  const { propuestas, descartadas } = normalizarPropuestas(campaign.propuestas);
   const { files, retirados, omitidos } = apartarArchivosRetirados(
     campaign.files ?? [],
     campaign.archivosRetirados ?? []
   );
-  const normalizada: Campaign = { ...campaign, files, propuestas: campaign.propuestas ?? [] };
+  const normalizada: Campaign = { ...campaign, files, propuestas };
   if (retirados.length > 0) normalizada.archivosRetirados = retirados;
   else delete normalizada.archivosRetirados;
-  return { campaign: normalizada, omitidos };
+  return { campaign: normalizada, omitidos, propuestasDescartadas: descartadas };
 }
 
 /**
@@ -152,6 +156,8 @@ function openDb(): Promise<IDBDatabase> {
 export interface CampanasCargadas {
   campaigns: Campaign[];
   omittedFiles: ArchivoOmitido[];
+  /** Propuestas de la IA mal formadas que se descartaron al abrir las campañas. */
+  propuestasDescartadas: number;
 }
 
 export async function loadAllCampaigns(): Promise<CampanasCargadas> {
@@ -164,6 +170,7 @@ export async function loadAllCampaigns(): Promise<CampanasCargadas> {
       req.onsuccess = async () => {
         const list = (req.result as Campaign[]) || [];
         const omittedFiles: ArchivoOmitido[] = [];
+        let propuestasDescartadas = 0;
         // Ensure bytes are proper Uint8Array instances after structured clone
         const normalized = list.map((c) => {
           const conBytes = {
@@ -171,13 +178,14 @@ export async function loadAllCampaigns(): Promise<CampanasCargadas> {
             files: (c.files || []).map(normalizarBytes),
             archivosRetirados: (c.archivosRetirados || []).map(normalizarBytes),
           };
-          const { campaign, omitidos } = normalizarCampanaCargada(conBytes);
+          const { campaign, omitidos, propuestasDescartadas: malas } = normalizarCampanaCargada(conBytes);
           omittedFiles.push(...omitidos);
+          propuestasDescartadas += malas;
           return campaign;
         });
         normalized.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
         try {
-          resolve({ campaigns: await Promise.all(normalized.map(reauditarCampana)), omittedFiles });
+          resolve({ campaigns: await Promise.all(normalized.map(reauditarCampana)), omittedFiles, propuestasDescartadas });
         } catch (e) {
           reject(e);
         }
@@ -186,7 +194,7 @@ export async function loadAllCampaigns(): Promise<CampanasCargadas> {
     });
   } catch (err) {
     console.warn('[storage] IndexedDB fallback:', err);
-    return { campaigns: [], omittedFiles: [] };
+    return { campaigns: [], omittedFiles: [], propuestasDescartadas: 0 };
   }
 }
 
@@ -300,6 +308,7 @@ export async function importCampaignFromJson(jsonText: string): Promise<{
   verifiedCount: number;
   mismatchCount: number;
   omittedFiles: ArchivoOmitido[];
+  propuestasDescartadas: number;
 }> {
   const parsed = JSON.parse(jsonText) as SerializedCampaign;
   if (!parsed || !Array.isArray(parsed.files)) {
@@ -355,6 +364,7 @@ export async function importCampaignFromJson(jsonText: string): Promise<{
     });
   }
 
+  const { propuestas, descartadas } = normalizarPropuestas(parsed.propuestas);
   const campaign: Campaign = await reauditarCampana({
     id: `camp_${Date.now()}`,
     name: parsed.name || 'Campaña importada',
@@ -363,9 +373,9 @@ export async function importCampaignFromJson(jsonText: string): Promise<{
     updatedAt: new Date().toISOString(),
     files,
     messages: Array.isArray(parsed.messages) ? parsed.messages : [],
-    propuestas: Array.isArray(parsed.propuestas) ? parsed.propuestas : [],
+    propuestas,
     ...(retirados.length > 0 ? { archivosRetirados: retirados } : {}),
   });
 
-  return { campaign, verifiedCount, mismatchCount, omittedFiles: omitidos };
+  return { campaign, verifiedCount, mismatchCount, omittedFiles: omitidos, propuestasDescartadas: descartadas };
 }

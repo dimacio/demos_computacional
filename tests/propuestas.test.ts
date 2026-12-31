@@ -14,6 +14,7 @@ import {
   crearPropuestaIonizacion,
   crearPropuestaRegla,
   invalidar,
+  normalizarPropuestas,
   notaDeLinaje,
   rechazar,
   revalidar,
@@ -500,6 +501,127 @@ describe('persistencia en la campaña (Review Focus 5)', () => {
     expect(normalizarCampanaCargada(campana(files)).campaign.propuestas).toEqual([]);
     const propuestas = await tresPropuestas(files);
     expect(normalizarCampanaCargada(campana(files, propuestas)).campaign.propuestas).toEqual(propuestas);
+  });
+});
+
+describe('ronda de corrección: proponer no toca los archivos', () => {
+  test('crear una propuesta de ionización o de criterio válida deja files intacto', async () => {
+    const files = await conLigando('acetico', 'CC(=O)O');
+    const copia = [...files];
+    const shas = files.map((f) => sha256(f.bytes));
+    const i = crearPropuestaIonizacion({ files, fileId: 'f_acetico', decisions: { acido_carboxilico: 'neutro' }, motivo: 'm', ahora: AHORA });
+    const c = crearPropuestaCriterio({ files, clave: 'ionizacion.pH', valorPropuesto: '5.0', motivo: 'm', ahora: AHORA });
+    expect([i.estado, c.estado]).toEqual(['pendiente', 'pendiente']);
+    expect(files).toEqual(copia);
+    files.forEach((f, k) => {
+      expect(f).toBe(copia[k]);
+      expect(sha256(f.bytes)).toBe(shas[k]);
+    });
+  });
+
+  test('dos pendientes sobre ionizacion.pH: la primera se aplica, la segunda queda inválida y no toca files', async () => {
+    const files = await conLigando('acetico', 'CC(=O)O');
+    const a = crearPropuestaCriterio({ files, clave: 'ionizacion.pH', valorPropuesto: '5.0', motivo: 'a', ahora: AHORA });
+    const b = crearPropuestaCriterio({ files, clave: 'ionizacion.pH', valorPropuesto: '6.0', motivo: 'b', ahora: AHORA });
+    const ra = await aplicarPropuestaCriterio(a, files, '', DESPUES);
+    expect(ra.propuesta.estado).toBe('aceptada');
+    const rb = await aplicarPropuestaCriterio(b, ra.files, '', DESPUES);
+    expect(rb.propuesta.estado).toBe('invalida');
+    expect(rb.propuesta.notaResolucion).toMatch(/cambió desde que se propuso/);
+    expect(rb.files).toBe(ra.files);
+    expect(texto(gobierna(rb.files))).toContain('pH = 5.0');
+  });
+
+  test('aceptarPropuestaIonizacion con una declaración a otro pH: inválida, no lanza', async () => {
+    const files = await conLigando('acetico', 'CC(=O)O');
+    const p = crearPropuestaIonizacion({ files, fileId: 'f_acetico', decisions: { acido_carboxilico: 'neutro' }, motivo: 'm', ahora: AHORA });
+    const r = aceptarPropuestaIonizacion(p, files, declaracion(p.ph + 1, { acido_carboxilico: 'neutro' }), '', DESPUES);
+    expect(r.estado).toBe('invalida');
+    expect(r.notaResolucion).toMatch(/pH/);
+    expect(r.notaResolucion).toContain(String(p.ph + 1));
+  });
+});
+
+describe('ronda de corrección: normalizarPropuestas (carga e importación)', () => {
+  const buena = (): Propuesta[] => [
+    crearPropuestaRegla({ files: [], titulo: 't', queControlar: 'q', errorQueEvita: 'e', motivo: 'm', ahora: AHORA }),
+    rechazar(crearPropuestaRegla({ files: [], titulo: 't2', queControlar: 'q', errorQueEvita: 'e', motivo: 'm', ahora: AHORA }), 'n', DESPUES),
+  ];
+
+  test('las bien formadas pasan idénticas, incluidas las resueltas (historial)', async () => {
+    const files = await conLigando('acetico', 'CC(=O)O');
+    const todas: Propuesta[] = [
+      ...buena(),
+      crearPropuestaIonizacion({ files, fileId: 'f_acetico', decisions: { acido_carboxilico: 'neutro' }, motivo: 'm', ahora: AHORA }),
+      crearPropuestaCriterio({ files, clave: 'ionizacion.pH', valorPropuesto: '5.0', motivo: 'm', ahora: AHORA }),
+      crearPropuestaCriterio({ files, clave: 'nada.nada', valorPropuesto: '5.0', motivo: 'm', ahora: AHORA }),
+    ];
+    expect(normalizarPropuestas(JSON.parse(JSON.stringify(todas)))).toEqual({ propuestas: todas, descartadas: 0 });
+  });
+
+  test('undefined y null: lista vacía, nada descartado', () => {
+    expect(normalizarPropuestas(undefined)).toEqual({ propuestas: [], descartadas: 0 });
+    expect(normalizarPropuestas(null)).toEqual({ propuestas: [], descartadas: 0 });
+  });
+
+  test('algo que no es lista: lista vacía y una descartada', () => {
+    expect(normalizarPropuestas({ a: 1 })).toEqual({ propuestas: [], descartadas: 1 });
+  });
+
+  test('basura mezclada con una buena: sólo queda la buena y se cuenta lo descartado', () => {
+    const [b] = buena();
+    const crudo = [{ estado: 'aceptada', motivo: 5, fileId: 1 }, 'basura', null, 42, b, [], { ...b, id: 7 }, { ...b, origen: 'usuario' }, { ...b, estado: 'hecha' }, { ...b, tipo: 'otra' }, { ...b, titulo: 3 }];
+    const r = normalizarPropuestas(crudo);
+    expect(r.propuestas).toEqual([b]);
+    expect(r.descartadas).toBe(10);
+  });
+
+  test('tipos de campo mal puestos por tipo de propuesta se descartan', async () => {
+    const files = await conLigando('acetico', 'CC(=O)O');
+    const i = crearPropuestaIonizacion({ files, fileId: 'f_acetico', decisions: { acido_carboxilico: 'neutro' }, motivo: 'm', ahora: AHORA });
+    const c = crearPropuestaCriterio({ files, clave: 'ionizacion.pH', valorPropuesto: '5.0', motivo: 'm', ahora: AHORA });
+    const malas = [
+      { ...i, ph: '7.4' },
+      { ...i, decisions: { acido_carboxilico: 'omitir' } },
+      { ...i, decisions: [] },
+      { ...c, valorPropuesto: 5 },
+      { ...c, criteriosSha256AlProponer: 3 },
+      { ...c, estado: 'aceptada' }, // resuelta sin fecha de resolución
+    ];
+    expect(normalizarPropuestas(malas)).toEqual({ propuestas: [], descartadas: malas.length });
+  });
+
+  test('una propuesta repetida (mismo id) se cuenta como descartada', () => {
+    const [b] = buena();
+    expect(normalizarPropuestas([b, b])).toEqual({ propuestas: [b], descartadas: 1 });
+  });
+
+  test('importar un paquete con basura: conserva las buenas, informa las descartadas y notaDeLinaje no lanza', async () => {
+    const files = await conLigando('acetico', 'CC(=O)O');
+    const [b] = buena();
+    const paquete = JSON.parse(exportCampaignToJson({ id: 'c', name: 'c', description: '', createdAt: AHORA, updatedAt: AHORA, files, messages: [] }));
+    paquete.propuestas = [{ estado: 'aceptada', motivo: 5, fileId: 1 }, 'basura', null, 42, b];
+    const imp = await importCampaignFromJson(JSON.stringify(paquete));
+    expect(imp.campaign.propuestas).toEqual([b]);
+    expect(imp.propuestasDescartadas).toBe(4);
+    for (const p of imp.campaign.propuestas!) expect(() => notaDeLinaje(p)).not.toThrow();
+  });
+
+  test('importar sin basura: 0 descartadas', async () => {
+    const files = await conLigando('acetico', 'CC(=O)O');
+    const imp = await importCampaignFromJson(exportCampaignToJson({ id: 'c', name: 'c', description: '', createdAt: AHORA, updatedAt: AHORA, files, messages: [] }));
+    expect(imp.propuestasDescartadas).toBe(0);
+  });
+
+  test('cargar una campaña con basura: normalizarCampanaCargada conserva las buenas e informa', async () => {
+    const files = await conLigando('acetico', 'CC(=O)O');
+    const [b] = buena();
+    const r = normalizarCampanaCargada({
+      id: 'c', name: 'c', description: '', createdAt: AHORA, updatedAt: AHORA, files, messages: [],
+      propuestas: ['basura', b, 42] as never,
+    });
+    expect(r.campaign.propuestas).toEqual([b]);
+    expect(r.propuestasDescartadas).toBe(2);
   });
 });
 

@@ -407,6 +407,13 @@ export function aceptarPropuestaIonizacion(
   }
   const vigencia = revalidar(p, files);
   if (!vigencia.vigente) return aInvalida(p, vigencia.motivo, ahora);
+  if (declaracionConfirmada.ph !== p.ph) {
+    return aInvalida(
+      p,
+      `la declaración confirmada es a pH ${declaracionConfirmada.ph} y la propuesta era a pH ${p.ph}: no corresponde a lo que se propuso.`,
+      ahora
+    );
+  }
   const tipos = new Set<string>([...Object.keys(p.decisions), ...Object.keys(declaracionConfirmada.decisions)]);
   const modificada = [...tipos].some(
     (t) =>
@@ -445,4 +452,65 @@ export function notaDeLinaje(p: Propuesta): string {
     default:
       return `${inicio}; pendiente de confirmación del usuario.`;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Carga e importación
+
+const TIPOS = new Set<string>(['ionizacion', 'criterio', 'regla']);
+const ESTADOS = new Set<string>(['pendiente', 'aceptada', 'rechazada', 'invalida']);
+const ESTADOS_DE_GRUPO = new Set<string>(['protonado', 'desprotonado', 'neutro']);
+
+const esTexto = (v: unknown): v is string => typeof v === 'string';
+const esTextoOAusente = (v: unknown): boolean => v === undefined || typeof v === 'string';
+const esObjeto = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+function estaBienFormada(c: unknown): c is Propuesta {
+  if (!esObjeto(c)) return false;
+  if (!esTexto(c.id) || c.id === '') return false;
+  if (!esTexto(c.tipo) || !TIPOS.has(c.tipo)) return false;
+  if (!esTexto(c.estado) || !ESTADOS.has(c.estado)) return false;
+  if (c.origen !== 'ia' || !esTexto(c.motivo) || !esTexto(c.creadaEn)) return false;
+  if (c.criteriosSha256AlProponer !== null && !esTexto(c.criteriosSha256AlProponer)) return false;
+  if (!esTextoOAusente(c.resueltaEn) || !esTextoOAusente(c.notaResolucion)) return false;
+  // Una propuesta resuelta tiene que decir cuándo; las pendientes no.
+  if (c.estado !== 'pendiente' && !esTexto(c.resueltaEn)) return false;
+  if (c.tipo === 'regla') return esTexto(c.titulo) && esTexto(c.queControlar) && esTexto(c.errorQueEvita);
+  if (c.tipo === 'criterio') {
+    return (
+      esTexto(c.clave) &&
+      esTexto(c.valorActual) &&
+      esTexto(c.valorPropuesto) &&
+      esTextoOAusente(c.sha256Antes) &&
+      esTextoOAusente(c.sha256Despues)
+    );
+  }
+  if (!esTexto(c.fileId) || !esTexto(c.fileName) || typeof c.ph !== 'number' || !Number.isFinite(c.ph)) return false;
+  if (c.modificadaPorUsuario !== undefined && typeof c.modificadaPorUsuario !== 'boolean') return false;
+  if (!esObjeto(c.decisions)) return false;
+  return Object.entries(c.decisions).every(([g, e]) => TIPOS_DE_GRUPO.has(g) && esTexto(e) && ESTADOS_DE_GRUPO.has(e));
+}
+
+/**
+ * Deja la lista de propuestas de una campaña cargada o importada con sólo lo bien
+ * formado. Lo demás se descarta y se cuenta, para que la interfaz lo informe: un
+ * registro con campos de otro tipo rompería la lectura del historial. Las
+ * propuestas bien formadas se conservan tal cual, también las aceptadas o
+ * rechazadas (son historial: el registro no gobierna ningún cálculo).
+ */
+export function normalizarPropuestas(crudo: unknown): { propuestas: Propuesta[]; descartadas: number } {
+  if (crudo === undefined || crudo === null) return { propuestas: [], descartadas: 0 };
+  if (!Array.isArray(crudo)) return { propuestas: [], descartadas: 1 };
+  const vistos = new Set<string>();
+  const propuestas: Propuesta[] = [];
+  let descartadas = 0;
+  for (const c of crudo) {
+    if (!estaBienFormada(c) || vistos.has(c.id)) {
+      descartadas++;
+      continue;
+    }
+    vistos.add(c.id);
+    propuestas.push(c);
+  }
+  return { propuestas, descartadas };
 }

@@ -76,3 +76,11 @@ test('una campaña guardada sin el campo abre con la lista vacía', async () => 
   const { campaigns } = await loadAllCampaigns();
   expect(campaigns.find((x) => x.id === 'camp_prop_2')!.propuestas).toEqual([]);
 });
+
+test('una campaña guardada con basura en propuestas abre con las buenas y avisa cuántas se descartaron', async () => {
+  const c = await campana('camp_prop_3', true);
+  await saveCampaign({ ...c, propuestas: ['basura', null, ...c.propuestas!, { estado: 'aceptada', motivo: 5 }] as never });
+  const r = await loadAllCampaigns();
+  expect(r.campaigns.find((x) => x.id === 'camp_prop_3')!.propuestas).toEqual(c.propuestas);
+  expect(r.propuestasDescartadas).toBe(3);
+});
