@@ -76,7 +76,7 @@ import { agregarRemarkCargaProtonacion } from '../../src/lib/interlocks';
 const PDBQT_BASE = [
   'REMARK  Name = x',
   'REMARK  SMILES = CCC(=O)O',
-  'REMARK  CHARGE_MODEL: OpenBabel-percibidas',
+  'REMARK  CHARGE_MODEL: Gasteiger',
   'REMARK  PH_TRABAJO: 7.4',
   'REMARK  PROTONATION_STATE: acido_carboxilico=desprotonado',
   'ROOT',

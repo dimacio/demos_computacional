@@ -180,7 +180,11 @@ test('de SMILES a PDBQT con ibuprofeno: REMARK del harness y lo independiente de
   });
   expect(r.pdbqtText).toMatch(/^REMARK {2}SMILES = \S+/m);
   expect(r.pdbqtText).toContain(`REMARK  CHARGE_MODEL: ${PDBQT_CHARGE_MODEL}`);
-  expect(PDBQT_CHARGE_MODEL).toBe('OpenBabel-percibidas');
+  expect(PDBQT_CHARGE_MODEL).toBe('Gasteiger');
+  // La etiqueta no viaja sin su advertencia: lo medido contra el nativo (iones, 0,31 e).
+  expect(PDBQT_CHARGE_MODEL_DESCRIPCION).toMatch(/iones/);
+  expect(PDBQT_CHARGE_MODEL_DESCRIPCION).toMatch(/0,31/);
+  expect(PDBQT_CHARGE_MODEL_DESCRIPCION).toMatch(/3\.1\.0/);
   expect(PDBQT_CHARGE_MODEL_DESCRIPCION).toMatch(/Open Babel/);
   expect(r.pdbqtText).toMatch(/^REMARK {2}PH_TRABAJO: 7\.4$/m);
   for (const palabra of ['ROOT', 'ENDROOT', 'TORSDOF']) expect(r.pdbqtText).toContain(palabra);
