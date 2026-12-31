@@ -1,0 +1,58 @@
+{
+  "program": "tblite",
+  "programVersion": "0.8.0",
+  "rdkitVersion": "2026.09.3",
+  "pythonVersion": "3.13.18",
+  "method": "GFN2-xTB",
+  "accuracy": 1.0,
+  "electronicTemperatureHartree": 0.00095,
+  "conversions": {
+    "eV_per_Eh": 27.211386245988,
+    "bohr_in_angstrom": 0.52917721067,
+    "note": "eV = Eh x 27.211386245988; bohr = Angstrom / 0.52917721067"
+  },
+  "date": "2026-12-31",
+  "regenerate": "python3 tests/fixtures/generar-referencia-xtb.py",
+  "notes": [
+    "Hilos fijados a 1 (OMP/OPENBLAS/MKL) para que la salida sea bit a bit reproducible.",
+    "Single point neutro, capa cerrada, coordenadas leidas de los .xyz escritos.",
+    "accuracy y temperatura: tblite 0.8.0 no permite leerlas del calculador (get() solo expone angular-momenta, orbital-map, shell-map). Se fijaron explicitamente con Calculator.set() a los valores por defecto que documenta el docstring de Calculator.set (accuracy 1.0; temperature 9.500e-4 Eh).",
+    "scfIterations omitido: tblite 0.8.0 no lo expone en el resultado (get('iterations') -> no disponible).",
+    "HOMO = ultimo orbital con ocupacion > 0.5; LUMO = el siguiente."
+  ],
+  "systems": {
+    "agua": {
+      "atoms": 3,
+      "charge": 0,
+      "energyHartree": -5.070369443557805,
+      "homoEv": -12.177359922037963,
+      "lumoEv": 2.476090085942686,
+      "gapEv": 14.653450007980647,
+      "homoHartree": -0.44750972302388203,
+      "lumoHartree": 0.09099463230425303,
+      "file": "agua.xyz"
+    },
+    "efavirenz": {
+      "atoms": 30,
+      "charge": 0,
+      "energyHartree": -64.33998971216656,
+      "homoEv": -11.167111150004304,
+      "lumoEv": -7.620762653804981,
+      "gapEv": 3.546348496199324,
+      "homoHartree": -0.4103837654228573,
+      "lumoHartree": -0.2800578619888788,
+      "file": "efavirenz-mmff.xyz"
+    },
+    "paracetamol": {
+      "atoms": 20,
+      "charge": 0,
+      "energyHartree": -32.780397742740455,
+      "homoEv": -10.113030759654203,
+      "lumoEv": -6.426123236187595,
+      "gapEv": 3.6869075234666084,
+      "homoHartree": -0.37164702555884127,
+      "lumoHartree": -0.2361556731471206,
+      "file": "paracetamol-mmff.xyz"
+    }
+  }
+}
