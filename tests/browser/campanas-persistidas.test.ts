@@ -180,3 +180,42 @@ test('normalizarCampanaCargada no vuelve a apartar lo ya apartado', async () => 
   expect(dosVeces.campaign.archivosRetirados).toHaveLength(1);
   expect(dosVeces.omitidos).toEqual([]); // la segunda pasada no reporta nada nuevo
 });
+
+test('harness (I-019): el archivo de criterios de la etapa anterior queda apartado y la campaña recibe el nuevo', async () => {
+  const { asegurarArchivosBase } = await import('../../src/lib/campanaBase');
+  const { DEFAULT_CRITERIA_FILENAME, NOMBRE_CRITERIOS_ETAPA_ANTERIOR } = await import('../../src/lib/criteria');
+  const viejoTexto = '[pose]\nvalor_de_la_etapa_anterior = 1.0\n';
+  const vieja: Campaign = {
+    id: 'camp_vieja_criterios',
+    name: 'Campaña vieja con criterios',
+    description: '',
+    createdAt: '2026-12-30T10:00:00.000Z',
+    updatedAt: '2026-12-30T10:00:00.000Z',
+    files: [
+      await archivo(NOMBRE_CRITERIOS_ETAPA_ANTERIOR, 'criteria', viejoTexto),
+      await archivo('ligando.smi', 'smiles', 'CCO\tetanol\n'),
+      await archivo('manual_ayuda.html', 'help_manual', '<html></html>'),
+    ],
+    messages: [],
+  };
+  await saveCampaign(vieja);
+
+  // Arranque de la app: carga (aparta) + asegurarArchivosBase (agrega el nuevo) + guarda.
+  const primera = await loadAllCampaigns();
+  const c1 = primera.campaigns.find((c) => c.id === vieja.id)!;
+  expect(c1.archivosRetirados?.map((f) => f.name)).toEqual([NOMBRE_CRITERIOS_ETAPA_ANTERIOR]);
+  const { campaign: hidratada, cambiada } = await asegurarArchivosBase(c1);
+  expect(cambiada).toBe(true);
+  await saveCampaign(hidratada);
+
+  // Autoguardado de una edición y reapertura.
+  await saveCampaign({ ...hidratada, files: hidratada.files.map((f) => ({ ...f, selectedForContext: false })) });
+  const segunda = await loadAllCampaigns();
+  const c2 = segunda.campaigns.find((c) => c.id === vieja.id)!;
+  expect(c2.files.filter((f) => f.kind === 'criteria').map((f) => f.name)).toEqual([DEFAULT_CRITERIA_FILENAME]);
+  expect(c2.archivosRetirados).toHaveLength(1);
+  expect(textoDe(c2.archivosRetirados![0])).toBe(viejoTexto);
+  expect(segunda.omittedFiles).toEqual([]); // ya estaba apartado: no es novedad
+  // La segunda hidratación no agrega otro.
+  expect((await asegurarArchivosBase(c2)).cambiada).toBe(false);
+});

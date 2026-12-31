@@ -38,9 +38,10 @@ export function bloqueDeArchivoParaPrompt(a: ArchivoParaModelo): string {
   const lineas = [
     `=== ARCHIVO: ${a.name} (id=${a.id}, tipo=${a.kind}, sha256=${a.sha256.slice(0, 12)}, origen=${a.origin}, auditoría=${a.auditVerdict}) ===`,
   ];
+  // Interlock S2: el archivo rechazado no se cita sin declarar antes sus discrepancias.
   if (a.auditDiscrepancies.length > 0) {
     lineas.push(
-      `DISCREPANCIAS DEL AUDITOR (PROHIBIDO CITAR CIFRAS DE ESTE ARCHIVO SIN DECLARARLAS PRIMERO): ${a.auditDiscrepancies.join(' | ')}`
+      `INTERLOCK S2 · DISCREPANCIAS DEL AUDITOR (PROHIBIDO CITAR CIFRAS DE ESTE ARCHIVO SIN DECLARARLAS PRIMERO): ${a.auditDiscrepancies.join(' | ')}`
     );
   }
   if (a.auditFindings.length > 0) {

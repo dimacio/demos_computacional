@@ -16,7 +16,14 @@ import {
   type RegistroIonizacion,
   type VeredictoInterlock,
 } from './harnessContenido';
-import { estructuraParaIonizacion, evaluarIonizacion, InterlockError, veredicto } from './interlocks';
+import {
+  detectIonizableGroups,
+  estructuraParaIonizacion,
+  evaluarIonizacion,
+  InterlockError,
+  veredicto,
+} from './interlocks';
+import type { IonizableGroupHit } from '../types/workspace';
 import { bytesToText } from './provenance';
 
 // Cálculos gobernados por el harness. La app llama SÓLO a estas funciones para
@@ -45,6 +52,51 @@ export function declaracionDeArchivo(file: WorkspaceFile): ProtonationDeclaratio
   if (file.declaracionIonizacion) return file.declaracionIonizacion;
   if (file.kind === 'mol3d') return leerHarnessDeMol(bytesToText(file.bytes))?.ionizacion?.declaracion;
   return undefined;
+}
+
+/** SMILES de un archivo de ligando (.smi, o la propiedad SMILES de un .mol). */
+export function smilesDeArchivo(file: WorkspaceFile): string {
+  const text = bytesToText(file.bytes);
+  if (file.kind === 'smiles') return extractSmilesFromText(text);
+  const sdfMatch = text.match(/> <SMILES>\r?\n([^\r\n]+)/);
+  if (sdfMatch) return sdfMatch[1].trim();
+  return extractSmilesFromText(text);
+}
+
+/**
+ * Lo que necesita la ventana de declaración de S1 para un archivo y una
+ * herramienta: la misma estructura que evalúa el cálculo gobernado (la
+ * minimización de un .mol usa su molfile; el resto, el SMILES), sus grupos
+ * ionizables y el pH del archivo de criterios.
+ */
+export function contextoDeclaracion(
+  file: WorkspaceFile,
+  toolId: string,
+  files: WorkspaceFile[]
+): {
+  smiles: string;
+  cargaEstructura: number;
+  grupos: IonizableGroupHit[];
+  ph: number;
+  criteriosArchivo: string | null;
+  criteriosSha256: string | null;
+  criteriosValidos: boolean;
+} {
+  const criterios = resolveCampaignCriteria(files);
+  const e =
+    toolId === 'minimize' && file.kind === 'mol3d'
+      ? estructuraParaIonizacion({ molfile: bytesToText(file.bytes) })
+      : estructuraParaIonizacion({ smiles: smilesDeArchivo(file) });
+  const ion = criterios.criteria.ionizacion;
+  return {
+    smiles: e.smiles,
+    cargaEstructura: e.cargaFormal,
+    grupos: detectIonizableGroups(e.smiles, ion.pH, { pkaMin: ion.pka_min, pkaMax: ion.pka_max }),
+    ph: ion.pH,
+    criteriosArchivo: criterios.fileName,
+    criteriosSha256: criterios.sha256,
+    criteriosValidos: criterios.valid,
+  };
 }
 
 function gobernarS1(

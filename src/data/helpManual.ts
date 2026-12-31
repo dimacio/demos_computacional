@@ -220,7 +220,61 @@ export const HELP_TOPICS: HelpTopic[] = [
         text: 'Todo lo que la app muestra sale de un motor que corre de verdad en el navegador: OpenChemLib (2D, descriptores, MMFF94) y GFN2-xTB (occjs). Si un método no corre, no aparece como botón.',
       },
     ],
-    seeAlso: ['flujo_5_pasos', 'visor_3d'],
+    seeAlso: ['flujo_5_pasos', 'visor_3d', 'harness'],
+  },
+  {
+    id: 'harness',
+    chapterId: 'herramientas',
+    chapterTitle: '4. Herramientas de cálculo',
+    title: 'Criterios de la campaña e interlocks (S1, S2, S3)',
+    keywords: ['criterios', 'toml', 'interlock', 'ionizacion', 'protonacion', 'ph', 'pka', 'carga', 'convergencia', 'bloqueo', 'harness'],
+    summary:
+      'Reglas embebidas en el programa que bloquean un cálculo si no se cumplen, y un archivo de criterios editable cuyo SHA-256 queda en cada resultado.',
+    blocks: [
+      {
+        type: 'bullets',
+        items: [
+          'Archivo de criterios: toda campaña trae «criterios.toml» en Fuentes. Hoy tiene una sola sección, [ionizacion], con pH, pka_min y pka_max. Se edita en el inspector (los comentarios se conservan); al guardar sube la versión, cambia el SHA-256 y queda una nota de linaje con el hash anterior y el nuevo.',
+          'Cada resultado de geometría 3D, minimización y energías electrónicas guarda adentro los veredictos de los interlocks con el nombre y el SHA-256 del archivo de criterios que los gobernó. Si ese hash falta, el auditor rechaza el archivo.',
+          'Si la campaña no tiene archivo de criterios, o el que tiene no es válido, esos cálculos no corren y el mensaje dice por qué.',
+        ],
+      },
+      {
+        type: 'table',
+        headers: ['Interlock', 'Qué exige', 'Qué pasa si no se cumple'],
+        rows: [
+          [
+            'S1 · Ionización declarada',
+            'Antes de geometría 3D, minimización o energías electrónicas, el estado de cada grupo ionizable (aminas, amidinas, guanidinas, ácidos carboxílicos, fosfatos, sulfonamidas ácidas, tetrazoles, fenoles con atractores) declarado al pH del archivo de criterios. La carga de los átomos dibujados tiene que ser la que implica la declaración.',
+            'El cálculo no corre. Se abre la ventana de declaración. Si la carga dibujada no coincide con la declarada, hay que dibujar la especie declarada (p. ej. C(=O)[O-] o [NH3+]) o cambiar la declaración.',
+          ],
+          [
+            'S2 · Archivo rechazado',
+            'Un archivo que el auditor rechaza no se cita sin declarar antes sus discrepancias.',
+            'El chat recibe las discrepancias junto al archivo y tiene prohibido citar sus cifras sin declararlas.',
+          ],
+          [
+            'S3 · Convergencia',
+            'MMFF94 tiene que converger y, en energías electrónicas, también el SCF de GFN2-xTB.',
+            'La herramienta falla nombrando qué no convergió y no escribe ningún número.',
+          ],
+        ],
+      },
+      {
+        type: 'bullets',
+        items: [
+          'Ventana de declaración (S1): muestra cada grupo detectado con el estado sugerido al pH de trabajo. Si el pKa aproximado del grupo cae dentro de [pka_min, pka_max], no se preselecciona nada y elegís vos. La declaración se guarda en el archivo de ligando y viaja dentro del .mol que se genera, así que minimizar ese .mol no la vuelve a pedir.',
+          'Omitir: se puede omitir la declaración escribiendo un motivo. El cálculo corre con la carga dibujada, el motivo queda escrito en el resultado y el auditor lo rechaza (y por S2 el chat lo sabe).',
+          'Si cambiás el pH en el archivo de criterios, las declaraciones hechas a otro pH dejan de valer y se vuelven a pedir.',
+          'Los pKa aproximados del catálogo de grupos son heredados de la versión anterior del programa y no tienen fuente verificada: sirven para sugerir, no deciden nada.',
+        ],
+      },
+      {
+        type: 'warn',
+        text: 'Cerrar la ventana de declaración no calcula: el programa nunca sigue en silencio con una carga que nadie declaró.',
+      },
+    ],
+    seeAlso: ['herramientas_calculo', 'trazabilidad', 'errores_comunes'],
   },
   {
     id: 'manual_rag',
@@ -261,6 +315,10 @@ export const HELP_TOPICS: HelpTopic[] = [
           ['Un archivo aparece con punto terracota', 'Nombre y contenido se contradicen', 'Abrí «Auditoría y linaje» y revisá los hallazgos del auditor.'],
           ['No veo la molécula en el visor 3D', 'Cámara alejada', 'Hacé clic en «Encuadrar molécula» abajo del visor 3D.'],
           ['Quiero empezar de cero', 'Campaña modificada en el navegador', 'Botón «Campañas» arriba a la derecha → crear campaña nueva.'],
+          ['«S1: … sin estado de ionización declarado»', 'La molécula tiene grupos ionizables', 'Declarar el estado en la ventana que se abre (o dejar constancia de que se omite).'],
+          ['«S1: la estructura de entrada tiene carga formal …»', 'La especie dibujada no es la declarada', 'Dibujar la especie cargada con «Dibujar / pegar SMILES» o cambiar la declaración.'],
+          ['«S3: … no convergió»', 'MMFF94 o el SCF de GFN2-xTB no convergieron', 'No hay número para esa molécula con ese método; no se reemplaza por otro.'],
+          ['Los cálculos dicen que falta o no vale el archivo de criterios', 'criterios.toml borrado o con un error', 'Abrir criterios.toml en Fuentes y corregirlo, o «Restaurar base» y guardar.'],
         ],
       },
     ],
@@ -288,6 +346,8 @@ export const HELP_TOPICS: HelpTopic[] = [
           ['SMILES', 'Fórmula química en una línea de texto (ej. c1ccccc1 = benceno).'],
           ['cLogP / TPSA', 'Lipofilia calculada y área superficial polar topológica (Å²).'],
           ['SHA-256', 'Huella digital del archivo: cambia si se altera aunque sea un solo byte.'],
+          ['Interlock', 'Control que bloquea un cálculo si no se cumple su regla (S1, S2, S3) y dice cuál.'],
+          ['criterios.toml', 'Archivo editable con los valores que leen los interlocks; su SHA-256 queda en cada resultado.'],
         ],
       },
     ],

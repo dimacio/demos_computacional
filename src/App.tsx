@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Campaign,
   ChatMessage,
+  ProtonationDeclaration,
   ChatToolTrace,
   FileKind,
   FileOrigin,
@@ -18,13 +19,19 @@ import {
   inferFileKind,
   textToBytes,
 } from './lib/provenance';
+import { computeDescriptorsFromSmiles } from './lib/chemistry';
 import {
-  computeDescriptorsFromSmiles,
-  computeElectronicProperties,
-  extractSmilesFromText,
-  generate3DConformerMol,
-  minimizeGeometry3D,
-} from './lib/chemistry';
+  calcularElectronica,
+  calcularGeometria3D,
+  contextoDeclaracion,
+  declaracionDeArchivo,
+  minimizarGeometria,
+  smilesDeArchivo,
+} from './lib/calculos';
+import { asegurarArchivosBase, crearCampanaVacia, reemplazarArchivoCriterios } from './lib/campanaBase';
+import { InterlockError } from './lib/interlocks';
+import type { VeredictoInterlock } from './lib/harnessContenido';
+import { DeclaracionIonizacionModal, type PedidoDeclaracionIonizacion } from './components/InterlockModals';
 import { armarArchivoParaModelo } from './lib/contextoArchivos';
 import { verificarHerramientaHabilitada } from './lib/herramientas';
 import { TOOL_CATALOG, createHelpManualFile } from './data/herramientas-catalogo';
@@ -54,29 +61,12 @@ function sanitizeBaseName(name: string): string {
     .slice(0, 36) || 'ligando';
 }
 
-/** Campaña nueva: sólo el manual de ayuda precargado. */
-async function crearCampanaVacia(name: string, description: string): Promise<Campaign> {
-  const now = new Date().toISOString();
-  const manualFile = await createHelpManualFile(now);
-  return {
-    id: `camp_${Date.now()}`,
-    name,
-    description,
-    createdAt: now,
-    updatedAt: now,
-    files: [manualFile],
-    messages: [
-      {
-        id: `msg_${Date.now()}`,
-        role: 'assistant',
-        content:
-          'Campaña nueva creada con `manual_ayuda.html` listo en Fuentes. Podés subir tus archivos (`.smi`, `.mol`), descargar un compuesto de **PubChem** o usar **Dibujar / pegar SMILES** en el panel derecho.',
-        createdAt: now,
-        contextFileIds: [manualFile.id],
-        contextFileNames: [manualFile.name],
-      },
-    ],
-  };
+/** Resumen de los veredictos del harness para el linaje del archivo de salida. */
+function notaVeredictos(veredictos: VeredictoInterlock[]): string {
+  const sha = veredictos[0]?.criteriosSha256;
+  return `Harness: ${veredictos.map((v) => `${v.regla} ${v.estado}`).join(', ')} · criterios ${
+    veredictos[0]?.criteriosArchivo ?? 'sin archivo'
+  } (SHA-256 ${sha ? sha.slice(0, 12) : 'ausente'}).`;
 }
 
 export default function App() {
@@ -100,6 +90,10 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   /** Archivos de campañas viejas que la app ya no sabe mostrar (issue #19). */
   const [filesOmitted, setFilesOmitted] = useState<ArchivoOmitido[]>([]);
+  /** Interlock S1: cálculo en espera de la declaración de ionización. */
+  const [pedidoS1, setPedidoS1] = useState<
+    (PedidoDeclaracionIonizacion & { payload: ToolRunPayload; fileId: string }) | null
+  >(null);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -118,14 +112,13 @@ export default function App() {
         setFilesOmitted(omittedFiles);
       }
       if (existing.length > 0) {
-        // Las campañas guardadas tienen que tener su manual_ayuda.html en Fuentes
+        // Las campañas guardadas tienen que tener su archivo de criterios (harness,
+        // I-019; una campaña vieja trae el de la etapa anterior apartado y recibe
+        // el nuevo) y su manual_ayuda.html en Fuentes.
         const hydrated = await Promise.all(
           existing.map(async (camp) => {
-            const hasManual = camp.files.some((f) => f.kind === 'help_manual');
-            if (hasManual) return camp;
-            const nextFiles = [...camp.files, await createHelpManualFile()];
-            const updated: Campaign = { ...camp, files: nextFiles };
-            await saveCampaign(updated);
+            const { campaign: updated, cambiada } = await asegurarArchivosBase(camp);
+            if (cambiada) await saveCampaign(updated);
             return updated;
           })
         );
@@ -281,16 +274,7 @@ export default function App() {
     [activeCampaign, createWorkspaceFile, appendFileToCampaign, notify]
   );
 
-  // Extract SMILES from any ligand file in the tree
-  const resolveLigandSmiles = (file: WorkspaceFile): string => {
-    const text = bytesToText(file.bytes);
-    if (file.kind === 'smiles') return extractSmilesFromText(text);
-    const remarkMatch = text.match(/SMILES\s*=\s*(\S+)/i);
-    if (remarkMatch) return remarkMatch[1];
-    const sdfMatch = text.match(/> <SMILES>\r?\n([^\r\n]+)/);
-    if (sdfMatch) return sdfMatch[1].trim();
-    return extractSmilesFromText(text);
-  };
+  const resolveLigandSmiles = smilesDeArchivo;
 
   // Core local + AI tool executor (used by BOTH the editable-prompt right panel AND Gemini function calling!)
   const executeToolAction = useCallback(
@@ -370,7 +354,7 @@ export default function App() {
           if (!lig) throw new Error('Seleccioná un ligando para generar su confórmero 3D.');
           const smiles = resolveLigandSmiles(lig);
           const base = sanitizeBaseName(lig.name);
-          const conf = generate3DConformerMol(smiles, base);
+          const conf = calcularGeometria3D(smiles, base, { files, declaracion: declaracionDeArchivo(lig) });
           const wf = await createWorkspaceFile(
             `${base}_conf3d.mol`,
             'mol3d',
@@ -379,8 +363,12 @@ export default function App() {
             files,
             true
           );
+          wf.lineageNotes = [notaVeredictos(conf.veredictos)];
           appendFileToCampaign(wf, openOutputInInspector, 'ligand3d');
-          return { createdFile: wf, summary: `Confórmero 3D MMFF94 generado (${conf.atoms.length} átomos, con hidrógenos)` };
+          return {
+            createdFile: wf,
+            summary: `Confórmero 3D MMFF94 generado (${conf.atoms.length} átomos, con hidrógenos; carga ${conf.cargaUsada})`,
+          };
         }
 
         // 4. Minimize
@@ -388,7 +376,10 @@ export default function App() {
           const lig = pickFile(payload.ligandFileId, ['mol3d', 'smiles']);
           if (!lig) throw new Error('Seleccioná un ligando para minimizar.');
           const base = sanitizeBaseName(lig.name);
-          const minRes = minimizeGeometry3D(bytesToText(lig.bytes), lig.kind, `${base}_min`, lig.name);
+          const minRes = minimizarGeometria(bytesToText(lig.bytes), lig.kind, `${base}_min`, lig.name, {
+            files,
+            declaracion: declaracionDeArchivo(lig),
+          });
           const wf = await createWorkspaceFile(
             `${base}_minimizado.mol`,
             'mol3d',
@@ -397,6 +388,7 @@ export default function App() {
             files,
             true
           );
+          wf.lineageNotes = [notaVeredictos(minRes.veredictos)];
           appendFileToCampaign(wf, openOutputInInspector, 'ligand3d');
           return {
             createdFile: wf,
@@ -411,9 +403,13 @@ export default function App() {
           const smiles = resolveLigandSmiles(lig);
           const abort = new AbortController();
           electronicAbortRef.current = abort;
-          let el: Awaited<ReturnType<typeof computeElectronicProperties>>;
+          let el: Awaited<ReturnType<typeof calcularElectronica>>;
           try {
-            el = await computeElectronicProperties(smiles, { signal: abort.signal });
+            el = await calcularElectronica(smiles, {
+              files,
+              declaracion: declaracionDeArchivo(lig),
+              signal: abort.signal,
+            });
           } finally {
             if (electronicAbortRef.current === abort) electronicAbortRef.current = null;
           }
@@ -426,12 +422,12 @@ export default function App() {
             files,
             true
           );
+          wf.lineageNotes = [notaVeredictos(el.harness.veredictos)];
           appendFileToCampaign(wf, openOutputInInspector);
+          // S3: calcularElectronica ya falló si el SCF no convergió; acá siempre hay convergencia.
           return {
             createdFile: wf,
-            summary: el.converged
-              ? `HOMO ${el.homoEv} eV, LUMO ${el.lumoEv} eV, Gap ${el.gapEv} eV, Dipolo ${el.dipoleDebye} D (${el.method})`
-              : `No verificable: ${el.cause}`,
+            summary: `HOMO ${el.homoEv} eV, LUMO ${el.lumoEv} eV, Gap ${el.gapEv} eV, Dipolo ${el.dipoleDebye} D (${el.method}; carga ${el.charge})`,
           };
         }
 
@@ -510,6 +506,91 @@ export default function App() {
       }
     },
     [activeCampaign, createWorkspaceFile, appendFileToCampaign]
+  );
+
+  /**
+   * Corre una herramienta desde el panel. Si el interlock S1 la bloquea por falta
+   * de declaración (o por una declaración que no vale para esta estructura), abre
+   * la ventana de declaración; al declarar, vuelve a correrla con la declaración
+   * guardada en el archivo de ligando.
+   */
+  const ejecutarDesdePanel = useCallback(
+    async (payload: ToolRunPayload) => {
+      try {
+        const res = await executeToolAction(payload);
+        notify(res.summary);
+      } catch (err) {
+        if (err instanceof InterlockError && err.regla === 'S1' && activeCampaign) {
+          const files = activeCampaign.files;
+          const lig =
+            files.find((f) => f.id === payload.ligandFileId) ??
+            files.find((f) => ['smiles', 'mol3d'].includes(f.kind) && f.selectedForContext) ??
+            files.find((f) => ['smiles', 'mol3d'].includes(f.kind));
+          if (lig) {
+            const ctx = contextoDeclaracion(lig, payload.tool.id, files);
+            if (ctx.criteriosValidos && ctx.grupos.length > 0) {
+              setPedidoS1({
+                ...ctx,
+                fileName: lig.name,
+                motivo: err.message,
+                inicial: declaracionDeArchivo(lig),
+                payload: { ...payload, ligandFileId: lig.id },
+                fileId: lig.id,
+              });
+              return;
+            }
+          }
+        }
+        notify(err instanceof Error ? err.message : 'Error al ejecutar herramienta.');
+      }
+    },
+    [activeCampaign, executeToolAction, notify]
+  );
+
+  const handleDeclararIonizacion = useCallback(
+    async (decl: ProtonationDeclaration) => {
+      if (!activeCampaign || !pedidoS1) return;
+      const { payload, fileId, criteriosArchivo, criteriosSha256 } = pedidoS1;
+      setPedidoS1(null);
+      const nota = decl.declared
+        ? `S1: ionización declarada a pH ${decl.ph} (${Object.entries(decl.decisions)
+            .map(([t, d]) => `${t}=${d}`)
+            .join(', ')}) · criterios ${criteriosArchivo} (SHA-256 ${criteriosSha256?.slice(0, 12) ?? 'ausente'}) · ${decl.declaredAt}.`
+        : `S1: declaración omitida a pH ${decl.ph} (motivo: «${decl.bypassReason}») · ${decl.declaredAt}.`;
+      const files = activeCampaign.files.map((f) =>
+        f.id !== fileId
+          ? f
+          : { ...f, declaracionIonizacion: decl, lineageNotes: [...(f.lineageNotes ?? []), nota] }
+      );
+      updateActiveCampaign((c) => ({
+        ...c,
+        files: c.files.map((f) => (f.id === fileId ? files.find((g) => g.id === fileId) ?? f : f)),
+      }));
+      try {
+        const res = await executeToolAction(payload, files);
+        notify(res.summary);
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Error al ejecutar herramienta.');
+      }
+    },
+    [activeCampaign, pedidoS1, updateActiveCampaign, executeToolAction, notify]
+  );
+
+  const handleSaveCriteriaToml = useCallback(
+    async (texto: string) => {
+      if (!activeCampaign) return;
+      const files = await reemplazarArchivoCriterios(activeCampaign.files, texto);
+      const crit = files.find((f) => f.kind === 'criteria' && !activeCampaign.files.includes(f));
+      updateActiveCampaign((c) => ({ ...c, files }));
+      if (crit) {
+        notify(
+          crit.audit.verdict === 'acepta'
+            ? `${crit.name} guardado (v${crit.version}) · SHA-256 ${crit.sha256.slice(0, 12)}…`
+            : `${crit.name} guardado con errores de validación: los cálculos quedan bloqueados hasta corregirlo.`
+        );
+      }
+    },
+    [activeCampaign, updateActiveCampaign, notify]
   );
 
   // Chat coordinator with client-in-the-loop local chemistry function calling!
@@ -726,7 +807,10 @@ export default function App() {
   const handleImportCampaignFile = useCallback(
     async (file: File) => {
       const text = await file.text();
-      const { campaign, verifiedCount, mismatchCount, omittedFiles } = await importCampaignFromJson(text);
+      const importada = await importCampaignFromJson(text);
+      const { verifiedCount, mismatchCount, omittedFiles } = importada;
+      // Una campaña exportada antes del harness recibe el archivo de criterios (I-019).
+      const { campaign } = await asegurarArchivosBase(importada.campaign);
       if (omittedFiles.length > 0) setFilesOmitted(omittedFiles);
       await saveCampaign(campaign);
       setCampaigns((prev) => [campaign, ...prev]);
@@ -969,6 +1053,7 @@ export default function App() {
                   if (t) setActiveToolModal(t);
                 }}
                 onBackToChat={() => setCenterView('chat')}
+                onSaveCriteriaToml={handleSaveCriteriaToml}
               />
             ) : (
               <ChatPanel
@@ -994,14 +1079,7 @@ export default function App() {
               files={activeCampaign.files}
               busyToolId={busyToolId}
               onCancelTool={() => electronicAbortRef.current?.abort()}
-              onRunTool={async (payload) => {
-                try {
-                  const res = await executeToolAction(payload);
-                  notify(res.summary);
-                } catch (err) {
-                  notify(err instanceof Error ? err.message : 'Error al ejecutar herramienta.');
-                }
-              }}
+              onRunTool={ejecutarDesdePanel}
               onOpenSmilesModal={(tool) => setActiveToolModal(tool)}
             />
           </div>
@@ -1013,14 +1091,16 @@ export default function App() {
         tool={activeToolModal}
         files={activeCampaign.files}
         onClose={() => setActiveToolModal(null)}
-        onRun={async (payload) => {
-          try {
-            const res = await executeToolAction(payload);
-            notify(res.summary);
-          } catch (err) {
-            notify(err instanceof Error ? err.message : 'Error al ejecutar herramienta.');
-          }
+        onRun={ejecutarDesdePanel}
+      />
+
+      <DeclaracionIonizacionModal
+        pedido={pedidoS1}
+        onClose={() => {
+          setPedidoS1(null);
+          notify('S1: cálculo cancelado; no se declaró la ionización.');
         }}
+        onDeclarar={(decl) => void handleDeclararIonizacion(decl)}
       />
 
       <PublicDbModal
