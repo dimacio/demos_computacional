@@ -96,6 +96,33 @@ describe('ejecutarPaso', () => {
     expect((e as Error).message).toContain('descriptors');
   });
 
+  test('S3: un cálculo que no converge da PasoBloqueado sin salida ni números', async () => {
+    // Icosano (cadena de 20 carbonos, flexible): con tope de 1 iteración MMFF94 no puede converger.
+    const entrada = smiles('CCCCCCCCCCCCCCCCCCCC', 'icosano.smi');
+    const p = ejecutarPaso('geometry_3d', entrada, { tipo: 'muestra' }, { files, ahora: AHORA, parametros: { max_iteraciones: 1 } });
+    await expect(p).rejects.toBeInstanceOf(PasoBloqueado);
+    const e = (await p.catch((x: unknown) => x)) as PasoBloqueado;
+    expect(e.registro.estado).toBe('bloqueado');
+    expect(e.registro.salida).toBeUndefined();
+    expect(e.registro.veredictos).toHaveLength(1);
+    expect(e.registro.veredictos[0].regla).toBe('S3');
+    expect(e.registro.veredictos[0].estado).toBe('bloquea');
+    expect(e.registro.parametros).toEqual({ semilla: 42, max_iteraciones: 1 });
+    expect(e.causa.regla).toBe('S3');
+  });
+
+  test('sin archivo de criterios: error con la herramienta y «criterios», antes de calcular, que no es PasoBloqueado', async () => {
+    const sinCriterios = files.filter((f) => f.kind !== 'criteria');
+    for (const herramienta of ['descriptors', 'geometry_3d', 'minimize', 'electronic'] as const) {
+      const e = await ejecutarPaso(herramienta, smiles('CCO'), { tipo: 'muestra' }, { files: sinCriterios }).catch((x: unknown) => x);
+      expect(e, herramienta).toBeInstanceOf(Error);
+      expect(e, herramienta).not.toBeInstanceOf(PasoBloqueado);
+      expect(e, herramienta).not.toBeInstanceOf(InterlockError);
+      expect((e as Error).message, herramienta).toContain(herramienta);
+      expect((e as Error).message, herramienta).toContain('criterios');
+    }
+  });
+
   test('TIPOS_ADMITIDOS: los de hoy', () => {
     expect(TIPOS_ADMITIDOS).toEqual({
       descriptors: ['smiles', 'mol3d'],

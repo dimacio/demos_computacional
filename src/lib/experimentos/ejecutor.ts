@@ -9,7 +9,7 @@ import {
   minimizarGeometria,
   smilesDeArchivo,
 } from '../calculos';
-import { resolveCampaignCriteria } from '../criteria';
+import { DEFAULT_CRITERIA_FILENAME, resolveCampaignCriteria } from '../criteria';
 import type { RegistroIonizacion, VeredictoInterlock } from '../harnessContenido';
 import { InterlockError } from '../interlocks';
 import { bytesToText, computeSha256, textToBytes } from '../provenance';
@@ -112,7 +112,13 @@ export async function ejecutarPaso(
   const fecha = ctx.ahora ?? new Date().toISOString();
   const base = sanitizeBaseName(entrada.name);
   const criterios = resolveCampaignCriteria(ctx.files);
-  const refCriterios: ArchivoRef = { nombre: criterios.fileName ?? '', sha256: criterios.sha256 ?? '' };
+  // Sin archivo de criterios no hay con qué gobernar el paso ni qué registrar: no se calcula ni se registra un nombre vacío.
+  if (criterios.fileName === null || criterios.sha256 === null) {
+    throw new Error(
+      `La herramienta «${herramienta}» no puede correr: la campaña no tiene archivo de criterios (${DEFAULT_CRITERIA_FILENAME}) que gobierne el paso.`
+    );
+  }
+  const refCriterios: ArchivoRef = { nombre: criterios.fileName, sha256: criterios.sha256 };
   const entradaArchivo: ArchivoRef = { nombre: entrada.name, sha256: entrada.sha256 };
   // Valida los pedidos antes de calcular: una clave desconocida o inválida es un error, no un valor por defecto.
   const parametros = parametrosUsados(herramienta, entrada.kind, parametrosEfectivos(ctx.parametros));
