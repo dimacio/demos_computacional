@@ -21,8 +21,8 @@ import {
 } from './lib/provenance';
 import { contextoDeclaracion, declaracionDeArchivo } from './lib/calculos';
 import { ejecutarPaso, PasoBloqueado, sanitizeBaseName, TIPOS_ADMITIDOS } from './lib/experimentos/ejecutor';
-import type { IdHerramienta, PasoRegistrado } from './lib/experimentos/formato';
-import { fusionarRegistro, registrarPaso } from './lib/experimentos/registro';
+import type { IdHerramienta } from './lib/experimentos/formato';
+import { crearColaRegistro, grabarBloqueo } from './lib/experimentos/colaRegistro';
 import {
   asegurarArchivosBase,
   crearCampanaVacia,
@@ -108,7 +108,6 @@ export default function App() {
   // vigente (no de la captura de un cierre, que en el chat queda vieja), y los
   // registros se encolan para que dos pasos seguidos no partan del mismo estado.
   const campaignsRef = useRef<Campaign[]>([]);
-  const colaRegistroRef = useRef<Promise<void>>(Promise.resolve());
   const [isSendingChat, setIsSendingChat] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -232,40 +231,15 @@ export default function App() {
     []
   );
 
-  /**
-   * Agrega un paso terminado al experimento de su muestra y llama a `aplicarAlEstado`
-   * con lo que hay que aplicar a la campaña (el experimento nuevo o su versión
-   * siguiente, la lista de huellas y, si hay, el archivo de salida) para que el
-   * llamador lo ponga en el MISMO `updateActiveCampaign` que su propio cambio.
-   * Se encola: una tarea termina (y aplica) antes de que empiece la siguiente.
-   */
-  const grabarPaso = useCallback(
-    (
-      campaignId: string,
-      entrada: WorkspaceFile,
-      registro: PasoRegistrado,
-      salida: WorkspaceFile | undefined,
-      aplicarAlEstado: (aplicar: (c: Campaign) => Campaign) => void
-    ): Promise<void> => {
-      const tarea = colaRegistroRef.current.then(async () => {
-        const actual = campaignsRef.current.find((c) => c.id === campaignId);
-        if (!actual) throw new Error('No se encontró la campaña donde registrar el paso.');
-        const antes = { files: actual.files, experimentosEscritos: actual.experimentosEscritos };
-        const despues = await registrarPaso(antes, entrada, registro, new Date().toISOString());
-        const aplicar = (c: Campaign): Campaign => {
-          const fusionada = fusionarRegistro(c, antes, despues);
-          return salida && !fusionada.files.some((f) => f.id === salida.id)
-            ? { ...fusionada, files: [...fusionada.files, salida] }
-            : fusionada;
-        };
-        // La campaña vigente ya trae el registro antes de que React termine de aplicar el estado:
-        // el paso siguiente de la cola parte de él.
-        campaignsRef.current = campaignsRef.current.map((c) => (c.id === campaignId ? aplicar(c) : c));
-        aplicarAlEstado(aplicar);
-      });
-      colaRegistroRef.current = tarea.catch(() => undefined);
-      return tarea;
-    },
+  // Cola de registro de pasos (ver `colaRegistro.ts`): lee y escribe la campaña vigente en `campaignsRef`.
+  const colaRegistro = useMemo(
+    () =>
+      crearColaRegistro({
+        leer: (id) => campaignsRef.current.find((c) => c.id === id),
+        escribir: (id, aplicar) => {
+          campaignsRef.current = campaignsRef.current.map((c) => (c.id === id ? aplicar(c) : c));
+        },
+      }),
     []
   );
 
@@ -451,7 +425,7 @@ export default function App() {
           let aviso = '';
           let agregada = false;
           try {
-            await grabarPaso(activeCampaign.id, lig, paso.registro, wf, (aplicar) => {
+            await colaRegistro.grabar(activeCampaign.id, lig, paso.registro, wf, (aplicar) => {
               appendFileToCampaign(wf, openOutputInInspector, escena, aplicar);
               agregada = true;
             });
@@ -545,24 +519,31 @@ export default function App() {
           });
           // El paso bloqueado también queda en el experimento (sin números), junto con la nota de intento.
           let registrado = false;
+          let aviso: string | undefined;
           if (e instanceof PasoBloqueado) {
-            try {
-              await grabarPaso(activeCampaign.id, lig, e.registro, undefined, (aplicar) => {
-                updateActiveCampaign((c) => aplicar(conIntento(c)));
-                registrado = true;
-              });
-            } catch (errRegistro) {
-              console.error('[experimento] No se pudo grabar el paso bloqueado:', errRegistro);
-            }
+            const r = await grabarBloqueo(colaRegistro, activeCampaign.id, lig, e.registro, (aplicar) => {
+              updateActiveCampaign((c) => aplicar(conIntento(c)));
+            });
+            registrado = r.grabado;
+            if (!r.grabado) aviso = r.aviso;
           }
-          if (!registrado) updateActiveCampaign(conIntento);
+          if (!registrado) {
+            // No se pudo grabar el bloqueo en el experimento: queda dicho en el linaje y se le avisa al usuario.
+            updateActiveCampaign((c) => {
+              const con = conIntento(c);
+              return aviso
+                ? { ...con, files: con.files.map((f) => (f.id === lig.id ? { ...f, lineageNotes: [...(f.lineageNotes ?? []), aviso] } : f)) }
+                : con;
+            });
+            if (aviso) notify(aviso);
+          }
         }
         throw err;
       } finally {
         setBusyToolId(null);
       }
     },
-    [activeCampaign, createWorkspaceFile, appendFileToCampaign, updateActiveCampaign, grabarPaso]
+    [activeCampaign, createWorkspaceFile, appendFileToCampaign, updateActiveCampaign, colaRegistro, notify]
   );
 
   /**

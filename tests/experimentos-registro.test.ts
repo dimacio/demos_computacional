@@ -258,6 +258,13 @@ describe('registrarPaso', () => {
     expect(c.files.find((f) => f.id === editado.id)).toBe(editado);
     expect(c.files.some((f) => f.name === 'etanol.experimento-2.toml')).toBe(true);
     expect(c.experimentosEscritos).not.toContain(editado.sha256);
+    // Un tercer paso sigue en el mismo -2: no aparece un -3.
+    const electr = derivado('f_el3', 'etanol_electronica.json', 'electronic', '{}\n', smi);
+    const c3 = await registrarPaso(c, smi, pasoOk('electronic', smi, electr), AHORA);
+    expect(c3.files.filter((f) => f.name === 'etanol.experimento-2.toml')).toHaveLength(1);
+    expect(c3.files.find((f) => f.name === 'etanol.experimento-2.toml')!.version).toBe(2);
+    expect(c3.files.some((f) => f.name === 'etanol.experimento-3.toml')).toBe(false);
+    expect(c3.files.find((f) => f.id === editado.id)).toBe(editado);
   });
 
   test('un experimento de otra muestra con el mismo nombre no se reutiliza', async () => {
@@ -349,6 +356,15 @@ describe('fusionarRegistro', () => {
     expect(experimentos(r.files)).toHaveLength(1);
     expect(experimentos(r.files)[0].version).toBe(2);
     expect(r.experimentosEscritos).toEqual(b.experimentosEscritos);
+  });
+
+  test('no resucita un experimento que el usuario borró mientras el paso estaba en curso', async () => {
+    const a = await registrarPaso(camp([smi, conf]), smi, pasoOk('geometry_3d', smi, conf), AHORA);
+    const b = await registrarPaso(a, conf, pasoOk('minimize', conf, min), AHORA);
+    const sinExperimento = campana(a.files.filter((f) => f.kind !== 'experiment'), a.experimentosEscritos);
+    const r = fusionarRegistro(sinExperimento, a, b);
+    expect(experimentos(r.files)).toEqual([]);
+    expect(r.files.map((f) => f.name)).toEqual(['etanol.smi', 'etanol_conf3d.mol']);
   });
 
   test('aplicarlo dos veces no duplica huellas ni archivos', async () => {

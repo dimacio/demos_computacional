@@ -199,13 +199,17 @@ export async function registrarPaso(
  * `antes` (la campaña de la que partió): cada archivo nuevo o distinto se
  * agrega o reemplaza por id, y las huellas nuevas se suman a las que ya tenga.
  * Sirve para aplicar el resultado dentro de un único `updateActiveCampaign`
- * sin pisar lo que otro gesto haya cambiado mientras se calculaba el hash.
+ * sin pisar lo que otro gesto haya cambiado mientras se calculaba el hash, y sin
+ * volver a poner un archivo que el usuario borró en ese lapso.
  */
 export function fusionarRegistro(actual: Campaign, antes: CampanaRegistro, despues: CampanaRegistro): Campaign {
   const anteriores = new Map(antes.files.map((f) => [f.id, f]));
   let files = actual.files;
+  const vigentes = new Set(actual.files.map((f) => f.id));
   for (const f of despues.files) {
     if (anteriores.get(f.id) === f) continue;
+    // Un archivo que estaba en la campaña de partida y ya no está lo borró el usuario mientras se calculaba: no se resucita.
+    if (anteriores.has(f.id) && !vigentes.has(f.id)) continue;
     files = files.some((g) => g.id === f.id) ? files.map((g) => (g.id === f.id ? f : g)) : [...files, f];
   }
   const escritos = actual.experimentosEscritos ?? [];
