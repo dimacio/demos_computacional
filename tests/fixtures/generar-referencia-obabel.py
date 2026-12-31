@@ -39,6 +39,16 @@ CASOS = [
 ]
 
 
+NOTAS = [
+    "Medido en esta instalacion (openbabel-wheel 3.1.1.23, Open Babel 3.1.0): OBChargeModel.FindType('gasteiger') devuelve un modelo; modelos 'charges' disponibles: eem, eem2015ba, eem2015bm, eem2015bn, eem2015ha, eem2015hm, eem2015hn, eqeq, fromfile, gasteiger, mmff94, none, qeq, qtpie. BABEL_LIBDIR y BABEL_DATADIR no estaban definidas en el entorno; los directorios por defecto del wheel (openbabel/lib/openbabel/3.1.0 y openbabel/share/openbabel/3.1.0, con phmodel.txt) existen. Con nivel de log obWarning no se imprimio ninguna advertencia al escribir el PDBQT.",
+    "Medido: tras ReadFile + AddHydrogens, HasPartialChargesPerceived() es False y asi sigue tras escribir el PDBQT por defecto; la columna de cargas sale +0.000 en todos los atomos. Si antes de escribir se consulta atom.GetPartialCharge() (lo que dispara la percepcion de Gasteiger) HasPartialChargesPerceived() pasa a True y el mismo PDBQT sale con cargas no nulas (ibuprofeno pH 7.4: suma -1.001 en una prueba de sondeo, no reproducida en este script). Conclusion medida: con esta secuencia de llamadas el escritor PDBQT no calcula cargas por si mismo; escribe las que el OBMol ya tiene percibidas (0 si nadie las pidio). No es un fallo de plugins: el modelo existe y funciona.",
+    "Medido: la CLI del wheel (openbabel/bin/obabel) existe pero sin BABEL_LIBDIR no encuentra plugins ('Unable to find OpenBabel plugins') y no escribe nada; con BABEL_LIBDIR/BABEL_DATADIR apuntando a los directorios del wheel, 'obabel x.mol -opdbqt -p <pH>' da suma de cargas 0 y los mismos TORSDOF (ibuprofeno 4 a pH 7.4, 5 a pH 2.0; benceno 0). La CLI no se usa en el script; es una medicion puntual.",
+    "No inspeccionado: el codigo fuente de pdbqtformat (en el wheel solo esta el binario pdbqtformat.so), por lo que no se afirma nada sobre su implementacion mas alla de lo medido.",
+    "Medido en sondeo (no parte de este script): ComputeCharges('gasteiger') sobre ibuprofeno pH 7.4 da suma sobre todos los atomos -0.0 si no hubo consulta previa de cargas, y -1.0 (igual a la carga formal -1) si antes se llamo a atom.GetPartialCharge(); la suma de la columna PDBQT fue -0.0 y -0.996 respectivamente. Es decir, el resultado de Gasteiger explicito depende de ese estado previo del OBMol; la variante gasteigerExplicit de este script es la primera (sin consulta previa) y NO conserva la carga formal a pH 7.4. La CLI con --partialcharge gasteiger dio sumas -0.893 (ibuprofeno, pH 7.4 y 2.0 iguales) y -0.372 (benceno), distintas de las de la API.",
+    "Variante gasteigerExplicit: mismo flujo pero con OBChargeModel.FindType('gasteiger').ComputeCharges(mol) despues de AddHydrogens y antes de WriteString.",
+]
+
+
 def escribir_mol(nombre, smiles):
     m = Chem.AddHs(Chem.MolFromSmiles(smiles))
     if AllChem.EmbedMolecule(m, randomSeed=42) != 0:
@@ -49,7 +59,7 @@ def escribir_mol(nombre, smiles):
     (AQUI / nombre).write_text(Chem.MolToMolBlock(m, kekulize=True) , encoding="utf-8")
 
 
-def pdbqt_nativo(archivo, ph):
+def pdbqt_nativo(archivo, ph, gasteiger=False):
     conv = ob.OBConversion()
     conv.SetInFormat("mol")
     conv.SetOutFormat("pdbqt")
@@ -58,6 +68,10 @@ def pdbqt_nativo(archivo, ph):
         raise SystemExit("no se pudo leer " + archivo)
     mol.AddHydrogens(False, True, ph)
     carga_formal = mol.GetTotalCharge()
+    if gasteiger:
+        modelo = ob.OBChargeModel.FindType("gasteiger")
+        if modelo is None or not modelo.ComputeCharges(mol):
+            raise SystemExit("no se pudo calcular Gasteiger")
     return conv.WriteString(mol), carga_formal
 
 
@@ -69,6 +83,7 @@ def analizar(texto):
     lineas = texto.splitlines()
     return {
         "totalCharge": sum(cargas),
+        "partialCharges": cargas,
         "nTorsions": int(tors[0].split()[1]) if tors else None,
         "nAtoms": len(atomos),
         "nHeavyAtoms": sum(1 for t in tipos if t not in ("H", "HD", "HS")),
@@ -91,6 +106,16 @@ def main():
         d.update(analizar(texto))
         if archivo.startswith("ibuprofeno"):
             d["formalTotalChargeAfterAddHydrogens"] = qf
+        texto_g, _ = pdbqt_nativo(archivo, ph, gasteiger=True)
+        (AQUI / f"{clave}.nativo-gasteiger.pdbqt").write_text(texto_g, encoding="utf-8")
+        g = analizar(texto_g)
+        d["gasteigerExplicit"] = {
+            "file": f"{clave}.nativo-gasteiger.pdbqt",
+            "totalCharge": g["totalCharge"],
+            "partialCharges": g["partialCharges"],
+            "nTorsions": g["nTorsions"],
+            "nAtoms": g["nAtoms"],
+        }
         casos[clave + ".nativo.pdbqt"] = d
     ref = {
         "program": "Open Babel",
@@ -108,6 +133,7 @@ def main():
             "mol.AddHydrogens(False, True, pH)  # polaronly=False, correctForPH=True",
             "OBConversion.WriteString(mol)",
         ],
+        "notes": NOTAS,
         "regenerar": "python3 tests/fixtures/generar-referencia-obabel.py",
         "casos": casos,
     }
