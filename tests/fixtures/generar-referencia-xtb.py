@@ -20,6 +20,8 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import ase
+import ase.units as ase_units
 import rdkit
 from rdkit import Chem
 from rdkit.Chem import AllChem
@@ -30,6 +32,8 @@ HARTREE_EV = 27.211386245988
 BOHR_ANG = 0.52917721067  # bohr = Å / 0.52917721067
 ACCURACY = 1.0        # valor por defecto según el docstring de Calculator.set
 TEMPERATURA_EH = 9.500e-4  # idem (Hartree)
+# a.u. (e*bohr) -> debye, calculado con constantes de ASE: Bohr y Debye estan en e*Angstrom
+AU_A_DEBYE = ase_units.Bohr / ase_units.Debye
 
 SYSTEMS = [
     ("agua", "agua.xyz", None),
@@ -94,6 +98,7 @@ def xtb(path):
     occ = np.array(res.get("orbital-occupations"))
     ih = int(np.where(occ > 0.5)[0].max())
     homo, lumo = float(eps[ih]), float(eps[ih + 1])
+    dip = [float(v) for v in res.get("dipole")]
     return {
         "atoms": len(sim),
         "charge": 0,
@@ -103,6 +108,8 @@ def xtb(path):
         "gapEv": (lumo - homo) * HARTREE_EV,
         "homoHartree": homo,
         "lumoHartree": lumo,
+        "dipoleAu": dip,
+        "dipoleDebye": float(np.linalg.norm(dip)) * AU_A_DEBYE,
     }
 
 
@@ -123,6 +130,8 @@ def main():
         "accuracy": ACCURACY,
         "electronicTemperatureHartree": TEMPERATURA_EH,
         "conversions": {"eV_per_Eh": HARTREE_EV, "bohr_in_angstrom": BOHR_ANG,
+                        "debye_per_au_dipole": AU_A_DEBYE,
+                        "debye_per_au_dipole_source": f"ase.units.Bohr / ase.units.Debye (ASE {ase.__version__}; ambas en e*Angstrom); dipoleAu es el vector de tblite en e*bohr y dipoleDebye su norma",
                         "note": "eV = Eh x 27.211386245988; bohr = Angstrom / 0.52917721067"},
         "date": datetime.date.today().isoformat(),
         "regenerate": "python3 tests/fixtures/generar-referencia-xtb.py",
