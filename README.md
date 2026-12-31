@@ -51,4 +51,6 @@ En `docs/interaccion/bitacora.md` se registra cómo se reparte el trabajo entre 
 
 ## Licencia
 
-Todavía sin definir. Hasta que haya un archivo de licencia, el código se puede leer pero no reutilizar.
+El código propio está bajo Apache-2.0 (`LICENSE`). Los componentes de terceros y sus licencias
+están en `LICENCIAS.md`, que además fija una restricción de arquitectura: Open Babel es GPL-2.0
+con archivos mezclados, así que se carga a distancia de brazo y no se enlaza.
