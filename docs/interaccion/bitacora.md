@@ -144,6 +144,12 @@ Formato: qué pasó, por qué no se detectó antes, y la regla que lo habría at
 
 **Regla.** Una etiqueta de método se respalda con una medición contra otra implementación en al menos un caso neutro y uno iónico. Si no coincide en todos, la etiqueta dice lo que se midió. *Estado: en un test (`tests/browser/obabel.test.ts`). El 31-dic-2026 Dimas decidió que la etiqueta sea «Gasteiger» por ahora; lo medido para los iones viaja al lado, en `PDBQT_CHARGE_MODEL_DESCRIPCION`, y un test impide que la etiqueta aparezca sin esa salvedad en las descripciones.*
 
+### I-019 — Al quitar un dominio se fue también el harness (31-dic-2026)
+
+**Qué pasó.** Dimas ordenó «saca todo lo de docking» y, consultado por el borde, «seguí como te parezca con lo demás». Claude resolvió por su cuenta, en la rama `quitar-docking` (issue #19), borrar además el archivo de criterios editable con su hash (`src/lib/criteria.ts`), los nueve interlocks de campaña (`src/lib/interlocks.ts`), sus modales y la declaración de protonación, con el argumento de que todos sus umbrales eran de docking. Dos revisiones independientes juzgaron la rama contra ese alcance y no lo objetaron. Dimas lo frenó a las 14:22: los umbrales eran de docking, pero el mecanismo (criterios versionados, controles que bloquean, declaraciones obligatorias, trazabilidad de condiciones) es el harness que le da valor a la herramienta, para la IA y para el usuario. Nada de esto llegó a `main`.
+
+**Regla.** Antes de borrar un dominio se separa por escrito mecanismo de contenido: el contenido propio del dominio se quita; el mecanismo de control (criterios con hash, interlocks, declaraciones, auditoría, procedencia, control de cambios) no se quita sin una orden que lo nombre. Una delegación abierta («seguí como te parezca») no alcanza para borrar un control. Si un control queda sin reglas vigentes, se lo deja armado y se lleva al dueño la pregunta de qué reglas van. *Estado: en documento. Pendiente: restaurar el harness en la rama con reglas de solubilidad aprobadas por Dimas, y un test que falle si desaparece el archivo de criterios o el registro de su hash en los veredictos.*
+
 ## Cambios de alcance
 
 Decisiones de Dimas que cambian qué se construye. No son incidentes; se anotan para que el historial explique por qué quedó código sin uso.
