@@ -118,7 +118,7 @@ export default function App() {
         setFilesOmitted(omittedFiles);
       }
       if (existing.length > 0) {
-        // Ensure existing saved campaigns expose both criterios_campana.toml and manual_ayuda.html
+        // Las campañas guardadas tienen que tener su manual_ayuda.html en Fuentes
         const hydrated = await Promise.all(
           existing.map(async (camp) => {
             const hasManual = camp.files.some((f) => f.kind === 'help_manual');
@@ -737,7 +737,11 @@ export default function App() {
       notify(
         `Campaña restaurada: ${verifiedCount} archivos verificados${
           mismatchCount > 0 ? `, ${mismatchCount} con discrepancia de hash` : ' sin alteraciones'
-        }${omittedFiles.length > 0 ? `; ${omittedFiles.length} archivo(s) omitido(s) por ser de un tipo retirado` : ''}.`
+        }${
+          omittedFiles.length > 0
+            ? `; ${omittedFiles.length} archivo(s) quedaron apartados (tipo retirado) y se conservan sin mostrarse`
+            : ''
+        }.`
       );
     },
     [notify]
@@ -1041,19 +1045,21 @@ export default function App() {
         onImportCampaign={handleImportCampaignFile}
       />
 
-      {/* Aviso persistente: archivos de campañas viejas que esta versión no sabe mostrar (issue #19) */}
+      {/* Aviso: archivos de campañas viejas que esta versión no muestra (issue #19) */}
       {filesOmitted.length > 0 && (
         <div className="fixed bottom-4 left-4 z-50 max-w-md bg-[#ffffff] border border-[#a0523a] px-3.5 py-2.5 text-xs text-[#15130f] shadow-md space-y-1">
           <div className="flex items-start gap-2">
             <ShieldCheck className="w-4 h-4 text-[#a0523a] shrink-0 mt-0.5" />
             <div className="space-y-1">
               <div className="font-semibold text-[#a0523a]">
-                {filesOmitted.length} archivo(s) quedaron fuera de la campaña
+                {filesOmitted.length} archivo(s) apartados:{' '}
+                {Array.from(new Set(filesOmitted.map((o) => o.kind))).join(', ')}
               </div>
               <p className="text-[11px] text-[#6a665e] leading-snug">
-                Son de tipos que esta versión ya no abre (acoplamiento molecular y preparación de
-                archivos para acoplar, retirados en el issue #19). No se borraron de tu exportación:
-                simplemente no se cargan acá.
+                Son de tipos que esta versión no muestra ni usa. Siguen guardados en este navegador
+                y en lo que exportes desde acá, pero no aparecen en Fuentes, no van al chat y ninguna
+                herramienta los lee. Para abrirlos hace falta la versión anterior del programa
+                (commit 2939505).
               </p>
               <ul className="text-[11px] font-mono text-[#6a665e] max-h-24 overflow-y-auto">
                 {filesOmitted.map((o, i) => (

@@ -285,7 +285,7 @@ app.post('/api/agent', async (req, res) => {
   }
 });
 
-// Proxy to download real structures from RCSB PDB with exact URL provenance
+// Proxy to download a compound from PubChem with exact URL provenance
 app.get('/api/fetch-pubchem', async (req, res) => {
   try {
     const query = String(req.query.q || '').trim();

@@ -109,6 +109,12 @@ export interface Campaign {
   createdAt: string;
   updatedAt: string;
   files: WorkspaceFile[];
+  /**
+   * Archivos de tipos que esta versión ya no abre (quedaron de la etapa anterior,
+   * issue #19). Se guardan y se exportan tal cual, pero la app no los muestra ni
+   * los usa: no entran al chat, al auditor ni a ninguna herramienta.
+   */
+  archivosRetirados?: WorkspaceFile[];
   messages: ChatMessage[];
 }
 

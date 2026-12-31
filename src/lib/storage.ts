@@ -3,9 +3,13 @@ import { base64ToBytes, bytesToBase64, computeSha256 } from './provenance';
 
 /**
  * Tipos de archivo que la app de hoy sabe mostrar (lista blanca). Una campaña
- * guardada antes del recorte del issue #19 trae tipos que esta versión ya no abre:
- * no hay vista ni etiqueta para ellos, así que se dejan fuera al abrirla o
- * importarla y se le informa al usuario cuántos y cuáles fueron.
+ * guardada antes del recorte del issue #19 trae tipos que esta versión ya no abre.
+ *
+ * Esos archivos NO se descartan: se apartan en `campaign.archivosRetirados`, que
+ * se guarda y se exporta igual que el resto. La app no los muestra, no los manda
+ * al chat, no los audita y ninguna herramienta los toca, pero tampoco los borra:
+ * el autoguardado (cualquier gesto del usuario dispara `saveCampaign`) los
+ * conserva byte a byte, así que abrir la campaña en esta versión no pierde nada.
  */
 export const KINDS_VIGENTES: ReadonlySet<FileKind> = new Set<FileKind>([
   'smiles',
@@ -23,18 +27,59 @@ export interface ArchivoOmitido {
   kind: string;
 }
 
-/** Separa los archivos de tipos retirados de los que la app sigue entendiendo. */
-export function filtrarArchivosDeTiposRetirados(files: WorkspaceFile[]): {
-  files: WorkspaceFile[];
+/**
+ * Aparta los archivos de tipos retirados de los que la app sigue entendiendo.
+ * `yaApartados` son los que la campaña ya traía apartados de una apertura
+ * anterior: vuelven tal cual, no se duplican y no se informan de nuevo (sólo es
+ * novedad lo que esta pasada acaba de apartar).
+ */
+export function apartarArchivosRetirados(
+  files: WorkspaceFile[],
+  yaApartados: WorkspaceFile[] = []
+): { files: WorkspaceFile[]; retirados: WorkspaceFile[]; omitidos: ArchivoOmitido[] } {
+  const vigentes: WorkspaceFile[] = [];
+  const nuevosRetirados: WorkspaceFile[] = [];
+  const vistos = new Set(yaApartados.map((f) => f.id));
+  for (const f of files) {
+    if (KINDS_VIGENTES.has(f.kind)) {
+      vigentes.push(f);
+    } else if (!vistos.has(f.id)) {
+      vistos.add(f.id);
+      nuevosRetirados.push(f);
+    }
+  }
+  return {
+    files: vigentes,
+    retirados: [...yaApartados, ...nuevosRetirados],
+    omitidos: nuevosRetirados.map((f) => ({ name: f.name, kind: String(f.kind) })),
+  };
+}
+
+/**
+ * Deja una campaña lista para usar en esta versión: con los archivos retirados
+ * apartados en su propio campo. Es idempotente: pasarla dos veces no duplica ni
+ * anida nada, y la segunda pasada no reporta omitidos.
+ */
+export function normalizarCampanaCargada(campaign: Campaign): {
+  campaign: Campaign;
   omitidos: ArchivoOmitido[];
 } {
-  const vigentes: WorkspaceFile[] = [];
-  const omitidos: ArchivoOmitido[] = [];
-  for (const f of files) {
-    if (KINDS_VIGENTES.has(f.kind)) vigentes.push(f);
-    else omitidos.push({ name: f.name, kind: String(f.kind) });
-  }
-  return { files: vigentes, omitidos };
+  const { files, retirados, omitidos } = apartarArchivosRetirados(
+    campaign.files ?? [],
+    campaign.archivosRetirados ?? []
+  );
+  const normalizada: Campaign = { ...campaign, files };
+  if (retirados.length > 0) normalizada.archivosRetirados = retirados;
+  else delete normalizada.archivosRetirados;
+  return { campaign: normalizada, omitidos };
+}
+
+/** Tras un structured clone de IndexedDB los bytes pueden volver como ArrayBuffer. */
+function normalizarBytes(f: WorkspaceFile): WorkspaceFile {
+  return {
+    ...f,
+    bytes: f.bytes instanceof Uint8Array ? f.bytes : new Uint8Array(f.bytes as unknown as ArrayBuffer),
+  };
 }
 
 const DB_NAME = 'entorno_diseno_ligandos_db';
@@ -73,13 +118,14 @@ export async function loadAllCampaigns(): Promise<CampanasCargadas> {
         const omittedFiles: ArchivoOmitido[] = [];
         // Ensure bytes are proper Uint8Array instances after structured clone
         const normalized = list.map((c) => {
-          const conBytes = (c.files || []).map((f) => ({
-            ...f,
-            bytes: f.bytes instanceof Uint8Array ? f.bytes : new Uint8Array(f.bytes as unknown as ArrayBuffer),
-          }));
-          const { files, omitidos } = filtrarArchivosDeTiposRetirados(conBytes);
+          const conBytes = {
+            ...c,
+            files: (c.files || []).map(normalizarBytes),
+            archivosRetirados: (c.archivosRetirados || []).map(normalizarBytes),
+          };
+          const { campaign, omitidos } = normalizarCampanaCargada(conBytes);
           omittedFiles.push(...omitidos);
-          return { ...c, files };
+          return campaign;
         });
         normalized.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
         resolve({ campaigns: normalized, omittedFiles });
@@ -98,12 +144,46 @@ export async function saveCampaign(campaign: Campaign): Promise<void> {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       const store = tx.objectStore(STORE_NAME);
-      store.put(campaign);
+      // Red de seguridad: la app no tiene ninguna forma de borrar un archivo
+      // apartado, así que guardar una campaña que no los trae nunca puede
+      // significar «borralos». Si el registro guardado tiene apartados y el objeto
+      // que llega no, se conservan los guardados.
+      const previo = store.get(campaign.id);
+      previo.onsuccess = () => {
+        const guardado = previo.result as Campaign | undefined;
+        // Lo apartado en el registro guardado puede estar en su propio campo (ya
+        // normalizado) o todavía dentro de `files` (registro de la versión
+        // anterior): las dos formas se conservan.
+        const yaGuardados = guardado
+          ? apartarArchivosRetirados(guardado.files ?? [], guardado.archivosRetirados ?? []).retirados
+          : [];
+        const delObjeto = campaign.archivosRetirados ?? [];
+        const porId = new Map<string, WorkspaceFile>();
+        for (const f of [...yaGuardados, ...delObjeto]) porId.set(f.id, f);
+        const conservados = [...porId.values()];
+        store.put(conservados.length > 0 ? { ...campaign, archivosRetirados: conservados } : campaign);
+      };
+      previo.onerror = () => reject(previo.error);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
   } catch (err) {
     console.warn('[storage] Failed to persist campaign:', err);
+  }
+}
+
+/** Borra todas las campañas guardadas. Sólo la usan los tests del navegador. */
+export async function borrarTodasLasCampanas(): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (err) {
+    console.warn('[storage] Failed to clear campaigns:', err);
   }
 }
 
@@ -125,24 +205,35 @@ interface SerializedFile extends Omit<WorkspaceFile, 'bytes'> {
   bytesBase64: string;
 }
 
-interface SerializedCampaign extends Omit<Campaign, 'files'> {
+interface SerializedCampaign extends Omit<Campaign, 'files' | 'archivosRetirados'> {
   formatVersion: string;
   files: SerializedFile[];
+  /** Los apartados viajan en el paquete igual que el resto: exportar no pierde nada. */
+  archivosRetirados?: SerializedFile[];
+}
+
+function serializar(f: WorkspaceFile): SerializedFile {
+  const { bytes, ...rest } = f;
+  return { ...rest, bytesBase64: bytesToBase64(bytes) };
 }
 
 export function exportCampaignToJson(campaign: Campaign): string {
   const payload: SerializedCampaign = {
     ...campaign,
     formatVersion: 'entorno-ligandos-v2-byte-exact',
-    files: campaign.files.map((f) => {
-      const { bytes, ...rest } = f;
-      return {
-        ...rest,
-        bytesBase64: bytesToBase64(bytes),
-      };
-    }),
+    files: campaign.files.map(serializar),
+    archivosRetirados:
+      campaign.archivosRetirados && campaign.archivosRetirados.length > 0
+        ? campaign.archivosRetirados.map(serializar)
+        : undefined,
   };
   return JSON.stringify(payload, null, 2);
+}
+
+/** Rehidrata un archivo apartado sin tocarlo: ni se re-audita ni se le recalcula el hash. */
+function deserializarSinVerificar(sf: SerializedFile): WorkspaceFile {
+  const { bytesBase64, ...rest } = sf;
+  return { ...rest, bytes: base64ToBytes(bytesBase64) };
 }
 
 export async function importCampaignFromJson(jsonText: string): Promise<{
@@ -159,12 +250,27 @@ export async function importCampaignFromJson(jsonText: string): Promise<{
   let verifiedCount = 0;
   let mismatchCount = 0;
 
-  const { files: vigentes, omitidos } = filtrarArchivosDeTiposRetirados(
-    parsed.files as unknown as WorkspaceFile[]
-  );
+  // Los apartados del paquete vuelven tal cual; los de tipo retirado que todavía
+  // estén en `files` se apartan ahora (campaña exportada por la versión anterior).
+  const yaApartados = (parsed.archivosRetirados ?? []).map(deserializarSinVerificar);
+  const idsApartados = new Set(yaApartados.map((f) => f.id));
+  const vigentes: SerializedFile[] = [];
+  const nuevosRetirados: WorkspaceFile[] = [];
+  for (const sf of parsed.files) {
+    if (KINDS_VIGENTES.has(sf.kind)) vigentes.push(sf);
+    else if (!idsApartados.has(sf.id)) {
+      idsApartados.add(sf.id);
+      nuevosRetirados.push(deserializarSinVerificar(sf));
+    }
+  }
+  const retirados = [...yaApartados, ...nuevosRetirados];
+  // Al importar se informan TODOS los apartados, no sólo los que se apartan ahora:
+  // la campaña entra por primera vez a este navegador y el usuario tiene que saber
+  // que trae archivos que esta versión no le va a mostrar.
+  const omitidos: ArchivoOmitido[] = retirados.map((f) => ({ name: f.name, kind: String(f.kind) }));
 
   const files: WorkspaceFile[] = [];
-  for (const sf of vigentes as unknown as SerializedFile[]) {
+  for (const sf of vigentes) {
     const bytes = base64ToBytes(sf.bytesBase64);
     const recomputedHash = await computeSha256(bytes);
     const { bytesBase64: _drop, ...rest } = sf;
@@ -198,6 +304,7 @@ export async function importCampaignFromJson(jsonText: string): Promise<{
     updatedAt: new Date().toISOString(),
     files,
     messages: Array.isArray(parsed.messages) ? parsed.messages : [],
+    ...(retirados.length > 0 ? { archivosRetirados: retirados } : {}),
   };
 
   return { campaign, verifiedCount, mismatchCount, omittedFiles: omitidos };

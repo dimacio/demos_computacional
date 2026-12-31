@@ -154,6 +154,24 @@ test('exportar e importar conserva los archivos apartados, sin mostrarlos', asyn
   expect(textoDe(reabierta.archivosRetirados![0])).toBe('RESULTADO DE LA ETAPA ANTERIOR\nlinea 2\n');
 });
 
+test('guardar una campaña sin el campo no borra lo que ya estaba apartado', async () => {
+  // Red de seguridad: si alguna rama futura rearma la campaña desde cero y pierde
+  // el campo, el guardado no tiene que llevarse puestos los archivos apartados.
+  await saveCampaign(await campanaVieja('camp_vieja_6', { conManual: true }));
+  const { campaigns } = await loadAllCampaigns();
+  const c = campaigns.find((x) => x.id === 'camp_vieja_6')!;
+  expect(c.archivosRetirados).toHaveLength(1);
+
+  const sinCampo: Campaign = { ...c };
+  delete sinCampo.archivosRetirados;
+  await saveCampaign(sinCampo);
+
+  const { campaigns: despues } = await loadAllCampaigns();
+  const c2 = despues.find((x) => x.id === 'camp_vieja_6')!;
+  expect(c2.archivosRetirados).toHaveLength(1);
+  expect(textoDe(c2.archivosRetirados![0])).toBe('RESULTADO DE LA ETAPA ANTERIOR\nlinea 2\n');
+});
+
 test('normalizarCampanaCargada no vuelve a apartar lo ya apartado', async () => {
   const c = await campanaVieja('camp_vieja_5', { conManual: true });
   const unaVez = normalizarCampanaCargada(c);

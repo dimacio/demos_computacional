@@ -150,7 +150,7 @@ export const FileTreePanel: React.FC<FileTreePanelProps> = ({
             className="flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs bg-[#f3f1e8] border border-[#e2dfd5] text-[#15130f] hover:border-[#684d5e] transition-colors whitespace-nowrap"
           >
             <Globe className="w-3.5 h-3.5 text-[#6a665e] shrink-0" />
-            PDB / PubChem
+            PubChem
           </button>
         </div>
 
