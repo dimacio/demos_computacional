@@ -1,5 +1,7 @@
 import { AuditReport, FileKind, ProvenanceNumber, Verdict, WorkspaceFile } from '../types/workspace';
 import { buildHelpPlainTextForRag } from '../data/helpManual';
+import { parseCriteriaToml } from './criteria';
+import { discrepanciasDelHarness, leerHarnessDeJson, leerHarnessDeMol } from './harnessContenido';
 
 const textDecoder = new TextDecoder('utf-8', { fatal: false });
 const textEncoder = new TextEncoder();
@@ -183,6 +185,41 @@ export function auditFileContent(name: string, kind: FileKind, bytes: Uint8Array
     };
   }
 
+  // Archivo de criterios de la campaña (harness): se valida con el mismo parser
+  // que usan los interlocks; un error lo rechaza y bloquea los cálculos.
+  if (kind === 'criteria') {
+    const parsed = parseCriteriaToml(text);
+    const c = parsed.criteria.ionizacion;
+    findings.push(
+      `Criterios de campaña TOML (${parsed.parsedKeys.length} claves): ionizacion.pH=${c.pH} · ionizacion.pka_min=${c.pka_min} · ionizacion.pka_max=${c.pka_max}.`
+    );
+    for (const w of parsed.warnings) findings.push(`Aviso TOML: ${w}`);
+    if (!parsed.valid) {
+      discrepancies.push(...parsed.errors);
+      return { verdict: 'rechaza', findings, discrepancies };
+    }
+    return { verdict: 'acepta', findings, discrepancies };
+  }
+
+  // Salidas de cálculos gobernados: los veredictos del harness viajan en el
+  // contenido. Si falta el hash de los criterios o la ionización se omitió, se
+  // rechaza (y por S2 sus discrepancias llegan al modelo).
+  if (kind === 'mol3d' || kind === 'electronic') {
+    const h = kind === 'mol3d' ? leerHarnessDeMol(text) : leerHarnessDeJson(text);
+    if (h) {
+      findings.push(
+        `Harness: criterios ${h.criterios?.archivo || 'sin nombre'} (SHA-256 ${h.criterios?.sha256 ? h.criterios.sha256.slice(0, 12) : 'ausente'}); ${
+          (h.veredictos ?? []).map((v) => `${v.regla} ${v.estado}`).join(', ') || 'sin veredictos'
+        }${h.ionizacion ? `; carga usada ${h.ionizacion.cargaUsada}` : ''}.`
+      );
+      const d = discrepanciasDelHarness(h);
+      if (d.length > 0) {
+        discrepancies.push(...d);
+        return { verdict: 'rechaza', findings, discrepancies };
+      }
+    }
+  }
+
   return {
     verdict: 'acepta',
     findings,
@@ -192,6 +229,7 @@ export function auditFileContent(name: string, kind: FileKind, bytes: Uint8Array
 
 export function inferFileKind(fileName: string, contentPreview?: string): FileKind {
   const lower = fileName.toLowerCase();
+  if (lower.endsWith('.toml')) return 'criteria';
   if (lower.endsWith('.smi') || lower.endsWith('.smiles')) return 'smiles';
   if (lower.endsWith('.mol') || lower.endsWith('.sdf')) return 'mol3d';
   if (lower.endsWith('.html') || lower.endsWith('.htm')) return 'help_manual';

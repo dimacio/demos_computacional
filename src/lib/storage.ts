@@ -1,5 +1,6 @@
 import { Campaign, FileKind, WorkspaceFile } from '../types/workspace';
 import { base64ToBytes, bytesToBase64, computeSha256 } from './provenance';
+import { NOMBRE_CRITERIOS_ETAPA_ANTERIOR } from './criteria';
 
 /**
  * Tipos de archivo que la app de hoy sabe mostrar (lista blanca). Una campaña
@@ -19,8 +20,21 @@ export const KINDS_VIGENTES: ReadonlySet<FileKind> = new Set<FileKind>([
   'notebook_doc',
   'mindmap',
   'help_manual',
+  'criteria',
   'raw',
 ]);
+
+/**
+ * Un archivo está retirado si su tipo ya no es vigente o si es el archivo de
+ * criterios de la etapa anterior (`criterios_campana.toml`): el tipo de archivo
+ * de criterios volvió (harness, I-019), pero aquellos umbrales no los lee ningún
+ * control de hoy. Se distingue por el nombre fijo con que la versión anterior lo
+ * creaba; cualquier otro `.toml` del usuario es vigente.
+ */
+export function esArchivoRetirado(f: Pick<WorkspaceFile, 'kind' | 'name'>): boolean {
+  if (!KINDS_VIGENTES.has(f.kind)) return true;
+  return f.kind === 'criteria' && f.name.toLowerCase() === NOMBRE_CRITERIOS_ETAPA_ANTERIOR;
+}
 
 export interface ArchivoOmitido {
   name: string;
@@ -41,7 +55,7 @@ export function apartarArchivosRetirados(
   const nuevosRetirados: WorkspaceFile[] = [];
   const vistos = new Set(yaApartados.map((f) => f.id));
   for (const f of files) {
-    if (KINDS_VIGENTES.has(f.kind)) {
+    if (!esArchivoRetirado(f)) {
       vigentes.push(f);
     } else if (!vistos.has(f.id)) {
       vistos.add(f.id);
@@ -257,7 +271,7 @@ export async function importCampaignFromJson(jsonText: string): Promise<{
   const vigentes: SerializedFile[] = [];
   const nuevosRetirados: WorkspaceFile[] = [];
   for (const sf of parsed.files) {
-    if (KINDS_VIGENTES.has(sf.kind)) vigentes.push(sf);
+    if (!esArchivoRetirado(sf)) vigentes.push(sf);
     else if (!idsApartados.has(sf.id)) {
       idsApartados.add(sf.id);
       nuevosRetirados.push(deserializarSinVerificar(sf));

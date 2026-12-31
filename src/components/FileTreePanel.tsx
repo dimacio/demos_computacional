@@ -30,6 +30,7 @@ const KIND_LABELS: Record<WorkspaceFile['kind'], string> = {
   notebook_doc: 'Documento',
   mindmap: 'Mapa mental',
   help_manual: 'Manual (CHM)',
+  criteria: 'Criterios (TOML)',
   raw: 'Archivo',
 };
 

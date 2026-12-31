@@ -150,7 +150,8 @@ function exigirConvergencia(res: Mmff94Result): Mmff94Result {
   if (!res.converged) {
     throw new EngineError(
       'ocl',
-      `MMFF94 no convergió en el tope de ${res.iterationsUpperBound} iteraciones; no se escribe una geometría a medio minimizar.`
+      `MMFF94 no convergió en el tope de ${res.iterationsUpperBound} iteraciones; no se escribe una geometría a medio minimizar.`,
+      { noConvergio: true }
     );
   }
   return res;
@@ -205,6 +206,8 @@ export function generate3DConformerMol(smiles: string, title = 'Ligando_3D'): {
   atoms: Atom3D[];
   bonds: Array<[number, number, number]>;
   mmff94Energy: number;
+  /** Suma de cargas formales de la geometría que se escribió. */
+  formalCharge: number;
 } {
   const inicial = generateConformer(smiles, CONFORMER_SEED);
   const res = exigirConvergencia(minimizeMmff94(inicial.molfile));
@@ -218,6 +221,7 @@ export function generate3DConformerMol(smiles: string, title = 'Ligando_3D'): {
     atoms: out.atoms,
     bonds: out.bonds,
     mmff94Energy: Number(res.finalEnergy.toFixed(2)),
+    formalCharge: res.geometry.formalCharge,
   };
 }
 
@@ -333,6 +337,8 @@ export function minimizeGeometry3D(
   deltaEnergy: number;
   rmsdShift: number;
   iterationsUpperBound: number;
+  /** Suma de cargas formales de la geometría que se escribió. */
+  formalCharge: number;
 } {
   const sinEstructura = () => new Error(`No se pudo leer una estructura de ${sourceName}`);
   let molfile: string;
@@ -381,6 +387,7 @@ export function minimizeGeometry3D(
     deltaEnergy: Number(deltaEnergy.toFixed(3)),
     rmsdShift: Number(rmsdShift.toFixed(3)),
     iterationsUpperBound: res.iterationsUpperBound,
+    formalCharge: res.geometry.formalCharge,
   };
 }
 

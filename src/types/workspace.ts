@@ -8,6 +8,7 @@ export type FileKind =
   | 'notebook_doc'
   | 'mindmap'
   | 'help_manual'
+  | 'criteria'
   | 'raw';
 
 export interface FileOrigin {
@@ -37,6 +38,55 @@ export interface ProvenanceNumber {
   verdict: Verdict;
 }
 
+/**
+ * Grupos ionizables que reconoce el interlock S1 (detección por grafo molecular
+ * con OpenChemLib, en `lib/interlocks.ts`).
+ */
+export type IonizableGroupType =
+  | 'amina_primaria'
+  | 'amina_secundaria'
+  | 'amina_terciaria'
+  | 'amidina'
+  | 'guanidina'
+  | 'acido_carboxilico'
+  | 'fosfato'
+  | 'sulfonamida_acida'
+  | 'tetrazol'
+  | 'fenol_ewg';
+
+export type ProtonationStateChoice = 'protonado' | 'desprotonado' | 'neutro';
+
+export interface IonizableGroupHit {
+  type: IonizableGroupType;
+  label: string;
+  count: number;
+  /** pKa aproximado heredado del catálogo de 2939505 (sin fuente verificada). */
+  approxPka: number;
+  /** Estado sugerido al pH de trabajo a partir de `approxPka`. */
+  suggestedState: ProtonationStateChoice;
+  /**
+   * El pKa aproximado cae dentro de la ventana [pka_min, pka_max] del archivo de
+   * criterios: la sugerencia no alcanza y la ventana de declaración no preselecciona.
+   */
+  ambiguo: boolean;
+  note: string;
+}
+
+/**
+ * Interlock S1: estado de ionización declarado por compuesto y pH. O se declara
+ * (`declared`, con una decisión por grupo detectado) o se deja constancia de que
+ * se omite (`bypassed`, con motivo); nunca se sigue en silencio.
+ */
+export interface ProtonationDeclaration {
+  ph: number;
+  groupsDetected: IonizableGroupHit[];
+  decisions: Partial<Record<IonizableGroupType, ProtonationStateChoice>>;
+  declared: boolean;
+  bypassed?: boolean;
+  bypassReason?: string;
+  declaredAt: string;
+}
+
 export interface WorkspaceFile {
   id: string;
   name: string;
@@ -50,6 +100,8 @@ export interface WorkspaceFile {
   audit: AuditReport;
   selectedForContext: boolean;
   lineageNotes?: string[];
+  /** Declaración de ionización (S1) que hizo el usuario sobre este archivo de ligando. */
+  declaracionIonizacion?: ProtonationDeclaration;
 }
 
 export interface Atom3D {
