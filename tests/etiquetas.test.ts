@@ -18,9 +18,12 @@ const PROHIBIDAS = [
 // y .css). Un archivo futuro con otra extensión (.svg, .mjs, ...) quedaría
 // FUERA del escaneo; si aparece uno, hay que agregarlo acá.
 const EXTENSIONES_TEXTO = /\.(ts|tsx|js|jsx|css|html|json|md)$/;
-// Cantidad de hallazgos de la línea de base (ver inventario de la Tarea 0).
-// La Tarea 6 lo baja a 0 y TIENE que actualizar este valor.
-const HALLAZGOS_LINEA_BASE = 2;
+// Cantidad de hallazgos que quedan en el repo. Bajó de 2 a 0 al quitar el
+// docking (issue #19): las dos cadenas prohibidas que quedaban vivían en el
+// código de docking de `src/lib/chemistry.ts` (el SMILES de paracetamol como
+// ligando de relleno en `runLocalDocking` y el REMARK «Motor compatible» del
+// .dlg falso), y se fueron con ese código.
+const HALLAZGOS_LINEA_BASE = 0;
 
 function archivos(ruta: string): string[] {
   if (statSync(ruta).isFile()) return [ruta];
@@ -58,13 +61,10 @@ describe('etiquetas de método', () => {
   });
 
   test('control: el escaneo encuentra los hallazgos de la línea de base', () => {
-    // Tarea 6: bajar HALLAZGOS_LINEA_BASE a 0 junto con la limpieza.
     expect(hallazgos()).toHaveLength(HALLAZGOS_LINEA_BASE);
   });
 
-  // Rojo esperado hasta la Tarea 6, que quita las últimas cadenas falsas y
-  // cambia `test.fails` por `test`. Mientras tanto `npm test` sale con 0.
-  test.fails('ninguna etiqueta ni valor por defecto prohibido en src/ ni server.ts', () => {
+  test('ninguna etiqueta ni valor por defecto prohibido en src/ ni server.ts', () => {
     expect(hallazgos(), 'Cadenas prohibidas encontradas').toEqual([]);
   });
 });
