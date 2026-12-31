@@ -40,6 +40,7 @@ import type { VeredictoInterlock } from './lib/harnessContenido';
 import { DeclaracionIonizacionModal, type PedidoDeclaracionIonizacion } from './components/InterlockModals';
 import { armarArchivoParaModelo } from './lib/contextoArchivos';
 import { verificarHerramientaHabilitada } from './lib/herramientas';
+import { despacharPropuestaDelModelo } from './lib/propuestas';
 import { TOOL_CATALOG, createHelpManualFile } from './data/herramientas-catalogo';
 import {
   apartarArchivosRetirados,
@@ -700,6 +701,30 @@ export default function App() {
           const resultSteps: unknown[] = [];
 
           for (const call of data.calls as Array<{ id: string; name: string; arguments?: Record<string, unknown> }>) {
+            // Las funciones de propuesta sólo REGISTRAN: la propuesta queda pendiente en la campaña
+            // y la respuesta vuelve al modelo. No pasan por executeToolAction ni tocan los archivos.
+            const despacho = despacharPropuestaDelModelo(
+              { name: call.name, args: call.arguments ?? {} },
+              workingFiles,
+              new Date().toISOString()
+            );
+            if (despacho) {
+              updateActiveCampaign((c) => ({ ...c, propuestas: [...(c.propuestas ?? []), despacho.propuesta] }));
+              toolTraces.push({
+                toolName: call.name,
+                label: `Propuesta (${despacho.propuesta.tipo})`,
+                status: 'ok',
+                summary: despacho.respuestaAlModelo,
+              });
+              resultSteps.push({
+                type: 'function_result',
+                call_id: call.id,
+                name: call.name,
+                result: JSON.stringify({ status: despacho.propuesta.estado, summary: despacho.respuestaAlModelo }),
+              });
+              continue;
+            }
+
             const mappedToolId = fnToToolId[call.name];
             const toolDef = TOOL_CATALOG.find((t) => t.id === mappedToolId);
             if (!toolDef) {

@@ -514,3 +514,98 @@ export function normalizarPropuestas(crudo: unknown): { propuestas: Propuesta[];
   }
   return { propuestas, descartadas };
 }
+
+// ---------------------------------------------------------------------------
+// Despacho de las llamadas del modelo
+
+const FUNCIONES_QUE_PROPONEN = new Set(['proponer_ionizacion', 'proponer_criterio', 'proponer_regla']);
+
+/**
+ * Convierte la lista `[{grupo, estado}]` que manda el modelo al `Record` que
+ * espera `crearPropuestaIonizacion`. Devuelve `null` y los problemas si la lista
+ * está mal formada o repite un grupo (se tratan como propuesta inválida).
+ */
+function decisionesDeLista(lista: unknown): { decisiones: Record<string, string> | null; problemas: string[] } {
+  if (!Array.isArray(lista)) {
+    return { decisiones: null, problemas: ['«decisiones» tiene que ser una lista de {grupo, estado}.'] };
+  }
+  const decisiones: Record<string, string> = {};
+  const problemas: string[] = [];
+  const repetidos = new Set<string>();
+  lista.forEach((item, i) => {
+    if (!esObjeto(item) || typeof item.grupo !== 'string' || typeof item.estado !== 'string') {
+      problemas.push(`el elemento ${i + 1} de «decisiones» no tiene la forma {grupo, estado}.`);
+      return;
+    }
+    if (Object.prototype.hasOwnProperty.call(decisiones, item.grupo)) repetidos.add(item.grupo);
+    else decisiones[item.grupo] = item.estado;
+  });
+  if (repetidos.size > 0) {
+    problemas.push(`grupo repetido en «decisiones»: ${[...repetidos].join(', ')}.`);
+  }
+  return { decisiones: problemas.length > 0 ? null : decisiones, problemas };
+}
+
+/**
+ * Atiende una llamada del modelo a `proponer_ionizacion`, `proponer_criterio` o
+ * `proponer_regla`. SÓLO crea el registro: no recibe ni devuelve archivos, así
+ * que no puede cambiar nada de la campaña. Con cualquier otra función devuelve
+ * `null`. Nunca lanza: los argumentos mal formados dan una propuesta inválida
+ * registrada, con el motivo.
+ */
+export function despacharPropuestaDelModelo(
+  llamada: { name: string; args: Record<string, unknown> },
+  files: WorkspaceFile[],
+  ahora: string
+): { propuesta: Propuesta; respuestaAlModelo: string } | null {
+  if (!FUNCIONES_QUE_PROPONEN.has(llamada.name)) return null;
+  const args = esObjeto(llamada.args) ? llamada.args : {};
+  const problemas: string[] = [];
+  const motivo = typeof args.motivo === 'string' ? args.motivo.trim() : '';
+  if (!motivo) problemas.push('falta el motivo de la propuesta.');
+
+  let propuesta: Propuesta;
+  if (llamada.name === 'proponer_ionizacion') {
+    const lista = decisionesDeLista(args.decisiones);
+    problemas.push(...lista.problemas);
+    propuesta = crearPropuestaIonizacion({
+      files,
+      fileId: texto(args.fileId),
+      // `null` hace que el creador registre la propuesta como inválida.
+      decisions: lista.decisiones as Record<string, string>,
+      motivo,
+      ahora,
+    });
+  } else if (llamada.name === 'proponer_criterio') {
+    const v = args.valor;
+    propuesta = crearPropuestaCriterio({
+      files,
+      clave: texto(args.clave),
+      valorPropuesto: typeof v === 'number' && Number.isFinite(v) ? String(v) : texto(v),
+      motivo,
+      ahora,
+    });
+  } else {
+    propuesta = crearPropuestaRegla({
+      files,
+      titulo: texto(args.titulo),
+      queControlar: texto(args.queControlar),
+      errorQueEvita: texto(args.errorQueEvita),
+      motivo,
+      ahora,
+    });
+  }
+
+  if (problemas.length > 0) {
+    propuesta =
+      propuesta.estado === 'pendiente'
+        ? invalidar(propuesta, problemas.join(' '), ahora)
+        : { ...propuesta, notaResolucion: [...problemas, propuesta.notaResolucion ?? ''].join(' ').trim() };
+  }
+
+  const respuestaAlModelo =
+    propuesta.estado === 'pendiente'
+      ? `Propuesta registrada (id ${propuesta.id}). Queda pendiente de que el usuario la confirme; no se aplicó nada.`
+      : `Propuesta inválida, registrada (id ${propuesta.id}): ${propuesta.notaResolucion}`;
+  return { propuesta, respuestaAlModelo };
+}
