@@ -434,8 +434,8 @@ describe('S3: sin convergencia no hay número', () => {
 });
 
 describe('interlocks activos y criterios: sólo lo que corre', () => {
-  test('los interlocks activos son exactamente S1, S2 y S3', () => {
-    expect(INTERLOCKS_ACTIVOS.map((i) => i.regla)).toEqual(['S1', 'S2', 'S3']);
+  test('los interlocks activos son exactamente S1, S2, S3 y R1', () => {
+    expect(INTERLOCKS_ACTIVOS.map((i) => i.regla)).toEqual(['S1', 'S2', 'S3', 'R1']);
   });
 
   function archivosSrc(ruta: string): string[] {

@@ -67,7 +67,8 @@ export function sanitizeBaseName(name: string): string {
     .slice(0, 36) || 'ligando';
 }
 
-const MOTORES_POR_HERRAMIENTA: Record<IdHerramienta, MotorRegistrado[]> = {
+/** Librerías que intervienen en cada herramienta (lo que `R1` compara con lo registrado). */
+export const MOTORES_POR_HERRAMIENTA: Record<IdHerramienta, MotorRegistrado[]> = {
   descriptors: [MOTORES.openchemlib],
   geometry_3d: [MOTORES.openchemlib],
   minimize: [MOTORES.openchemlib],

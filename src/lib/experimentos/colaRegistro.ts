@@ -30,6 +30,18 @@ export interface ColaRegistro {
     salida: WorkspaceFile | undefined,
     aplicarAlEstado: (aplicar: Aplicar) => void
   ): Promise<void>;
+  /**
+   * Aplica el resultado de una operación que ya se calculó fuera de la cola (una
+   * repetición: salidas, experimento nuevo y su huella) en UN solo cambio de estado,
+   * por la misma vía serializada que `grabar`. `antes` es la campaña de la que partió
+   * el cálculo; sólo se aplica lo que cambió respecto de ella, sobre la campaña vigente.
+   */
+  aplicar(
+    campaignId: string,
+    antes: Pick<Campaign, 'files' | 'experimentosEscritos'>,
+    despues: Pick<Campaign, 'files' | 'experimentosEscritos'>,
+    aplicarAlEstado: (aplicar: Aplicar) => void
+  ): Promise<void>;
 }
 
 export function crearColaRegistro(
@@ -52,6 +64,16 @@ export function crearColaRegistro(
             ? { ...fusionada, files: [...fusionada.files, salida] }
             : fusionada;
         };
+        vigente.escribir(campaignId, aplicar);
+        aplicarAlEstado(aplicar);
+      });
+      cola = tarea.catch(() => undefined);
+      return tarea;
+    },
+    aplicar(campaignId, antes, despues, aplicarAlEstado) {
+      const tarea = cola.then(() => {
+        if (!vigente.leer(campaignId)) throw new Error('No se encontró la campaña donde aplicar el resultado.');
+        const aplicar: Aplicar = (c) => fusionarRegistro(c, antes, despues);
         vigente.escribir(campaignId, aplicar);
         aplicarAlEstado(aplicar);
       });

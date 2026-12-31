@@ -9,7 +9,7 @@ import type { ProtonationDeclaration } from '../types/workspace';
 // sus discrepancias viajan al modelo (S2).
 
 /** Interlocks activos hoy (diseño 2026-12-31). S4–S9 no existen en el código hasta que tengan su control. */
-export type ReglaActiva = 'S1' | 'S2' | 'S3';
+export type ReglaActiva = 'S1' | 'S2' | 'S3' | 'R1';
 
 export type EstadoVeredicto = 'pasa' | 'bloquea' | 'omitida';
 
