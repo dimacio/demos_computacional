@@ -636,7 +636,7 @@ export function inferFileKind(fileName: string, contentPreview?: string): FileKi
   if (lower.endsWith('.json') && contentPreview) {
     if (contentPreview.includes('"center"') && contentPreview.includes('"size"')) return 'box';
     if (contentPreview.includes('"clogP"') || contentPreview.includes('"tpsa"')) return 'descriptors';
-    if (contentPreview.includes('"homoEv"') || contentPreview.includes('"lumoEv"')) return 'electronic';
+    if (contentPreview.includes('"homoEv"') || contentPreview.includes('"lumoEv"') || contentPreview.includes('"energyHartree"')) return 'electronic';
     if (contentPreview.includes('"clusters"')) return 'clusters';
     if (contentPreview.includes('"interactions"')) return 'interactions';
     if (contentPreview.includes('"ligandAtoms"') && contentPreview.includes('"residues"')) return 'contact_map';

@@ -6,13 +6,13 @@ La primera versión la generó el app builder de Google AI Studio a partir de un
 
 ## Estado: qué se puede usar y qué no
 
-**No usar todavía los números de energías electrónicas, PDBQT ni docking de esta app.** Al leer el código exportado se encontró que cinco herramientas no corrían el método que su etiqueta nombra. Dos ya se reemplazaron; tres siguen así:
+**No usar todavía los números de PDBQT ni docking de esta app.** Al leer el código exportado se encontró que cinco herramientas no corrían el método que su etiqueta nombra. Tres ya se reemplazaron; dos siguen así:
 
 | Herramienta | Lo que decía la exportación | Lo que corre hoy | Dónde |
 |---|---|---|---|
 | Geometría 3D | MMFF94 | **Reemplazado:** confórmero de OpenChemLib minimizado con MMFF94 (`ForceFieldMMFF94`) | `src/engines/ocl3d.ts` |
 | Minimizar | `MMFF94_steepest_descent_140_steps` | **Reemplazado:** MMFF94 de OpenChemLib; si no converge, falla | `src/engines/ocl3d.ts` |
-| Energías electrónicas | «GFN2-xTB proxy local» | Hückel con parámetros fijos, cortado en 42 átomos | `computeElectronicProperties` en `src/lib/chemistry.ts` |
+| Energías electrónicas | «GFN2-xTB proxy local» | **Reemplazado:** GFN2-xTB real (occjs 0.9.7) sobre la geometría MMFF94, con la carga formal de la estructura; si el SCF no converge no informa HOMO ni LUMO | `src/engines/xtb.ts` |
 | Preparar PDBQT | Cargas Gasteiger o Mulliken | Código propio; nada calcula Mulliken | `preparePdbqtFromLigand` en `src/lib/chemistry.ts` |
 | Docking | «VINA 1.2.3 (Motor compatible en navegador)» | Función de puntaje tipo Vina reescrita en TypeScript | `runLocalDocking` en `src/lib/chemistry.ts` |
 
@@ -27,7 +27,7 @@ Cada tarea entra por un pull request. Esta tabla se actualiza cuando un motor qu
 | Motor | Estado |
 |---|---|
 | Geometría 3D y MMFF94 | reemplazado; contrastado en Node contra RDKit 2026.09.3 (`tests/engines/ocl3d.test.ts`) |
-| GFN2-xTB | pendiente |
+| GFN2-xTB | reemplazado; contrastado en Node contra tblite 0.8.0 nativo en agua, efavirenz y paracetamol (`tests/engines/xtb.test.ts`). La carga en el navegador (worker) todavía no se probó en un navegador real |
 | Preparación de PDBQT | pendiente |
 | Docking | pendiente |
 

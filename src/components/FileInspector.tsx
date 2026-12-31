@@ -1257,6 +1257,23 @@ export const FileInspector: React.FC<FileInspectorProps> = ({
     if (file.kind === 'electronic') {
       try {
         const el = JSON.parse(rawText) as ElectronicProperties;
+        if (
+          el.converged !== true ||
+          el.homoEv === undefined ||
+          el.lumoEv === undefined ||
+          el.gapEv === undefined ||
+          el.dipoleDebye === undefined
+        ) {
+          return (
+            <div className="space-y-2 border border-[#a0523a] bg-[#fbf3ef] p-4">
+              <p className="text-xs font-semibold text-[#a0523a]">No verificable: sin HOMO, LUMO ni gap</p>
+              <p className="text-xs text-[#6a665e]">
+                {el.cause ??
+                  'Este archivo no trae un cálculo GFN2-xTB convergido (por ejemplo, es de una versión anterior que no corría el método que decía).'}
+              </p>
+            </div>
+          );
+        }
         return (
           <div className="space-y-4">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
@@ -1309,12 +1326,12 @@ export const FileInspector: React.FC<FileInspectorProps> = ({
 
                 <line x1={160} y1={42} x2={160} y2={108} stroke="#684d5e" strokeWidth={1.5} strokeDasharray="4 3" />
                 <text x={172} y={79} fill="#684d5e" fontSize="12" fontFamily="IBM Plex Mono, monospace">
-                  ΔE = {el.gapEv.toFixed(2)} eV (η = {el.hardnessEv.toFixed(2)} eV)
+                  ΔE = {el.gapEv.toFixed(2)} eV (η = {(el.hardnessEv ?? el.gapEv / 2).toFixed(2)} eV)
                 </text>
 
                 <line x1={60} y1={115} x2={260} y2={115} stroke="#63b4db" strokeWidth={2.5} />
                 <text x={275} y={119} fill="#15130f" fontSize="12" fontFamily="IBM Plex Mono, monospace">
-                  HOMO {el.homoEv.toFixed(2)} eV ({el.nValenceElectrons} e⁻ valencia)
+                  HOMO {el.homoEv.toFixed(2)} eV (carga {el.charge}, {el.nElectrons} e⁻)
                 </text>
               </svg>
             </div>

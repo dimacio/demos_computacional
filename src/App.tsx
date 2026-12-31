@@ -456,7 +456,7 @@ export default function App() {
           const lig = pickFile(payload.ligandFileId, ['smiles', 'mol3d', 'pdbqt']);
           if (!lig) throw new Error('Seleccioná un ligando para el cálculo electrónico.');
           const smiles = resolveLigandSmiles(lig);
-          const el = computeElectronicProperties(smiles);
+          const el = await computeElectronicProperties(smiles);
           const outName = `${sanitizeBaseName(lig.name)}_electronica.json`;
           const wf = await createWorkspaceFile(
             outName,
@@ -469,7 +469,9 @@ export default function App() {
           appendFileToCampaign(wf, openOutputInInspector);
           return {
             createdFile: wf,
-            summary: `HOMO ${el.homoEv} eV, LUMO ${el.lumoEv} eV, Gap ${el.gapEv} eV, Dipolo ${el.dipoleDebye} D`,
+            summary: el.converged
+              ? `HOMO ${el.homoEv} eV, LUMO ${el.lumoEv} eV, Gap ${el.gapEv} eV, Dipolo ${el.dipoleDebye} D (${el.method})`
+              : `No verificable: ${el.cause}`,
           };
         }
 
