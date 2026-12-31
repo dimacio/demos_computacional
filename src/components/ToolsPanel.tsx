@@ -19,6 +19,8 @@ import {
 interface ToolsPanelProps {
   files: WorkspaceFile[];
   busyToolId: string | null;
+  /** Cancela el cálculo en curso, si la herramienta lo admite (hoy: energías electrónicas). */
+  onCancelTool?: () => void;
   onRunTool: (payload: ToolRunPayload) => Promise<void>;
   onOpenSmilesModal: (tool: ToolDefinition) => void;
 }
@@ -26,6 +28,7 @@ interface ToolsPanelProps {
 export const ToolsPanel: React.FC<ToolsPanelProps> = ({
   files,
   busyToolId,
+  onCancelTool,
   onRunTool,
   onOpenSmilesModal,
 }) => {
@@ -419,6 +422,15 @@ export const ToolsPanel: React.FC<ToolsPanelProps> = ({
                           </>
                         )}
                       </button>
+                      {isBusy && tool.id === 'electronic' && onCancelTool && (
+                        <button
+                          type="button"
+                          onClick={onCancelTool}
+                          className="w-full px-3 py-1.5 text-xs font-medium border border-[#a0523a] text-[#a0523a] hover:bg-[#fbf3ef] transition-colors"
+                        >
+                          Cancelar cálculo
+                        </button>
+                      )}
                     </>
                   )}
                 </div>

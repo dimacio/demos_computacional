@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AnalogProposalData,
   Campaign,
@@ -109,6 +109,8 @@ export default function App() {
   const [editingReplicatesFile, setEditingReplicatesFile] = useState<WorkspaceFile | null>(null);
 
   const [busyToolId, setBusyToolId] = useState<string | null>(null);
+  // Cancelación del cálculo electrónico en curso (GFN2-xTB corre en un worker que se puede terminar).
+  const electronicAbortRef = useRef<AbortController | null>(null);
   const [isSendingChat, setIsSendingChat] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -456,7 +458,14 @@ export default function App() {
           const lig = pickFile(payload.ligandFileId, ['smiles', 'mol3d', 'pdbqt']);
           if (!lig) throw new Error('Seleccioná un ligando para el cálculo electrónico.');
           const smiles = resolveLigandSmiles(lig);
-          const el = await computeElectronicProperties(smiles);
+          const abort = new AbortController();
+          electronicAbortRef.current = abort;
+          let el: Awaited<ReturnType<typeof computeElectronicProperties>>;
+          try {
+            el = await computeElectronicProperties(smiles, { signal: abort.signal });
+          } finally {
+            if (electronicAbortRef.current === abort) electronicAbortRef.current = null;
+          }
           const outName = `${sanitizeBaseName(lig.name)}_electronica.json`;
           const wf = await createWorkspaceFile(
             outName,
@@ -2149,6 +2158,7 @@ export default function App() {
             <ToolsPanel
               files={activeCampaign.files}
               busyToolId={busyToolId}
+              onCancelTool={() => electronicAbortRef.current?.abort()}
               onRunTool={async (payload) => {
                 try {
                   const res = await executeToolAction(payload);

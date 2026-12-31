@@ -20,7 +20,7 @@ describe('computeElectronicProperties', () => {
     expect(el.converged).toBe(true);
     expect(el.method).toBe(XTB_METHOD);
     expect(el.verdict).toBeUndefined();
-    for (const k of CLAVES_ORBITALES) expect(typeof (el as Record<string, unknown>)[k]).toBe('number');
+    for (const k of CLAVES_ORBITALES) expect(typeof (el as unknown as Record<string, unknown>)[k]).toBe('number');
     // C2H3O2 neutro tiene 31 electrones; con carga -1, 32.
     expect(el.nElectrons).toBe(32);
     expect(el.gapEv).toBeGreaterThan(0);

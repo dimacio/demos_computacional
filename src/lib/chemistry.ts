@@ -523,17 +523,14 @@ export interface ElectronicProperties {
 const redondear = (x: number, decimales: number) => Number(x.toFixed(decimales));
 
 /**
- * Propiedades electrónicas con GFN2-xTB real (occjs): confórmero y MMFF94 de
- * OpenChemLib y punto simple xTB con la carga formal de la estructura. Si el
- * SCF no converge devuelve `converged: false` sin HOMO/LUMO; si un motor falla
- * (SMILES ilegible, elemento sin parámetros, occjs no carga) tira EngineError.
- * Nunca cae a otro método.
+ * Pasa el resultado crudo de xTB al contenido del archivo `*_electronica.json`.
+ * Pura. Si el SCF no convergió: veredicto `no_verificable`, causa, y NINGUNA de
+ * las claves homoEv/lumoEv/gapEv/dipoleDebye/hardnessEv/chemicalPotentialEv.
  */
-export async function computeElectronicProperties(smiles: string): Promise<ElectronicProperties> {
-  await registerOclResources();
-  const inicial = generateConformer(smiles, CONFORMER_SEED);
-  const g = exigirConvergencia(minimizeMmff94(inicial.molfile)).geometry;
-  const xtb = await gfn2SinglePoint(g);
+export function electronicPropertiesFromXtb(
+  xtb: Gfn2Result,
+  g: Pick<Geometry3D, 'smiles' | 'atomicNumbers'>
+): ElectronicProperties {
   const base = {
     smiles: g.smiles,
     method: xtb.method,
@@ -560,6 +557,24 @@ export async function computeElectronicProperties(smiles: string): Promise<Elect
     hardnessEv: redondear(xtb.gapEv / 2, 4),
     chemicalPotentialEv: redondear((xtb.homoEv + xtb.lumoEv) / 2, 4),
   };
+}
+
+/**
+ * Propiedades electrónicas con GFN2-xTB real (occjs): confórmero y MMFF94 de
+ * OpenChemLib y punto simple xTB con la carga formal de la estructura. Si el
+ * SCF no converge devuelve `converged: false` sin HOMO/LUMO; si un motor falla
+ * (SMILES ilegible, elemento sin parámetros, occjs no carga, cancelación) tira
+ * EngineError. Nunca cae a otro método.
+ */
+export async function computeElectronicProperties(
+  smiles: string,
+  opts: { signal?: AbortSignal } = {}
+): Promise<ElectronicProperties> {
+  await registerOclResources();
+  const inicial = generateConformer(smiles, CONFORMER_SEED);
+  const g = exigirConvergencia(minimizeMmff94(inicial.molfile)).geometry;
+  const xtb = await gfn2SinglePoint(g, { signal: opts.signal });
+  return electronicPropertiesFromXtb(xtb, g);
 }
 
 function autoDockType(element: string, isAromatic: boolean): string {
