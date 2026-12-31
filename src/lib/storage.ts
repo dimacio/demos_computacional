@@ -148,10 +148,6 @@ export async function importCampaignFromJson(jsonText: string): Promise<{
     updatedAt: new Date().toISOString(),
     files,
     messages: Array.isArray(parsed.messages) ? parsed.messages : [],
-    catalyticResidue: parsed.catalyticResidue,
-    positiveControlConfig: parsed.positiveControlConfig,
-    mdDeltaThreshold: parsed.mdDeltaThreshold,
-    seriesProtonationPolicy: parsed.seriesProtonationPolicy,
   };
 
   return { campaign, verifiedCount, mismatchCount };

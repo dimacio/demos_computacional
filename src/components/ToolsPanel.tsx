@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import { TOOL_CATALOG } from '../data/tpCampaign';
-import { PDBQT_CHARGE_MODEL, PDBQT_CHARGE_MODEL_DESCRIPCION } from '../engines/obabel';
 import { herramientasOfrecidas } from '../lib/herramientas';
 import { ToolCategory, ToolDefinition, WorkspaceFile } from '../types/workspace';
 import { ToolRunPayload } from './Modals';
@@ -14,8 +13,6 @@ import {
   Loader2,
   Play,
   RotateCcw,
-  Server,
-  Sparkles,
 } from 'lucide-react';
 
 interface ToolsPanelProps {
@@ -40,12 +37,6 @@ export const ToolsPanel: React.FC<ToolsPanelProps> = ({
   // Per-tool editable prompt state
   const [prompts, setPrompts] = useState<Record<string, string>>({});
   const [ligandFileId, setLigandFileId] = useState('');
-  const [receptorFileId, setReceptorFileId] = useState('');
-  const [boxFileId, setBoxFileId] = useState('');
-  const [dlgFileId, setDlgFileId] = useState('');
-  const [nullDlgFileId, setNullDlgFileId] = useState('');
-  const [exhaustiveness, setExhaustiveness] = useState(8);
-  const [useRawRmsdTable, setUseRawRmsdTable] = useState(false);
 
   const tools = useMemo(
     () => herramientasOfrecidas(TOOL_CATALOG).filter((t) => t.category === category),
@@ -53,12 +44,9 @@ export const ToolsPanel: React.FC<ToolsPanelProps> = ({
   );
 
   const ligandCandidates = useMemo(
-    () => files.filter((f) => ['smiles', 'mol3d', 'pdbqt'].includes(f.kind)),
+    () => files.filter((f) => ['smiles', 'mol3d'].includes(f.kind)),
     [files]
   );
-  const receptorCandidates = useMemo(() => files.filter((f) => f.kind === 'pdb'), [files]);
-  const boxCandidates = useMemo(() => files.filter((f) => f.kind === 'box'), [files]);
-  const dlgCandidates = useMemo(() => files.filter((f) => f.kind === 'dlg'), [files]);
 
   const handleToggleTool = (tool: ToolDefinition) => {
     if (expandedToolId === tool.id) {
@@ -70,186 +58,29 @@ export const ToolsPanel: React.FC<ToolsPanelProps> = ({
     setLigandFileId(
       ligandCandidates.find((f) => f.selectedForContext)?.id || ligandCandidates[0]?.id || ''
     );
-    setReceptorFileId(
-      receptorCandidates.find((f) => f.selectedForContext)?.id || receptorCandidates[0]?.id || ''
-    );
-    setBoxFileId(
-      boxCandidates.find((f) => f.name.includes('activo'))?.id || boxCandidates[0]?.id || ''
-    );
-    setDlgFileId(
-      dlgCandidates.find((f) => f.name.includes('activo'))?.id || dlgCandidates[0]?.id || ''
-    );
-    setNullDlgFileId(
-      dlgCandidates.find((f) => f.name.includes('nulo') || f.name.includes('null'))?.id ||
-        dlgCandidates[1]?.id ||
-        dlgCandidates[0]?.id ||
-        ''
-    );
-    setUseRawRmsdTable(false);
   };
 
   const renderToolInputs = (tool: ToolDefinition) => {
-    const needsLigand = [
-      'geometry_3d',
-      'minimize',
-      'electronic',
-      'descriptors',
-      'prepare_pdbqt',
-      'docking',
-      'propose_modifications',
-    ].includes(tool.id);
-    const needsReceptor = [
-      'docking',
-      'interactions',
-      'contact_map',
-      'view_site',
-      'view_boxes',
-      'external_md',
-      'external_mmgbsa',
-    ].includes(tool.id);
-    const needsBox = tool.id === 'docking';
-    const needsDlg = [
-      'read_results',
-      'interactions',
-      'contact_map',
-      'view_site',
-      'compare_null',
-      'propose_modifications',
-      'external_md',
-      'external_mmgbsa',
-    ].includes(tool.id);
-    const needsNullDlg = tool.id === 'compare_null';
-
-    if (!needsLigand && !needsReceptor && !needsBox && !needsDlg && tool.id !== 'prepare_pdbqt') {
-      return null;
-    }
+    const needsLigand = ['geometry_3d', 'minimize', 'electronic', 'descriptors'].includes(tool.id);
+    if (!needsLigand) return null;
 
     return (
       <div className="space-y-2 pt-1">
-        {needsLigand && (
-          <div>
-            <label className="block text-[11px] text-[#6a665e] mb-1">Ligando</label>
-            <select
-              value={ligandFileId}
-              onChange={(e) => setLigandFileId(e.target.value)}
-              className="w-full bg-[#ffffff] border border-[#e2dfd5] px-2 py-1.5 text-[11px] text-[#15130f] font-mono focus:outline-none focus:border-[#684d5e]"
-            >
-              {ligandCandidates.length === 0 && <option value="">Sin ligandos</option>}
-              {ligandCandidates.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-
-        {needsReceptor && (
-          <div>
-            <label className="block text-[11px] text-[#6a665e] mb-1">Receptor (.pdb)</label>
-            <select
-              value={receptorFileId}
-              onChange={(e) => setReceptorFileId(e.target.value)}
-              className="w-full bg-[#ffffff] border border-[#e2dfd5] px-2 py-1.5 text-[11px] text-[#15130f] font-mono focus:outline-none focus:border-[#684d5e]"
-            >
-              {receptorCandidates.length === 0 && <option value="">Sin receptores PDB</option>}
-              {receptorCandidates.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-
-        {needsBox && (
-          <div>
-            <label className="block text-[11px] text-[#6a665e] mb-1">Caja de docking</label>
-            <select
-              value={boxFileId}
-              onChange={(e) => setBoxFileId(e.target.value)}
-              className="w-full bg-[#ffffff] border border-[#e2dfd5] px-2 py-1.5 text-[11px] text-[#15130f] font-mono focus:outline-none focus:border-[#684d5e]"
-            >
-              {boxCandidates.length === 0 && <option value="">Sin cajas</option>}
-              {boxCandidates.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-
-        {tool.id === 'docking' && (
-          <div>
-            <label className="block text-[11px] text-[#6a665e] mb-1">Exhaustividad</label>
-            <input
-              type="number"
-              min={4}
-              max={16}
-              value={exhaustiveness}
-              onChange={(e) => setExhaustiveness(Number(e.target.value) || 8)}
-              className="w-full bg-[#ffffff] border border-[#e2dfd5] px-2 py-1.5 text-[11px] font-mono tabular-nums text-[#15130f] focus:outline-none focus:border-[#684d5e]"
-            />
-          </div>
-        )}
-
-        {tool.id === 'prepare_pdbqt' && (
-          <div>
-            <label className="block text-[11px] text-[#6a665e] mb-1">Cargas parciales: {PDBQT_CHARGE_MODEL}</label>
-            <p className="text-[11px] text-[#6a665e] leading-snug">{PDBQT_CHARGE_MODEL_DESCRIPCION}</p>
-          </div>
-        )}
-
-        {needsDlg && (
-          <div>
-            <label className="block text-[11px] text-[#6a665e] mb-1">
-              {needsNullDlg ? 'Docking sitio activo (.dlg)' : 'Archivo de docking (.dlg)'}
-            </label>
-            <select
-              value={dlgFileId}
-              onChange={(e) => setDlgFileId(e.target.value)}
-              className="w-full bg-[#ffffff] border border-[#e2dfd5] px-2 py-1.5 text-[11px] text-[#15130f] font-mono focus:outline-none focus:border-[#684d5e]"
-            >
-              {dlgCandidates.length === 0 && <option value="">Sin archivos .dlg</option>}
-              {dlgCandidates.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-
-        {tool.id === 'read_results' && (
-          <label className="flex items-start gap-2 pt-1 text-[11px] text-[#6a665e] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={useRawRmsdTable}
-              onChange={(e) => setUseRawRmsdTable(e.target.checked)}
-              className="mt-0.5 accent-[#684d5e]"
-            />
-            <span>Conservar RMSD TABLE original sin reagrupar a 1,0 Å (si el .dlg usa 2,0 Å)</span>
-          </label>
-        )}
-
-        {needsNullDlg && (
-          <div>
-            <label className="block text-[11px] text-[#6a665e] mb-1">Docking control nulo (.dlg)</label>
-            <select
-              value={nullDlgFileId}
-              onChange={(e) => setNullDlgFileId(e.target.value)}
-              className="w-full bg-[#ffffff] border border-[#e2dfd5] px-2 py-1.5 text-[11px] text-[#15130f] font-mono focus:outline-none focus:border-[#684d5e]"
-            >
-              {dlgCandidates.length === 0 && <option value="">Sin archivos .dlg</option>}
-              {dlgCandidates.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
+        <div>
+          <label className="block text-[11px] text-[#6a665e] mb-1">Ligando</label>
+          <select
+            value={ligandFileId}
+            onChange={(e) => setLigandFileId(e.target.value)}
+            className="w-full bg-[#ffffff] border border-[#e2dfd5] px-2 py-1.5 text-[11px] text-[#15130f] font-mono focus:outline-none focus:border-[#684d5e]"
+          >
+            {ligandCandidates.length === 0 && <option value="">Sin ligandos</option>}
+            {ligandCandidates.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
     );
   };
@@ -298,8 +129,6 @@ export const ToolsPanel: React.FC<ToolsPanelProps> = ({
       {/* Minimalist tools list: only tool name when collapsed; description + editable prompt + launch inline on expand */}
       <div className="flex-1 overflow-y-auto divide-y divide-[#e2dfd5]">
         {tools.map((tool) => {
-          const isHighlight = tool.id === 'propose_modifications';
-          const isExternal = tool.executionMode === 'external_orchestration';
           const isExpanded = expandedToolId === tool.id;
           const isBusy = busyToolId === tool.id;
           const currentPrompt = prompts[tool.id] ?? tool.defaultPrompt;
@@ -314,22 +143,14 @@ export const ToolsPanel: React.FC<ToolsPanelProps> = ({
                 }`}
               >
                 <div className="flex items-center gap-2 min-w-0">
-                  {isHighlight ? (
-                    <Sparkles className="w-3.5 h-3.5 text-[#684d5e] shrink-0" />
-                  ) : isExternal ? (
-                    <Server className="w-3.5 h-3.5 text-[#6a665e] shrink-0" />
-                  ) : tool.category === 'chemistry' ? (
+                  {tool.category === 'chemistry' ? (
                     <Atom className="w-3.5 h-3.5 text-[#6a665e] shrink-0" />
                   ) : (
                     <Cpu className="w-3.5 h-3.5 text-[#6a665e] shrink-0" />
                   )}
                   <span
                     className={`text-xs truncate ${
-                      isExpanded
-                        ? 'font-semibold text-[#684d5e]'
-                        : isExternal
-                        ? 'text-[#6a665e]'
-                        : 'text-[#15130f]'
+                      isExpanded ? 'font-semibold text-[#684d5e]' : 'text-[#15130f]'
                     }`}
                   >
                     {tool.name}
@@ -348,7 +169,7 @@ export const ToolsPanel: React.FC<ToolsPanelProps> = ({
                 <div className="px-3.5 pb-3.5 pt-1.5 space-y-2.5 border-t border-[#d8d5cc]">
                   <p className="text-[11px] text-[#6a665e] leading-relaxed">{tool.shortDesc}</p>
 
-                  {tool.id === 'draw_smiles' || tool.id === 'define_box' ? (
+                  {tool.id === 'draw_smiles' ? (
                     <button
                       type="button"
                       disabled={Boolean(busyToolId)}
@@ -356,7 +177,7 @@ export const ToolsPanel: React.FC<ToolsPanelProps> = ({
                       className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#684d5e] text-white hover:bg-[#553e4c] disabled:opacity-50 transition-colors"
                     >
                       <Play className="w-3 h-3" />
-                      {tool.id === 'define_box' ? 'Configurar caja (Interlock #3)' : 'Abrir editor 2D / SMILES'}
+                      Abrir editor 2D / SMILES
                     </button>
                   ) : (
                     <>
@@ -395,12 +216,6 @@ export const ToolsPanel: React.FC<ToolsPanelProps> = ({
                             tool,
                             prompt: currentPrompt,
                             ligandFileId,
-                            receptorFileId,
-                            boxFileId,
-                            dlgFileId,
-                            nullDlgFileId,
-                            exhaustiveness,
-                            useRawRmsdTable,
                           })
                         }
                         className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#684d5e] text-white hover:bg-[#553e4c] disabled:opacity-50 transition-colors"

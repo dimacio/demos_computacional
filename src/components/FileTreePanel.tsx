@@ -6,13 +6,9 @@ import {
   Search,
   Trash2,
   FileText,
-  Box,
   Atom,
   Table2,
-  Sparkles,
-  Server,
   BookOpen,
-  BarChart3,
   SlidersHorizontal,
 } from 'lucide-react';
 
@@ -30,21 +26,11 @@ interface FileTreePanelProps {
 const KIND_LABELS: Record<WorkspaceFile['kind'], string> = {
   smiles: 'SMILES',
   mol3d: '3D MOL',
-  pdb: 'Receptor PDB',
-  pdbqt: 'PDBQT',
-  box: 'Caja',
-  dlg: 'Docking DLG',
+  pdb: 'Estructura PDB',
   descriptors: 'Descriptores',
   electronic: 'Electrónica',
-  clusters: 'Clusters',
-  interactions: 'Interacciones',
-  contact_map: 'Contactos',
-  null_comparison: 'Control nulo',
-  ranking: 'Ranking',
-  analog_proposal: 'Análogos',
   notebook_doc: 'Documento',
   mindmap: 'Mapa mental',
-  external_job: 'Externo',
   help_manual: 'Manual (CHM)',
   criteria: 'Criterios TOML',
   raw: 'Archivo',
@@ -77,12 +63,8 @@ function StatusDot({ verdict }: { verdict: Verdict }) {
 
 function FileKindIcon({ kind }: { kind: WorkspaceFile['kind'] }) {
   const cls = 'w-3.5 h-3.5 text-[#6a665e] shrink-0';
-  if (kind === 'box') return <Box className={cls} />;
-  if (kind === 'smiles' || kind === 'mol3d' || kind === 'pdb' || kind === 'pdbqt') return <Atom className={cls} />;
-  if (kind === 'contact_map' || kind === 'clusters' || kind === 'descriptors') return <Table2 className={cls} />;
-  if (kind === 'ranking') return <BarChart3 className="w-3.5 h-3.5 text-[#684d5e] shrink-0" />;
-  if (kind === 'analog_proposal') return <Sparkles className="w-3.5 h-3.5 text-[#684d5e] shrink-0" />;
-  if (kind === 'external_job') return <Server className={cls} />;
+  if (kind === 'smiles' || kind === 'mol3d' || kind === 'pdb') return <Atom className={cls} />;
+  if (kind === 'descriptors') return <Table2 className={cls} />;
   if (kind === 'help_manual') return <BookOpen className="w-3.5 h-3.5 text-[#684d5e] shrink-0" />;
   if (kind === 'criteria') return <SlidersHorizontal className="w-3.5 h-3.5 text-[#684d5e] shrink-0" />;
   return <FileText className={cls} />;
@@ -102,11 +84,7 @@ export const FileTreePanel: React.FC<FileTreePanelProps> = ({
   const [filterMode, setFilterMode] = useState<'all' | 'selected' | 'alerts'>('all');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const hasInterlockAlert = (f: WorkspaceFile) =>
-    f.audit.verdict !== 'acepta' ||
-    f.interlockMetadata?.positiveControl?.valid === false ||
-    (f.interlockMetadata?.externalReplicates && !f.interlockMetadata.externalReplicates.complete) ||
-    Boolean(f.interlockMetadata?.bindingSiteCheck?.exceeds15A);
+  const hasInterlockAlert = (f: WorkspaceFile) => f.audit.verdict !== 'acepta';
 
   const selectedCount = useMemo(() => files.filter((f) => f.selectedForContext).length, [files]);
   const alertCount = useMemo(() => files.filter(hasInterlockAlert).length, [files]);
@@ -283,15 +261,7 @@ export const FileTreePanel: React.FC<FileTreePanelProps> = ({
                   </div>
                 </button>
 
-                <StatusDot
-                  verdict={
-                    file.audit.verdict === 'rechaza' ||
-                    file.interlockMetadata?.positiveControl?.valid === false ||
-                    (file.interlockMetadata?.externalReplicates && !file.interlockMetadata.externalReplicates.complete)
-                      ? 'rechaza'
-                      : file.audit.verdict
-                  }
-                />
+                <StatusDot verdict={file.audit.verdict} />
 
                 <button
                   type="button"
