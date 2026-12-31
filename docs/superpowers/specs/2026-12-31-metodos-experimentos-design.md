@@ -1,6 +1,6 @@
 # Métodos y experimentos: grabar y repetir
 
-Fecha: 31-dic-2026. Issue: #6 (reencuadrado). Estado: **pendiente de aprobación del dueño**.
+Fecha: 31-dic-2026. Issue: #6 (reencuadrado). Estado: **aprobado por el dueño** (Dimas, 31-dic-2026 17:47, «ok», a la pregunta «¿Aprobás el diseño con `smol-toml` como dependencia nueva?»).
 
 Decisiones del dueño (Dimas, 31-dic-2026, chat) que este diseño toma como dadas:
 
