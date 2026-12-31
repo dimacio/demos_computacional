@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { TOOL_CATALOG } from '../data/tpCampaign';
+import { TOOL_CATALOG } from '../data/herramientas-catalogo';
 import { herramientasOfrecidas } from '../lib/herramientas';
 import { ToolCategory, ToolDefinition, WorkspaceFile } from '../types/workspace';
 import { ToolRunPayload } from './Modals';

@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { TOOL_CATALOG } from '../src/data/tpCampaign';
+import { TOOL_CATALOG } from '../src/data/herramientas-catalogo';
 import { herramientasOfrecidas, verificarHerramientaHabilitada } from '../src/lib/herramientas';
 
 // Issue #19: el dueño enfoca el producto en solubilidad y ordena quitar todo lo

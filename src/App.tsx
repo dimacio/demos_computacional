@@ -28,7 +28,7 @@ import {
 } from './lib/chemistry';
 import { armarArchivoParaModelo } from './lib/contextoArchivos';
 import { verificarHerramientaHabilitada } from './lib/herramientas';
-import { TOOL_CATALOG, createHelpManualFile } from './data/tpCampaign';
+import { TOOL_CATALOG, createHelpManualFile } from './data/herramientas-catalogo';
 import {
   exportCampaignToJson,
   importCampaignFromJson,

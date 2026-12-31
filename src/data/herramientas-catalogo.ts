@@ -1,3 +1,8 @@
+/**
+ * Catálogo de herramientas que la app ofrece y el único archivo que precarga en
+ * una campaña nueva (el manual de ayuda). Antes era `tpCampaign.ts` y armaba la
+ * campaña de demostración del TP, que se fue en el recorte del issue #19.
+ */
 import { ToolDefinition, WorkspaceFile } from '../types/workspace';
 import { auditFileContent, computeSha256, textToBytes } from '../lib/provenance';
 import { HELP_MANUAL_FILENAME, buildStandaloneHelpHtml } from './helpManual';
@@ -23,7 +28,7 @@ export async function createHelpManualFile(now = new Date().toISOString()): Prom
 }
 
 export const TOOL_CATALOG: ToolDefinition[] = [
-  // === QUÍMICA COMPUTACIONAL (§4.2 + §4.3 + externos §7) ===
+  // === QUÍMICA COMPUTACIONAL (motores locales del navegador) ===
   {
     id: 'draw_smiles',
     name: 'Dibujar / pegar SMILES',
@@ -75,7 +80,7 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     outputHint: '*_descriptores.json',
   },
 
-  // === HERRAMIENTAS DE CUADERNO (§4.1 — sin resumen en audio) ===
+  // === HERRAMIENTAS DE CUADERNO (agentes de IA sobre las fuentes marcadas) ===
   {
     id: 'notebook_summary',
     name: 'Resumen',
