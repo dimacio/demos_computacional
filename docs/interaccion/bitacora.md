@@ -156,6 +156,12 @@ Formato: qué pasó, por qué no se detectó antes, y la regla que lo habría at
 
 **Regla.** Un texto que describe qué hace el producto (README, manual, descripción de un PR) se contrasta contra el código antes de mostrárselo al dueño, y distingue «lo impone el código» de «se lo exige el prompt al modelo». La aprobación del dueño sobre un texto no reemplaza ese contraste: él aprueba la idea, no verifica el código. *Estado: en un test (`tests/propuestas-correccion.test.ts`, «no dice que lo rechazado «no se cita» sin la salvedad de que es una regla impuesta al modelo»).*
 
+### I-021 — Se le dijo al dueño que la app «ya lee TOML» sin mirar qué TOML lee (31-dic-2026)
+
+**Qué pasó.** Al proponer TOML para métodos y experimentos (issue #6), Claude le dijo a Dimas que «la app ya lee y edita TOML conservando los comentarios, así que no suma una dependencia». Lo dijo a partir de saber que existía `parseCriteriaToml`, sin abrirlo. Al escribir el diseño lo abrió: es un lector hecho a mano que sólo entiende secciones y líneas `clave = valor`; no lee listas de tablas, que es lo que necesita un experimento. La frase era cierta para `criterios.toml` y falsa para lo que se estaba proponiendo, y con ella Dimas evaluó la propuesta. Se detectó antes de implementar; el diseño plantea la dependencia (`smol-toml`) como decisión del dueño.
+
+**Regla.** Una afirmación sobre lo que el código «ya hace», usada como argumento de una propuesta al dueño, se verifica abriendo ese código antes de decirla, y se dice con su alcance («lee este subconjunto»). Vale para el chat igual que I-020 vale para los textos escritos. *Estado: de palabra.*
+
 ## Cambios de alcance
 
 Decisiones de Dimas que cambian qué se construye. No son incidentes; se anotan para que el historial explique por qué quedó código sin uso.
