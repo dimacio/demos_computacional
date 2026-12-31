@@ -12,7 +12,13 @@ import { SmilesBuilder2D } from './SmilesBuilder2D';
 import { RichCitedText } from './RichCitedText';
 import { MindMapViewer } from './MindMapViewer';
 import { ChmHelpViewer } from './ChmHelpViewer';
-import { DEFAULT_CRITERIA_TOML, parseCriteriaToml } from '../lib/criteria';
+import {
+  DEFAULT_CRITERIA_FILENAME,
+  DEFAULT_CRITERIA_TOML,
+  esArchivoCriteriosGobernante,
+  parseCriteriaToml,
+  updateTomlKeyPreservingComments,
+} from '../lib/criteria';
 import {
   CheckCircle2,
   XCircle,
@@ -36,8 +42,8 @@ interface FileInspectorProps {
   onOpenCitation: (fileId: string, lineNumber: number, tab?: 'visual' | 'source' | 'audit') => void;
   onQuickTool: (toolId: string) => void;
   onBackToChat?: () => void;
-  /** Guarda una edición del archivo de criterios (versión + 1, hash nuevo). */
-  onSaveCriteriaToml?: (newTomlText: string) => Promise<void>;
+  /** Guarda una edición del archivo de criterios que se está viendo (versión + 1, hash nuevo). */
+  onSaveCriteriaToml?: (fileId: string, newTomlText: string) => Promise<void>;
 }
 
 /**
@@ -459,6 +465,7 @@ export const FileInspector: React.FC<FileInspectorProps> = ({
       const liveParsed = parseCriteriaToml(criteriaDraft);
       const isDirty = criteriaDraft !== rawText;
       const c = liveParsed.criteria.ionizacion;
+      const gobierna = esArchivoCriteriosGobernante(file);
       const filas: Array<[string, string]> = [
         ['ionizacion.pH', String(c.pH)],
         ['ionizacion.pka_min', String(c.pka_min)],
@@ -505,7 +512,7 @@ export const FileInspector: React.FC<FileInspectorProps> = ({
                   onClick={async () => {
                     setSavingCriteria(true);
                     try {
-                      await onSaveCriteriaToml(criteriaDraft);
+                      await onSaveCriteriaToml(file.id, criteriaDraft);
                     } finally {
                       setSavingCriteria(false);
                     }
@@ -518,6 +525,16 @@ export const FileInspector: React.FC<FileInspectorProps> = ({
               )}
             </div>
           </div>
+
+          {!gobierna && (
+            <div className="border-2 border-[#a0523a] bg-[#ffffff] p-3 text-xs flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-[#a0523a] shrink-0 mt-0.5" />
+              <div className="text-[#15130f]">
+                Este archivo no gobierna los veredictos: sólo gobierna {DEFAULT_CRITERIA_FILENAME}. Editarlo o
+                guardarlo no cambia ningún interlock.
+              </div>
+            </div>
+          )}
 
           {!liveParsed.valid && (
             <div className="border-2 border-[#a0523a] bg-[#ffffff] p-3 text-xs flex items-start gap-2.5">
@@ -557,7 +574,25 @@ export const FileInspector: React.FC<FileInspectorProps> = ({
                   <tr key={clave}>
                     <td className="px-3 py-2 font-mono text-[#15130f]">{clave}</td>
                     <td className="px-3 py-2 font-mono tabular-nums text-[#15130f]">
-                      {liveParsed.parsedKeys.includes(clave) ? valor : 'falta'}
+                      {liveParsed.parsedKeys.includes(clave) ? (
+                        <input
+                          type="number"
+                          step="0.1"
+                          defaultValue={valor}
+                          key={`${clave}_${valor}`}
+                          aria-label={`Valor de ${clave}`}
+                          onBlur={(e) => {
+                            const n = Number(e.target.value);
+                            if (!Number.isFinite(n) || String(n) === valor) return;
+                            const [sec, k] = clave.split('.');
+                            // Edita el borrador conservando los comentarios; se guarda con el botón.
+                            setCriteriaDraft((d) => updateTomlKeyPreservingComments(d, sec, k, n));
+                          }}
+                          className="w-24 bg-[#f3f1e8] border border-[#e2dfd5] px-1.5 py-0.5 text-xs font-mono focus:outline-none focus:border-[#684d5e]"
+                        />
+                      ) : (
+                        'falta'
+                      )}
                     </td>
                     <td className="px-3 py-2 text-[#6a665e]">{CONSUMIDOR_DE_CLAVE[clave]}</td>
                   </tr>
@@ -569,7 +604,12 @@ export const FileInspector: React.FC<FileInspectorProps> = ({
           <div className="bg-[#ffffff] border border-[#e2dfd5]">
             <div className="px-3.5 py-2 border-b border-[#e2dfd5] bg-[#f3f1e8] flex items-center justify-between text-[11px] font-mono text-[#6a665e]">
               <span>
-                {file.name} {isDirty ? '· (modificado sin guardar)' : '· (es el que gobierna los veredictos)'}
+                {file.name}{' '}
+                {isDirty
+                  ? '· (modificado sin guardar)'
+                  : gobierna
+                    ? '· (es el que gobierna los veredictos)'
+                    : '· (no gobierna los veredictos)'}
               </span>
               <span>{liveParsed.valid ? 'TOML válido' : `${liveParsed.errors.length} error(es)`}</span>
             </div>

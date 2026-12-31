@@ -6,7 +6,12 @@ import type {
   ProtonationDeclaration,
   ProtonationStateChoice,
 } from '../types/workspace';
-import { cargaImplicadaPorProtonacion, construirDeclaracion, construirOmision } from '../lib/interlocks';
+import {
+  cargaImplicadaPorProtonacion,
+  construirDeclaracion,
+  construirOmision,
+  discrepanciaDeDeclaracion,
+} from '../lib/interlocks';
 
 // Ventana de declaración del interlock S1 (harness, I-019). El usuario declara el
 // estado de ionización de cada grupo detectado o deja constancia, con motivo, de
@@ -60,15 +65,22 @@ export const DeclaracionIonizacionModal: React.FC<DeclaracionIonizacionModalProp
   }, [pedido]);
 
   const completa = pedido ? pedido.grupos.every((g) => Boolean(decisiones[g.type])) : false;
-  const cargaImplicada = useMemo(() => {
-    if (!pedido || !completa) return null;
-    return cargaImplicadaPorProtonacion(
-      construirDeclaracion({ ph: pedido.ph, grupos: pedido.grupos, decisiones })
-    );
+  // Mismo chequeo que el interlock S1 (grupo por grupo y carga total): una
+  // declaración que va a bloquear no se puede guardar (corrección I5).
+  const { cargaImplicada, discrepancia } = useMemo(() => {
+    if (!pedido || !completa) return { cargaImplicada: null, discrepancia: null };
+    const decl = construirDeclaracion({ ph: pedido.ph, grupos: pedido.grupos, decisiones });
+    return {
+      cargaImplicada: cargaImplicadaPorProtonacion(decl),
+      discrepancia: discrepanciaDeDeclaracion({
+        grupos: pedido.grupos,
+        cargaEstructura: pedido.cargaEstructura,
+        declaracion: decl,
+      }),
+    };
   }, [pedido, completa, decisiones]);
 
   if (!pedido) return null;
-  const coincide = cargaImplicada !== null && cargaImplicada === pedido.cargaEstructura;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#15130f]/40 p-4">
@@ -139,31 +151,33 @@ export const DeclaracionIonizacionModal: React.FC<DeclaracionIonizacionModalProp
                   </div>
                   <div className="text-[11px] text-[#6a665e]">
                     {g.ambiguo
-                      ? 'Su pKa aproximado cae dentro de la ventana [pka_min, pka_max] del archivo de criterios: no se preselecciona ningún estado.'
+                      ? 'Su pKa de catálogo cae dentro de la ventana [pka_min, pka_max] del archivo de criterios: no se preselecciona ningún estado.'
                       : `Sugerido a pH ${pedido.ph}: ${g.suggestedState}.`}{' '}
-                    {g.note}
+                    Dibujado: {(g.estadosDibujados ?? []).join(', ') || '—'}. {g.note}
                   </div>
                 </div>
               );
             })}
           </div>
 
+          <p className="text-[11px] text-[#6a665e]">
+            La sugerencia sale de un pKa de catálogo aproximado, sin fuente verificada: decidí vos.
+          </p>
+
           <div className="text-xs font-mono tabular-nums text-[#15130f]">
             Carga de la estructura: {pedido.cargaEstructura} · carga implicada por la declaración:{' '}
             {cargaImplicada ?? '—'}
           </div>
 
-          {completa && !coincide && (
+          {completa && discrepancia !== null && (
             <div className="border border-[#a0523a] bg-[#f3f1e8] p-3 flex items-start gap-2 text-xs">
               <AlertTriangle className="w-4 h-4 text-[#a0523a] shrink-0 mt-0.5" />
               <p className="text-[#15130f] leading-relaxed">
-                No coinciden: el cálculo va a quedar bloqueado. Dibujá la especie declarada (por ejemplo el
-                carboxilato como <span className="font-mono">C(=O)[O-]</span> o la amina protonada como{' '}
-                <span className="font-mono">[NH3+]</span>) con «Dibujar / pegar SMILES», o cambiá la declaración.
+                No coinciden: {discrepancia} Para dibujarla usá «Dibujar / pegar SMILES».
               </p>
             </div>
           )}
-          {completa && coincide && (
+          {completa && discrepancia === null && (
             <div className="border border-[#e2dfd5] bg-[#f3f1e8] p-2.5 flex items-center gap-2 text-[11px] text-[#6a665e]">
               <CheckCircle2 className="w-3.5 h-3.5 text-[#684d5e] shrink-0" />
               <span>La carga de la estructura coincide con la declarada ({cargaImplicada}).</span>
@@ -206,7 +220,7 @@ export const DeclaracionIonizacionModal: React.FC<DeclaracionIonizacionModalProp
             </button>
             <button
               type="button"
-              disabled={!completa}
+              disabled={!completa || discrepancia !== null}
               onClick={() => onDeclarar(construirDeclaracion({ ph: pedido.ph, grupos: pedido.grupos, decisiones }))}
               className="px-4 py-2 text-xs font-medium bg-[#684d5e] text-white hover:bg-[#553e4c] disabled:opacity-40"
             >

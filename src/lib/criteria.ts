@@ -290,16 +290,17 @@ export function updateTomlKeyPreservingComments(
   return lines.join('\n');
 }
 
+/**
+ * Corrección I1: gobierna UN solo archivo, identificado por su nombre fijo
+ * (`criterios.toml`), no «el más nuevo». Cualquier otro `.toml` de la campaña
+ * es un archivo más: se puede ver y editar, pero no gobierna los veredictos.
+ */
+export function esArchivoCriteriosGobernante(f: Pick<WorkspaceFile, 'kind' | 'name'>): boolean {
+  return f.kind === 'criteria' && f.name.toLowerCase() === DEFAULT_CRITERIA_FILENAME;
+}
+
 export function findCampaignCriteriaFile(files: WorkspaceFile[]): WorkspaceFile | undefined {
-  const candidates = files.filter((f) => f.kind === 'criteria');
-  if (candidates.length === 0) return undefined;
-  // Preferir el nombre que contiene «criterios»; entre ellos, la versión más alta o la más reciente.
-  const exact = candidates.filter((f) => f.name.toLowerCase().includes('criterios'));
-  const pool = exact.length > 0 ? exact : candidates;
-  return [...pool].sort((a, b) => {
-    if (b.version !== a.version) return b.version - a.version;
-    return b.createdAt.localeCompare(a.createdAt);
-  })[0];
+  return files.find(esArchivoCriteriosGobernante);
 }
 
 /**

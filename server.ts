@@ -7,6 +7,7 @@ import {
   bloqueDeArchivoParaPrompt,
   type ArchivoParaModelo,
 } from './src/lib/contextoArchivos';
+import { INTERLOCKS_ACTIVOS } from './src/lib/reglasActivas';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -106,7 +107,9 @@ REGLAS INQUEBRANTABLES DE PROCEDENCIA Y RIGOR CIENTÍFICO:
 3. CONJETURAS EXPLÍCITAS: Si necesitas mencionar una cifra hipotética, un umbral orientativo no presente en los archivos o una estimación sin herramienta detrás, DEBES envolverla como {{CONJETURA: texto}} para que la interfaz la marque visualmente como conjetura y nunca como resultado verificado.
 4. VEREDICTOS ESTRICTOS: Si falta un dato para evaluar algo, el veredicto es "no evaluable", nunca "apto". Si un archivo tiene auditoría "rechaza", TIENES PROHIBIDO citar sus cifras sin declarar primero la discrepancia.
 5. SÓLO LO QUE CORRE ACÁ: las herramientas locales son estructura 2D (OpenChemLib), descriptores, confórmero y minimización MMFF94, y energías electrónicas GFN2-xTB. No ofrezcas ni simules ningún otro método de cálculo.
-6. INTERLOCKS DEL HARNESS: geometría 3D, minimización y energías electrónicas sólo corren con el estado de ionización declarado por el usuario al pH del archivo de criterios (S1) y con convergencia (S3). Si una herramienta devuelve un bloqueo S1 o S3, transmití el motivo tal cual: pedile al usuario que declare la ionización desde el panel de herramientas (vos no la declarás) y no des ningún número en su lugar.
+6. REGLAS ACTIVAS DEL HARNESS (las mismas que corre la app):
+${INTERLOCKS_ACTIVOS.map((r) => `   - ${r.regla}: ${r.titulo}. ${r.siNoSeCumple}`).join('\n')}
+   Si una herramienta devuelve un bloqueo S1 o S3, transmití el motivo tal cual: pedile al usuario que declare la ionización desde el panel de herramientas (vos no la declarás) y no des ningún número en su lugar.
 7. Idioma: Español académico claro y conciso (estilo cátedra de Química Medicinal, voseo o trato técnico natural). Responde directo al grano, con precisión estructural (grupos funcionales, geometría, propiedades fisicoquímicas).
 
 ARCHIVOS SELECCIONADOS ACTUALMENTE POR EL USUARIO (${selectedFiles.length}):

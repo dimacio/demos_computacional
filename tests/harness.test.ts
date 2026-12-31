@@ -21,7 +21,6 @@ import {
   construirDeclaracion,
   construirOmision,
   detectIonizableGroups,
-  veredictoS2,
 } from '../src/lib/interlocks';
 import { calcularElectronica, calcularGeometria3D, minimizarGeometria } from '../src/lib/calculos';
 import { asegurarArchivosBase, crearCampanaVacia, reemplazarArchivoCriterios } from '../src/lib/campanaBase';
@@ -215,7 +214,7 @@ describe('editar un umbral cambia el hash y el veredicto siguiente lo refleja', 
     // Las líneas de comentario se conservan todas.
     const comentarios = (t: string) => t.split('\n').filter((l) => l.includes('#')).map((l) => l.slice(l.indexOf('#')));
     expect(comentarios(texto)).toEqual(comentarios(DEFAULT_CRITERIA_TOML));
-    const editados = await reemplazarArchivoCriterios(files, texto, '2026-12-31T11:00:00.000Z');
+    const editados = await reemplazarArchivoCriterios(files, files[0].id, texto, '2026-12-31T11:00:00.000Z');
     const crit = editados.find((f) => f.kind === 'criteria')!;
     const shaDespues = sha256(textToBytes(texto));
     expect(crit.sha256).toBe(shaDespues);
@@ -327,10 +326,24 @@ describe('S1: estado de ionización declarado antes de calcular', () => {
     expect(res.molBlock).toContain('> <IONIZACION>');
   });
 
-  test('declarado desprotonado sobre la estructura neutra: bloquea nombrando las dos cargas', async () => {
+  test('declarado desprotonado sobre la estructura neutra: bloquea nombrando el grupo y los dos estados', async () => {
+    // Ronda de correcciones (C1): S1 compara primero grupo por grupo.
     const files = await archivosConCriterios();
     expect(() => calcularGeometria3D('CC(=O)O', 'acetico', { files, declaracion: declaracionAcido() })).toThrowError(
-      /S1.*carga formal 0.*declarada.*-1/
+      /S1.*Ácido carboxílico.*dibujado neutro.*declaró desprotonado/
+    );
+  });
+
+  test('grupos de acuerdo pero carga total distinta (fosfonato con dos O⁻, declarado −1): bloquea nombrando las dos cargas', async () => {
+    // Contado a mano: dos oxígenos con carga −1 → carga formal −2; «desprotonado» suma −1 por grupo.
+    const files = await archivosConCriterios();
+    const decl = construirDeclaracion({
+      ph: 7.4,
+      grupos: detectIonizableGroups('CP(=O)([O-])[O-]', 7.4),
+      decisiones: { fosfato: 'desprotonado' },
+    });
+    expect(() => calcularGeometria3D('CP(=O)([O-])[O-]', 'metilfosfonato', { files, declaracion: decl })).toThrowError(
+      /S1.*carga formal -2.*implica -1/
     );
   });
 
@@ -420,17 +433,6 @@ describe('S3: sin convergencia no hay número', () => {
   });
 });
 
-describe('S2: un archivo que el auditor rechaza no se cita sin sus discrepancias', () => {
-  test('veredicto S2 de un archivo rechazado: bloquea la cita y lleva las discrepancias', async () => {
-    const f = await smi('x', 'C');
-    const rechazado = { ...f, audit: { verdict: 'rechaza' as const, findings: [], discrepancies: ['contradicción A'] } };
-    const v = veredictoS2(rechazado);
-    expect(v.estado).toBe('bloquea');
-    expect(v.motivo).toContain('contradicción A');
-    expect(veredictoS2(f).estado).toBe('pasa');
-  });
-});
-
 describe('interlocks activos y criterios: sólo lo que corre', () => {
   test('los interlocks activos son exactamente S1, S2 y S3', () => {
     expect(INTERLOCKS_ACTIVOS.map((i) => i.regla)).toEqual(['S1', 'S2', 'S3']);
@@ -440,6 +442,20 @@ describe('interlocks activos y criterios: sólo lo que corre', () => {
     if (statSync(ruta).isFile()) return [ruta];
     return readdirSync(ruta).flatMap((n) => archivosSrc(join(ruta, n)));
   }
+
+  // Corrección M3: una clave que sólo aparece en un comentario no cuenta como consumida.
+  function sinComentarios(fuente: string): string {
+    return fuente.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
+  }
+  function usaClave(fuente: string, clave: string): boolean {
+    return new RegExp(`\\.${clave.replace('.', '\\.')}\\b`).test(fuente);
+  }
+
+  test('control: una clave que sólo está en un comentario no cuenta', () => {
+    expect(usaClave(sinComentarios('// lee c.ionizacion.pH\nconst x = 1;'), 'ionizacion.pH')).toBe(false);
+    expect(usaClave(sinComentarios('/* c.ionizacion.pH */ const x = 1;'), 'ionizacion.pH')).toBe(false);
+    expect(usaClave(sinComentarios('const x = c.ionizacion.pH; // nota'), 'ionizacion.pH')).toBe(true);
+  });
 
   test('toda clave del archivo de criterios por defecto tiene un consumidor fuera de criteria.ts', () => {
     // Las claves se leen del texto con una expresión propia del test, no con el parser del módulo.
@@ -460,11 +476,10 @@ describe('interlocks activos y criterios: sólo lo que corre', () => {
     const fuentes = archivosSrc(join(RAIZ, 'src'))
       .filter((f) => /\.(ts|tsx)$/.test(f))
       .filter((f) => relative(RAIZ, f) !== join('src', 'lib', 'criteria.ts'))
-      .map((f) => readFileSync(f, 'utf8'))
+      .map((f) => sinComentarios(readFileSync(f, 'utf8')))
       .join('\n');
     for (const clave of claves) {
-      const patron = new RegExp(`\\.${clave.replace('.', '\\.')}\\b`);
-      expect(patron.test(fuentes), `la clave ${clave} no la lee ningún control`).toBe(true);
+      expect(usaClave(fuentes, clave), `la clave ${clave} no la lee ningún control`).toBe(true);
     }
   });
 

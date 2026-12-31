@@ -1,5 +1,5 @@
 import { Campaign, FileKind, WorkspaceFile } from '../types/workspace';
-import { base64ToBytes, bytesToBase64, computeSha256 } from './provenance';
+import { auditFileContent, base64ToBytes, bytesToBase64, computeSha256 } from './provenance';
 import { NOMBRE_CRITERIOS_ETAPA_ANTERIOR } from './criteria';
 
 /**
@@ -39,6 +39,19 @@ export function esArchivoRetirado(f: Pick<WorkspaceFile, 'kind' | 'name'>): bool
 export interface ArchivoOmitido {
   name: string;
   kind: string;
+  /**
+   * Por qué se apartó: su tipo ya no existe, o es el archivo de criterios de la
+   * etapa anterior (apartado por su nombre). El aviso se redacta según el caso.
+   */
+  motivo: 'tipo_retirado' | 'criterios_etapa_anterior';
+}
+
+function motivoDeApartado(f: Pick<WorkspaceFile, 'kind' | 'name'>): ArchivoOmitido['motivo'] {
+  return KINDS_VIGENTES.has(f.kind) ? 'criterios_etapa_anterior' : 'tipo_retirado';
+}
+
+function omitido(f: WorkspaceFile): ArchivoOmitido {
+  return { name: f.name, kind: String(f.kind), motivo: motivoDeApartado(f) };
 }
 
 /**
@@ -56,7 +69,8 @@ export function apartarArchivosRetirados(
   const vistos = new Set(yaApartados.map((f) => f.id));
   for (const f of files) {
     if (!esArchivoRetirado(f)) {
-      vigentes.push(f);
+      // Un id que ya está apartado no vuelve a `files` (nunca en los dos lados).
+      if (!vistos.has(f.id)) vigentes.push(f);
     } else if (!vistos.has(f.id)) {
       vistos.add(f.id);
       nuevosRetirados.push(f);
@@ -65,7 +79,7 @@ export function apartarArchivosRetirados(
   return {
     files: vigentes,
     retirados: [...yaApartados, ...nuevosRetirados],
-    omitidos: nuevosRetirados.map((f) => ({ name: f.name, kind: String(f.kind) })),
+    omitidos: nuevosRetirados.map(omitido),
   };
 }
 
@@ -86,6 +100,26 @@ export function normalizarCampanaCargada(campaign: Campaign): {
   if (retirados.length > 0) normalizada.archivosRetirados = retirados;
   else delete normalizada.archivosRetirados;
   return { campaign: normalizada, omitidos };
+}
+
+/**
+ * Corrección I4: al cargar o importar se vuelve a auditar cada archivo vigente
+ * por su contenido, en vez de confiar en la auditoría que traía serializada.
+ * Lo único que se conserva de la auditoría anterior son las discrepancias de
+ * integridad detectadas al importar (no se pueden volver a derivar del
+ * contenido, porque el hash original ya no está).
+ */
+export async function reauditarCampana(campaign: Campaign): Promise<Campaign> {
+  const files = campaign.files.map((f) => {
+    const nueva = auditFileContent(f.name, f.kind, f.bytes);
+    const integridad = (f.audit?.discrepancies ?? []).filter((d) => d.startsWith('Integridad alterada'));
+    if (integridad.length === 0) return { ...f, audit: nueva };
+    return {
+      ...f,
+      audit: { ...nueva, verdict: 'rechaza' as const, discrepancies: [...integridad, ...nueva.discrepancies] },
+    };
+  });
+  return { ...campaign, files };
 }
 
 /** Tras un structured clone de IndexedDB los bytes pueden volver como ArrayBuffer. */
@@ -127,7 +161,7 @@ export async function loadAllCampaigns(): Promise<CampanasCargadas> {
       const tx = db.transaction(STORE_NAME, 'readonly');
       const store = tx.objectStore(STORE_NAME);
       const req = store.getAll();
-      req.onsuccess = () => {
+      req.onsuccess = async () => {
         const list = (req.result as Campaign[]) || [];
         const omittedFiles: ArchivoOmitido[] = [];
         // Ensure bytes are proper Uint8Array instances after structured clone
@@ -142,7 +176,11 @@ export async function loadAllCampaigns(): Promise<CampanasCargadas> {
           return campaign;
         });
         normalized.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-        resolve({ campaigns: normalized, omittedFiles });
+        try {
+          resolve({ campaigns: await Promise.all(normalized.map(reauditarCampana)), omittedFiles });
+        } catch (e) {
+          reject(e);
+        }
       };
       req.onerror = () => reject(req.error);
     });
@@ -174,8 +212,15 @@ export async function saveCampaign(campaign: Campaign): Promise<void> {
         const delObjeto = campaign.archivosRetirados ?? [];
         const porId = new Map<string, WorkspaceFile>();
         for (const f of [...yaGuardados, ...delObjeto]) porId.set(f.id, f);
+        // Corrección M1: lo que llega en `files` y ya está apartado no se guarda
+        // en los dos lados: queda sólo entre los apartados. (Lo que todavía no
+        // está apartado se guarda como llega; se aparta, con aviso, al cargar.)
         const conservados = [...porId.values()];
-        store.put(conservados.length > 0 ? { ...campaign, archivosRetirados: conservados } : campaign);
+        const idsApartados = new Set(conservados.map((f) => f.id));
+        const registro: Campaign = { ...campaign, files: (campaign.files ?? []).filter((f) => !idsApartados.has(f.id)) };
+        if (conservados.length > 0) registro.archivosRetirados = conservados;
+        else delete registro.archivosRetirados;
+        store.put(registro);
       };
       previo.onerror = () => reject(previo.error);
       tx.oncomplete = () => resolve();
@@ -281,7 +326,7 @@ export async function importCampaignFromJson(jsonText: string): Promise<{
   // Al importar se informan TODOS los apartados, no sólo los que se apartan ahora:
   // la campaña entra por primera vez a este navegador y el usuario tiene que saber
   // que trae archivos que esta versión no le va a mostrar.
-  const omitidos: ArchivoOmitido[] = retirados.map((f) => ({ name: f.name, kind: String(f.kind) }));
+  const omitidos: ArchivoOmitido[] = retirados.map(omitido);
 
   const files: WorkspaceFile[] = [];
   for (const sf of vigentes) {
@@ -310,7 +355,7 @@ export async function importCampaignFromJson(jsonText: string): Promise<{
     });
   }
 
-  const campaign: Campaign = {
+  const campaign: Campaign = await reauditarCampana({
     id: `camp_${Date.now()}`,
     name: parsed.name || 'Campaña importada',
     description: parsed.description || 'Campaña restaurada byte a byte.',
@@ -319,7 +364,7 @@ export async function importCampaignFromJson(jsonText: string): Promise<{
     files,
     messages: Array.isArray(parsed.messages) ? parsed.messages : [],
     ...(retirados.length > 0 ? { archivosRetirados: retirados } : {}),
-  };
+  });
 
   return { campaign, verifiedCount, mismatchCount, omittedFiles: omitidos };
 }

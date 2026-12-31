@@ -69,6 +69,11 @@ export interface IonizableGroupHit {
    * criterios: la sugerencia no alcanza y la ventana de declaración no preselecciona.
    */
   ambiguo: boolean;
+  /**
+   * Estado DIBUJADO de cada instancia del grupo, leído de la carga formal de sus
+   * átomos. S1 lo compara grupo por grupo con el declarado.
+   */
+  estadosDibujados?: ProtonationStateChoice[];
   note: string;
 }
 

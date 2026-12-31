@@ -219,3 +219,26 @@ test('harness (I-019): el archivo de criterios de la etapa anterior queda aparta
   // La segunda hidratación no agrega otro.
   expect((await asegurarArchivosBase(c2)).cambiada).toBe(false);
 });
+
+test('M1: un archivo apartado que vuelve a llegar en files no queda guardado en los dos lados', async () => {
+  const { NOMBRE_CRITERIOS_ETAPA_ANTERIOR } = await import('../../src/lib/criteria');
+  const viejo = await archivo(NOMBRE_CRITERIOS_ETAPA_ANTERIOR, 'criteria', '[x]\n');
+  // Así quedaba tras subir en la sesión un archivo con ese nombre y autoguardar dos veces.
+  await saveCampaign({ ...(await campanaVieja('camp_dup', { conManual: true })), files: [viejo] });
+  await saveCampaign({ ...(await campanaVieja('camp_dup', { conManual: true })), files: [viejo], archivosRetirados: [viejo] });
+  const { campaigns } = await loadAllCampaigns();
+  const c = campaigns.find((x) => x.id === 'camp_dup')!;
+  expect(c.files.map((f) => f.name)).toEqual([]);
+  expect(c.archivosRetirados?.map((f) => f.name)).toEqual([NOMBRE_CRITERIOS_ETAPA_ANTERIOR]);
+});
+
+test('I4: al cargar de IndexedDB se re-audita por contenido', async () => {
+  const mol = ['x', '  OpenChemLib 3D', '', '  1  0  0  0  0  0  0  0  0  0999 V2000',
+    '    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0', 'M  END', '> <METHOD>', 'MMFF94', '', '$$$$', ''].join('\n');
+  const f = await archivo('x_conf3d.mol', 'mol3d', mol); // auditoría guardada: acepta
+  await saveCampaign({ ...(await campanaVieja('camp_reaudit', { conManual: true })), files: [f] });
+  const { campaigns } = await loadAllCampaigns();
+  const c = campaigns.find((x) => x.id === 'camp_reaudit')!;
+  expect(c.files[0].audit.verdict).not.toBe('acepta');
+  expect(c.files[0].audit.discrepancies.join(' ')).toMatch(/no gobernada/i);
+});

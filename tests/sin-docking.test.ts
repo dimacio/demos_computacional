@@ -33,6 +33,12 @@ const PROHIBIDAS = [
   /rmstol/i,
   /control_nulo/i,
   /receptor/i,
+  // Ronda de correcciones del harness: las notas heredadas de los grupos
+  // ionizables hablaban de ranking y de unión a receptor. El barrido lee en
+  // latin1: «catión-π» llega con la ó partida en dos bytes, por eso `.{1,2}`.
+  /ranking/i,
+  /puentes? salin/i,
+  /cati.{1,2}n-/i,
 ];
 
 function archivos(ruta: string): string[] {

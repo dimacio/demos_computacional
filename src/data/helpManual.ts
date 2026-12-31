@@ -1,3 +1,4 @@
+import { INTERLOCKS_ACTIVOS } from '../lib/reglasActivas';
 import { HELP_SCREENSHOTS, HelpScreenshotId } from './helpScreenshots';
 
 export interface HelpBlock {
@@ -234,36 +235,30 @@ export const HELP_TOPICS: HelpTopic[] = [
       {
         type: 'bullets',
         items: [
-          'Archivo de criterios: toda campaña trae «criterios.toml» en Fuentes. Hoy tiene una sola sección, [ionizacion], con pH, pka_min y pka_max. Se edita en el inspector (los comentarios se conservan); al guardar sube la versión, cambia el SHA-256 y queda una nota de linaje con el hash anterior y el nuevo.',
+          'Archivo de criterios: toda campaña trae «criterios.toml» en Fuentes y sólo ese archivo gobierna los veredictos (otro .toml se puede ver y editar, pero no gobierna nada, y el inspector lo dice). Hoy tiene una sola sección, [ionizacion], con pH, pka_min y pka_max. Se edita en el inspector, en la grilla o en el texto (los comentarios se conservan); al guardar sube la versión, cambia el SHA-256 y queda una nota de linaje con el hash anterior y el nuevo.',
+          '«criterios.toml» no se puede borrar desde la app. Si una campaña llega sin él (importada, o guardada así), se recrea con los valores por omisión y su linaje dice cuándo y con qué hash.',
           'Cada resultado de geometría 3D, minimización y energías electrónicas guarda adentro los veredictos de los interlocks con el nombre y el SHA-256 del archivo de criterios que los gobernó. Si ese hash falta, el auditor rechaza el archivo.',
-          'Si la campaña no tiene archivo de criterios, o el que tiene no es válido, esos cálculos no corren y el mensaje dice por qué.',
+          'Si «criterios.toml» no es válido, esos cálculos no corren y el mensaje dice por qué. Una salida de geometría o electrónica sin bloque del harness (de una versión anterior, o editada) el auditor la marca «no gobernada».',
         ],
       },
       {
+        // Sale de la misma lista que usa el código (src/lib/reglasActivas.ts).
         type: 'table',
-        headers: ['Interlock', 'Qué exige', 'Qué pasa si no se cumple'],
-        rows: [
-          [
-            'S1 · Ionización declarada',
-            'Antes de geometría 3D, minimización o energías electrónicas, el estado de cada grupo ionizable (aminas, amidinas, guanidinas, ácidos carboxílicos, fosfatos, sulfonamidas ácidas, tetrazoles, fenoles con atractores) declarado al pH del archivo de criterios. La carga de los átomos dibujados tiene que ser la que implica la declaración.',
-            'El cálculo no corre. Se abre la ventana de declaración. Si la carga dibujada no coincide con la declarada, hay que dibujar la especie declarada (p. ej. C(=O)[O-] o [NH3+]) o cambiar la declaración.',
-          ],
-          [
-            'S2 · Archivo rechazado',
-            'Un archivo que el auditor rechaza no se cita sin declarar antes sus discrepancias.',
-            'El chat recibe las discrepancias junto al archivo y tiene prohibido citar sus cifras sin declararlas.',
-          ],
-          [
-            'S3 · Convergencia',
-            'MMFF94 tiene que converger y, en energías electrónicas, también el SCF de GFN2-xTB.',
-            'La herramienta falla nombrando qué no convergió y no escribe ningún número.',
-          ],
+        headers: ['Regla', 'Qué exige', 'Qué pasa si no se cumple'],
+        rows: INTERLOCKS_ACTIVOS.map((r) => [r.regla, r.titulo, r.siNoSeCumple]),
+      },
+      {
+        type: 'bullets',
+        items: [
+          'Qué compara S1, en este orden: (1) que cada grupo detectado tenga un estado declarado; (2) grupo por grupo, el estado dibujado (la carga formal en los átomos del grupo: N con +1 = protonado, O o N con −1 = desprotonado, sin carga = neutro) contra el declarado; (3) la carga total de la estructura contra la que implica la declaración. Si algo no coincide, bloquea y dice qué grupo o qué cargas.',
+          'Grupos que reconoce: aminas alifáticas, amidinas, guanidinas, ácidos carboxílicos, fosfatos y fosfonatos, sulfonamidas ácidas, tetrazoles y fenoles con atractores.',
         ],
       },
       {
         type: 'bullets',
         items: [
-          'Ventana de declaración (S1): muestra cada grupo detectado con el estado sugerido al pH de trabajo. Si el pKa aproximado del grupo cae dentro de [pka_min, pka_max], no se preselecciona nada y elegís vos. La declaración se guarda en el archivo de ligando y viaja dentro del .mol que se genera, así que minimizar ese .mol no la vuelve a pedir.',
+          'Ventana de declaración (S1): muestra cada grupo detectado con su estado dibujado y el estado sugerido al pH de trabajo. Si el pKa aproximado del grupo cae dentro de [pka_min, pka_max], no se preselecciona nada y elegís vos. «Declarar y calcular» queda deshabilitado mientras la declaración no coincida con lo dibujado. La declaración se guarda en el archivo de ligando y viaja dentro del .mol que se genera, así que minimizar ese .mol no la vuelve a pedir.',
+          'Un intento bloqueado (S1 o S3) queda anotado, sin números, en el linaje del archivo de entrada: herramienta, regla, motivo, fecha y hash de los criterios.',
           'Omitir: se puede omitir la declaración escribiendo un motivo. El cálculo corre con la carga dibujada, el motivo queda escrito en el resultado y el auditor lo rechaza (y por S2 el chat lo sabe).',
           'Si cambiás el pH en el archivo de criterios, las declaraciones hechas a otro pH dejan de valer y se vuelven a pedir.',
           'Los pKa aproximados del catálogo de grupos son heredados de la versión anterior del programa y no tienen fuente verificada: sirven para sugerir, no deciden nada.',
@@ -318,7 +313,7 @@ export const HELP_TOPICS: HelpTopic[] = [
           ['«S1: … sin estado de ionización declarado»', 'La molécula tiene grupos ionizables', 'Declarar el estado en la ventana que se abre (o dejar constancia de que se omite).'],
           ['«S1: la estructura de entrada tiene carga formal …»', 'La especie dibujada no es la declarada', 'Dibujar la especie cargada con «Dibujar / pegar SMILES» o cambiar la declaración.'],
           ['«S3: … no convergió»', 'MMFF94 o el SCF de GFN2-xTB no convergieron', 'No hay número para esa molécula con ese método; no se reemplaza por otro.'],
-          ['Los cálculos dicen que falta o no vale el archivo de criterios', 'criterios.toml borrado o con un error', 'Abrir criterios.toml en Fuentes y corregirlo, o «Restaurar base» y guardar.'],
+          ['Los cálculos dicen que no vale el archivo de criterios', 'criterios.toml con un error', 'Abrir criterios.toml en Fuentes y corregirlo, o «Restaurar base» y guardar.'],
         ],
       },
     ],
@@ -346,7 +341,7 @@ export const HELP_TOPICS: HelpTopic[] = [
           ['SMILES', 'Fórmula química en una línea de texto (ej. c1ccccc1 = benceno).'],
           ['cLogP / TPSA', 'Lipofilia calculada y área superficial polar topológica (Å²).'],
           ['SHA-256', 'Huella digital del archivo: cambia si se altera aunque sea un solo byte.'],
-          ['Interlock', 'Control que bloquea un cálculo si no se cumple su regla (S1, S2, S3) y dice cuál.'],
+          ['Interlock', 'Regla del harness. S1 y S3 bloquean el cálculo y dicen por qué; S2 es una regla que la app le impone al modelo a través del contexto.'],
           ['criterios.toml', 'Archivo editable con los valores que leen los interlocks; su SHA-256 queda en cada resultado.'],
         ],
       },

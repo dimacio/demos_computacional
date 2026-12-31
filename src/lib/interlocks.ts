@@ -15,31 +15,7 @@ import type { ReglaActiva, RegistroIonizacion, VeredictoInterlock } from './harn
 // sale nombrando la regla. Activos: S1, S2 y S3. Las reglas S4–S9 están
 // especificadas en el diseño y entran con la herramienta que las aplique.
 
-export interface InterlockActivo {
-  regla: ReglaActiva;
-  titulo: string;
-  /** Qué gobierna hoy (herramientas del catálogo, o el chat). */
-  gobierna: string[];
-}
-
-export const INTERLOCKS_ACTIVOS: readonly InterlockActivo[] = [
-  {
-    regla: 'S1',
-    titulo:
-      'Estado de ionización declarado por compuesto y pH antes de calcular; la carga que reciben los motores es la declarada',
-    gobierna: ['geometry_3d', 'minimize', 'electronic'],
-  },
-  {
-    regla: 'S2',
-    titulo: 'Un archivo que el auditor rechaza no se cita sin declarar sus discrepancias, que viajan al modelo',
-    gobierna: ['chat'],
-  },
-  {
-    regla: 'S3',
-    titulo: 'Sin convergencia (geometría MMFF94 o SCF de GFN2-xTB) no hay número',
-    gobierna: ['geometry_3d', 'minimize', 'electronic'],
-  },
-];
+export { INTERLOCKS_ACTIVOS, type InterlockActivo } from './reglasActivas';
 
 /** Un interlock que no se cumple. El mensaje empieza por la regla y dice qué hacer. */
 export class InterlockError extends Error {
@@ -75,6 +51,46 @@ export function veredicto(
 // ============================================================================
 // S1: IONIZACIÓN DECLARADA POR COMPUESTO (grafo molecular de OpenChemLib)
 // ============================================================================
+
+/**
+ * Lo que S1 compara entre la estructura dibujada y la declaración, en este
+ * orden: (1) que todos los grupos tengan decisión; (2) GRUPO POR GRUPO, el
+ * estado dibujado de cada instancia (carga formal en los átomos del grupo)
+ * contra el estado declarado para ese tipo; (3) la carga total de la estructura
+ * contra la que implica la declaración (atrapa cargas fuera de los grupos y
+ * fosfatos dibujados con −2). Devuelve el motivo del primer desacuerdo, o null.
+ * La usan el interlock y la ventana de declaración.
+ */
+export function discrepanciaDeDeclaracion(params: {
+  grupos: IonizableGroupHit[];
+  cargaEstructura: number;
+  declaracion: ProtonationDeclaration;
+}): string | null {
+  const { grupos, cargaEstructura, declaracion } = params;
+  const implicada = cargaImplicadaPorProtonacion(declaracion);
+  if (implicada === null) return 'la declaración no decide el estado de todos los grupos detectados.';
+  const desacuerdos: string[] = [];
+  for (const g of grupos) {
+    const declarado = declaracion.decisions[g.type];
+    // Ácido declarado «protonado» es su forma neutra (y base «desprotonado», la neutra).
+    const esperado: ProtonationStateChoice =
+      declarado === 'protonado' && !TIPOS_BASE.has(g.type)
+        ? 'neutro'
+        : declarado === 'desprotonado' && TIPOS_BASE.has(g.type)
+          ? 'neutro'
+          : (declarado as ProtonationStateChoice);
+    const dibujados = g.estadosDibujados ?? [];
+    const distinto = dibujados.find((d) => d !== esperado);
+    if (distinto) desacuerdos.push(`${g.label} está dibujado ${distinto} y se declaró ${declarado}`);
+  }
+  if (desacuerdos.length > 0) {
+    return `${desacuerdos.join('; ')}. Dibujá la especie declarada (por ejemplo el carboxilato como C(=O)[O-] o la amina protonada como [NH3+]) o cambiá la declaración.`;
+  }
+  if (implicada !== cargaEstructura) {
+    return `la estructura de entrada tiene carga formal ${cargaEstructura} y la ionización declarada implica ${implicada}. Dibujá la especie declarada o cambiá la declaración: a los motores no se les pasa una carga que no corresponde a los átomos.`;
+  }
+  return null;
+}
 
 export function suggestStateAtPh(
   type: IonizableGroupType,
@@ -125,6 +141,65 @@ export function cargaImplicadaPorProtonacion(decl: ProtonationDeclaration): numb
 }
 
 /**
+ * Catálogo de grupos ionizables. Los `approxPka` son heredados de 2939505, sin
+ * fuente verificada: sólo sirven para sugerir un estado en la ventana de
+ * declaración. Las notas no mencionan ningún pH: el pH de trabajo sale del
+ * archivo de criterios.
+ */
+export const CATALOGO_GRUPOS: Record<IonizableGroupType, { label: string; approxPka: number; note: string }> = {
+  amina_primaria: {
+    label: 'Amina primaria alifática (-NH₂)',
+    approxPka: 9.8,
+    note: 'Protonada: -NH₃⁺ (+1). Neutra: -NH₂.',
+  },
+  amina_secundaria: {
+    label: 'Amina secundaria alifática (-NH-)',
+    approxPka: 8.6,
+    note: 'Protonada: -NH₂⁺- (+1). Neutra: -NH-.',
+  },
+  amina_terciaria: {
+    label: 'Amina terciaria alifática (-NR₂)',
+    approxPka: 8.8,
+    note: 'Protonada: -NHR₂⁺ (+1). Neutra: -NR₂.',
+  },
+  amidina: {
+    label: 'Amidina (-C(=NH)NH₂)',
+    approxPka: 11.5,
+    note: 'Protonada: amidinio (+1). Neutra: amidina.',
+  },
+  guanidina: {
+    label: 'Guanidina (-NH-C(=NH)NH₂)',
+    approxPka: 12.5,
+    note: 'Protonada: guanidinio (+1). Neutra: guanidina.',
+  },
+  acido_carboxilico: {
+    label: 'Ácido carboxílico (-COOH)',
+    approxPka: 4.2,
+    note: 'Desprotonado: carboxilato -COO⁻ (−1). Neutro: -COOH.',
+  },
+  fosfato: {
+    label: 'Fosfato / fosfonato (-PO₃H₂)',
+    approxPka: 6.5,
+    note: 'Desprotonado cuenta −1 por grupo; neutro, 0.',
+  },
+  sulfonamida_acida: {
+    label: 'Sulfonamida ácida (-SO₂NH-)',
+    approxPka: 7.4,
+    note: 'Desprotonada: -SO₂N⁻- (−1). Neutra: -SO₂NH-.',
+  },
+  tetrazol: {
+    label: 'Tetrazol ácido',
+    approxPka: 4.8,
+    note: 'Desprotonado: tetrazolato (−1). Neutro: N-H.',
+  },
+  fenol_ewg: {
+    label: 'Fenol con sustituyentes atractores (EWG)',
+    approxPka: 7.2,
+    note: 'Desprotonado: fenolato -O⁻ (−1). Neutro: -OH.',
+  },
+};
+
+/**
  * Grupos ionizables por grafo molecular (OpenChemLib). Restaurado de 2939505.
  * Los pKa del catálogo son heredados, sin fuente verificada (ver README).
  */
@@ -148,7 +223,18 @@ export function detectIonizableGroups(
 
   const nAtoms = mol.getAllAtoms();
   const counts = new Map<IonizableGroupType, number>();
-  const bump = (t: IonizableGroupType) => counts.set(t, (counts.get(t) ?? 0) + 1);
+  // Corrección C1: además de contar, se registra el estado DIBUJADO de cada
+  // instancia del grupo, leído de la carga formal de sus átomos (base con N
+  // positivo = protonado; ácido con O/N negativo = desprotonado; si no, neutro).
+  const estados = new Map<IonizableGroupType, ProtonationStateChoice[]>();
+  const bump = (t: IonizableGroupType, estado: ProtonationStateChoice) => {
+    counts.set(t, (counts.get(t) ?? 0) + 1);
+    estados.set(t, [...(estados.get(t) ?? []), estado]);
+  };
+  const base = (atomos: number[]): ProtonationStateChoice =>
+    atomos.some((a) => mol.getAtomCharge(a) > 0) ? 'protonado' : 'neutro';
+  const acido = (atomos: number[]): ProtonationStateChoice =>
+    atomos.some((a) => mol.getAtomCharge(a) < 0) ? 'desprotonado' : 'neutro';
 
   const getNeighbors = (atomIdx: number): Array<{ idx: number; atomicNo: number; bondOrder: number }> => {
     const out: Array<{ idx: number; atomicNo: number; bondOrder: number }> = [];
@@ -208,9 +294,11 @@ export function detectIonizableGroups(
     }
     if (nCount === 4 && cCount === 1) {
       // Check if any N has an implicit/explicit H (acidic NH tetrazole, not N-alkylated)
-      const hasNH = rAtoms.some((aIdx) => mol.getAtomicNo(aIdx) === 7 && mol.getAllHydrogens(aIdx) >= 1);
+      const hasNH = rAtoms.some(
+        (aIdx) => mol.getAtomicNo(aIdx) === 7 && (mol.getAllHydrogens(aIdx) >= 1 || mol.getAtomCharge(aIdx) < 0)
+      );
       if (hasNH) {
-        bump('tetrazol');
+        bump('tetrazol', acido(rAtoms.filter((a) => mol.getAtomicNo(a) === 7)));
         for (const aIdx of rAtoms) {
           if (mol.getAtomicNo(aIdx) === 7) classifiedN.add(aIdx);
           ringAtomsUsedForTetrazole.add(aIdx);
@@ -227,14 +315,14 @@ export function detectIonizableGroups(
     const doubleN = nbs.filter((nb) => nb.atomicNo === 7 && nb.bondOrder === 2);
     const singleN = nbs.filter((nb) => nb.atomicNo === 7 && nb.bondOrder === 1);
     if (doubleN.length === 1 && singleN.length >= 2) {
-      bump('guanidina');
+      bump('guanidina', base([...doubleN, ...singleN].map((x) => x.idx)));
       doubleN.forEach((x) => classifiedN.add(x.idx));
       singleN.forEach((x) => classifiedN.add(x.idx));
     } else if (doubleN.length === 1 && singleN.length === 1) {
       // Exclude urea/thiourea/carbamate/amide (only if no =O or =S)
       const hasOorS = nbs.some((nb) => nb.atomicNo === 8 || nb.atomicNo === 16);
       if (!hasOorS) {
-        bump('amidina');
+        bump('amidina', base([...doubleN, ...singleN].map((x) => x.idx)));
         doubleN.forEach((x) => classifiedN.add(x.idx));
         singleN.forEach((x) => classifiedN.add(x.idx));
       }
@@ -246,15 +334,15 @@ export function detectIonizableGroups(
     if (mol.getAtomicNo(i) !== 6) continue;
     const nbs = getNeighbors(i);
     const hasDoubleO = nbs.some((nb) => nb.atomicNo === 8 && nb.bondOrder === 2);
-    const hasAcidicO = nbs.some(
+    const acidicOs = nbs.filter(
       (nb) =>
         nb.atomicNo === 8 &&
         nb.bondOrder === 1 &&
         mol.getConnAtoms(nb.idx) === 1 &&
         (mol.getAllHydrogens(nb.idx) >= 1 || mol.getAtomCharge(nb.idx) < 0)
     );
-    if (hasDoubleO && hasAcidicO) {
-      bump('acido_carboxilico');
+    if (hasDoubleO && acidicOs.length > 0) {
+      bump('acido_carboxilico', acido(acidicOs.map((x) => x.idx)));
     }
   }
 
@@ -271,7 +359,7 @@ export function detectIonizableGroups(
         (mol.getAllHydrogens(nb.idx) >= 1 || mol.getAtomCharge(nb.idx) < 0)
     );
     if (hasDoubleO && acidicOs.length >= 1) {
-      bump('fosfato');
+      bump('fosfato', acido(acidicOs.map((x) => x.idx)));
     }
   }
 
@@ -289,7 +377,7 @@ export function detectIonizableGroups(
           nNbs.length === 0 || // -SO2NH2
           nNbs.some((x) => mol.isAromaticAtom(x.idx) || isCarbonylOrSulfonylNeighbor(x.idx, x.atomicNo));
         if (hasAcidifyingGroup) {
-          bump('sulfonamida_acida');
+          bump('sulfonamida_acida', acido([nb.idx]));
           classifiedN.add(nb.idx);
         }
       }
@@ -357,7 +445,7 @@ export function detectIonizableGroups(
     }
 
     if (hasEwg) {
-      bump('fenol_ewg');
+      bump('fenol_ewg', acido([i]));
     }
   }
 
@@ -388,66 +476,15 @@ export function detectIonizableGroups(
     const charge = mol.getAtomCharge(i);
     // Ignore permanent quaternary ammonium (4 carbons)
     if (carbonNbs.length === 1 && (hCount >= 2 || (charge > 0 && hCount >= 3))) {
-      bump('amina_primaria');
+      bump('amina_primaria', base([i]));
     } else if (carbonNbs.length === 2 && (hCount >= 1 || (charge > 0 && hCount >= 2))) {
-      bump('amina_secundaria');
+      bump('amina_secundaria', base([i]));
     } else if (carbonNbs.length === 3) {
-      bump('amina_terciaria');
+      bump('amina_terciaria', base([i]));
     }
   }
 
-  const catalog: Record<IonizableGroupType, { label: string; approxPka: number; note: string }> = {
-    amina_primaria: {
-      label: 'Amina primaria alifática (-NH₂)',
-      approxPka: 9.8,
-      note: 'Predomina catiónica (-NH₃⁺) a pH fisiológico 7,4.',
-    },
-    amina_secundaria: {
-      label: 'Amina secundaria alifática (-NH-)',
-      approxPka: 8.6,
-      note: 'A pH 7,4 suele ser mayoritariamente catiónica (-NH₂⁺-); calcularla neutra puede invertir el ranking.',
-    },
-    amina_terciaria: {
-      label: 'Amina terciaria alifática (-NR₂)',
-      approxPka: 8.8,
-      note: 'A pH 7,4 suele protonarse (-NHR₂⁺) y formar puentes salinos o catión-π.',
-    },
-    amidina: {
-      label: 'Amidina (-C(=NH)NH₂)',
-      approxPka: 11.5,
-      note: 'Base fuerte; prácticamente 100 % protonada (+1) a pH 7,4.',
-    },
-    guanidina: {
-      label: 'Guanidina (-NH-C(=NH)NH₂)',
-      approxPka: 12.5,
-      note: 'Base muy fuerte; siempre protonada (+1) a pH 7,4.',
-    },
-    acido_carboxilico: {
-      label: 'Ácido carboxílico (-COOH)',
-      approxPka: 4.2,
-      note: 'A pH 7,4 predomina como carboxilato desprotonado (-COO⁻).',
-    },
-    fosfato: {
-      label: 'Fosfato / fosfonato (-PO₃H₂)',
-      approxPka: 6.5,
-      note: 'Aniónico a pH 7,4; declarar mono- o di-desprotonado.',
-    },
-    sulfonamida_acida: {
-      label: 'Sulfonamida ácida (-SO₂NH-)',
-      approxPka: 7.4,
-      note: 'pKₐ cercano al pH fisiológico; verificar especie neutra vs. aniónica.',
-    },
-    tetrazol: {
-      label: 'Tetrazol ácido',
-      approxPka: 4.8,
-      note: 'Bioisóstero de carboxilato; desprotonado (−1) a pH 7,4.',
-    },
-    fenol_ewg: {
-      label: 'Fenol con sustituyentes atractores (EWG)',
-      approxPka: 7.2,
-      note: 'Sustituyentes electronegativos bajan el pKₐ cerca de 7,4; confirmar estado.',
-    },
-  };
+  const catalog = CATALOGO_GRUPOS;
 
   // Adaptación (I-019): en 2939505 la ventana [pka_min, pka_max] FILTRABA los
   // grupos, porque la preparación de la etapa anterior protonaba la estructura
@@ -467,6 +504,7 @@ export function detectIonizableGroups(
       approxPka: meta.approxPka,
       suggestedState: suggestStateAtPh(type, meta.approxPka, ph),
       ambiguo,
+      estadosDibujados: estados.get(type) ?? [],
       note: meta.note,
     });
   }
@@ -652,19 +690,9 @@ export function evaluarIonizacion(params: {
     };
   }
 
-  const implicada = cargaImplicadaPorProtonacion(declaracion);
-  if (implicada === null) {
-    return { veredicto: v('bloquea', 'S1: la declaración no decide el estado de todos los grupos detectados.'), grupos };
-  }
-  if (implicada !== q) {
-    return {
-      veredicto: v(
-        'bloquea',
-        `S1: la estructura de entrada tiene carga formal ${q} y la ionización declarada implica ${implicada}. Dibujá la especie declarada (por ejemplo el carboxilato como C(=O)[O-] o la amina protonada como [NH3+]) o cambiá la declaración: a los motores no se les pasa una carga que no corresponde a los átomos.`
-      ),
-      grupos,
-    };
-  }
+  const discrepancia = discrepanciaDeDeclaracion({ grupos, cargaEstructura: q, declaracion });
+  if (discrepancia) return { veredicto: v('bloquea', `S1: ${discrepancia}`), grupos };
+  const implicada = cargaImplicadaPorProtonacion(declaracion) as number;
 
   const decisiones = Object.entries(declaracion.decisions)
     .map(([t, d]) => `${t}=${d}`)
@@ -674,29 +702,4 @@ export function evaluarIonizacion(params: {
     grupos,
     registro: { estado: 'declarada', ph, cargaEstructura: q, cargaDeclarada: implicada, cargaUsada: q, declaracion },
   };
-}
-
-// ============================================================================
-// S2: ARCHIVO RECHAZADO POR EL AUDITOR
-// ============================================================================
-
-/**
- * Interlock S2: un archivo que el auditor rechaza no se cita sin declarar sus
- * discrepancias. El bloqueo lo aplica el modelo (regla 4 del prompt) con las
- * discrepancias que le llegan en el contexto (`contextoArchivos.ts`).
- */
-export function veredictoS2(
-  file: WorkspaceFile,
-  criterios: Pick<ResolvedCampaignCriteria, 'fileName' | 'sha256'> | null = null
-): VeredictoInterlock {
-  if (file.audit.verdict === 'rechaza') {
-    const d = file.audit.discrepancies ?? [];
-    return veredicto(
-      'S2',
-      'bloquea',
-      `S2: ${file.name} fue rechazado por el auditor; no se citan sus cifras sin declarar antes: ${d.length > 0 ? d.join(' | ') : 'rechazo sin discrepancias detalladas'}.`,
-      criterios
-    );
-  }
-  return veredicto('S2', 'pasa', `S2: ${file.name} no tiene rechazo del auditor.`, criterios);
 }

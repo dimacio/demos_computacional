@@ -28,7 +28,13 @@ import {
   minimizarGeometria,
   smilesDeArchivo,
 } from './lib/calculos';
-import { asegurarArchivosBase, crearCampanaVacia, reemplazarArchivoCriterios } from './lib/campanaBase';
+import {
+  asegurarArchivosBase,
+  crearCampanaVacia,
+  puedeBorrarse,
+  reemplazarArchivoCriterios,
+  registrarIntentoBloqueado,
+} from './lib/campanaBase';
 import { InterlockError } from './lib/interlocks';
 import type { VeredictoInterlock } from './lib/harnessContenido';
 import { DeclaracionIonizacionModal, type PedidoDeclaracionIonizacion } from './components/InterlockModals';
@@ -36,6 +42,7 @@ import { armarArchivoParaModelo } from './lib/contextoArchivos';
 import { verificarHerramientaHabilitada } from './lib/herramientas';
 import { TOOL_CATALOG, createHelpManualFile } from './data/herramientas-catalogo';
 import {
+  apartarArchivosRetirados,
   exportCampaignToJson,
   importCampaignFromJson,
   loadAllCampaigns,
@@ -242,7 +249,24 @@ export default function App() {
         lastAdded = wf;
       }
 
-      updateActiveCampaign((c) => ({ ...c, files: runningFiles }));
+      // Corrección M1: un archivo subido que se aparta por su nombre (el de
+      // criterios de la etapa anterior) se aparta ya, con aviso; no queda en
+      // Fuentes hasta la próxima carga.
+      const subidos = runningFiles.filter((f) => !activeCampaign.files.includes(f));
+      const { retirados: apartadosAhora, omitidos } = apartarArchivosRetirados(subidos);
+      if (apartadosAhora.length > 0) {
+        const ids = new Set(apartadosAhora.map((f) => f.id));
+        runningFiles = runningFiles.filter((f) => !ids.has(f.id));
+        setFilesOmitted(omitidos);
+        if (lastAdded && ids.has(lastAdded.id)) lastAdded = null;
+      }
+      updateActiveCampaign((c) => ({
+        ...c,
+        files: runningFiles,
+        ...(apartadosAhora.length > 0
+          ? { archivosRetirados: [...(c.archivosRetirados ?? []), ...apartadosAhora] }
+          : {}),
+      }));
       if (lastAdded) {
         setTopSection('workspace');
         setInspectorTarget({ fileId: lastAdded.id, tab: lastAdded.audit.verdict === 'rechaza' ? 'audit' : 'visual' });
@@ -307,6 +331,9 @@ export default function App() {
       };
 
       setBusyToolId(tool.id);
+      // Archivo de entrada del cálculo gobernado en curso: si un interlock lo
+      // bloquea, el intento queda en su linaje (corrección I3).
+      let ligandoEnCurso: WorkspaceFile | undefined;
       try {
         // 1. Draw / paste SMILES
         if (tool.id === 'draw_smiles') {
@@ -352,6 +379,7 @@ export default function App() {
         if (tool.id === 'geometry_3d') {
           const lig = pickFile(payload.ligandFileId, ['smiles', 'mol3d']);
           if (!lig) throw new Error('Seleccioná un ligando para generar su confórmero 3D.');
+          ligandoEnCurso = lig;
           const smiles = resolveLigandSmiles(lig);
           const base = sanitizeBaseName(lig.name);
           const conf = calcularGeometria3D(smiles, base, { files, declaracion: declaracionDeArchivo(lig) });
@@ -375,6 +403,7 @@ export default function App() {
         if (tool.id === 'minimize') {
           const lig = pickFile(payload.ligandFileId, ['mol3d', 'smiles']);
           if (!lig) throw new Error('Seleccioná un ligando para minimizar.');
+          ligandoEnCurso = lig;
           const base = sanitizeBaseName(lig.name);
           const minRes = minimizarGeometria(bytesToText(lig.bytes), lig.kind, `${base}_min`, lig.name, {
             files,
@@ -400,6 +429,7 @@ export default function App() {
         if (tool.id === 'electronic') {
           const lig = pickFile(payload.ligandFileId, ['smiles', 'mol3d']);
           if (!lig) throw new Error('Seleccioná un ligando para el cálculo electrónico.');
+          ligandoEnCurso = lig;
           const smiles = resolveLigandSmiles(lig);
           const abort = new AbortController();
           electronicAbortRef.current = abort;
@@ -501,11 +531,20 @@ export default function App() {
         }
 
         throw new Error(`Herramienta no reconocida: ${tool.id}`);
+      } catch (err) {
+        if (err instanceof InterlockError && ligandoEnCurso) {
+          const ligId = ligandoEnCurso.id;
+          updateActiveCampaign((c) => ({
+            ...c,
+            files: registrarIntentoBloqueado(c.files, ligId, tool.id, err),
+          }));
+        }
+        throw err;
       } finally {
         setBusyToolId(null);
       }
     },
-    [activeCampaign, createWorkspaceFile, appendFileToCampaign]
+    [activeCampaign, createWorkspaceFile, appendFileToCampaign, updateActiveCampaign]
   );
 
   /**
@@ -577,10 +616,11 @@ export default function App() {
   );
 
   const handleSaveCriteriaToml = useCallback(
-    async (texto: string) => {
+    async (fileId: string, texto: string) => {
       if (!activeCampaign) return;
-      const files = await reemplazarArchivoCriterios(activeCampaign.files, texto);
-      const crit = files.find((f) => f.kind === 'criteria' && !activeCampaign.files.includes(f));
+      // Se escribe en el archivo que se está viendo, nunca en otro (corrección I1).
+      const files = await reemplazarArchivoCriterios(activeCampaign.files, fileId, texto);
+      const crit = files.find((f) => f.id === fileId);
       updateActiveCampaign((c) => ({ ...c, files }));
       if (crit) {
         notify(
@@ -1028,6 +1068,12 @@ export default function App() {
               onUploadFiles={(list) => void handleUploadFiles(list)}
               onOpenPublicDbModal={() => setPublicDbOpen(true)}
               onDeleteFile={(fileId) => {
+                const aBorrar = activeCampaign.files.find((f) => f.id === fileId);
+                const permiso = aBorrar ? puedeBorrarse(aBorrar) : { ok: true as const };
+                if (!permiso.ok) {
+                  notify(permiso.motivo);
+                  return;
+                }
                 updateActiveCampaign((c) => ({
                   ...c,
                   files: c.files.filter((f) => f.id !== fileId),
@@ -1135,11 +1181,23 @@ export default function App() {
                 {filesOmitted.length} archivo(s) apartados:{' '}
                 {Array.from(new Set(filesOmitted.map((o) => o.kind))).join(', ')}
               </div>
+              {filesOmitted.some((o) => o.motivo === 'tipo_retirado') && (
+                <p className="text-[11px] text-[#6a665e] leading-snug">
+                  Los de tipo {Array.from(new Set(filesOmitted.filter((o) => o.motivo === 'tipo_retirado').map((o) => o.kind))).join(', ')}{' '}
+                  son de tipos que esta versión no muestra ni usa. Para abrirlos hace falta la versión
+                  anterior del programa (commit 2939505).
+                </p>
+              )}
+              {filesOmitted.some((o) => o.motivo === 'criterios_etapa_anterior') && (
+                <p className="text-[11px] text-[#6a665e] leading-snug">
+                  Los llamados criterios_campana.toml se apartan por su nombre: es el nombre del archivo
+                  de criterios de la etapa anterior, cuyos umbrales no lee ningún control de hoy. Los
+                  criterios que gobiernan esta campaña están en criterios.toml.
+                </p>
+              )}
               <p className="text-[11px] text-[#6a665e] leading-snug">
-                Son de tipos que esta versión no muestra ni usa. Siguen guardados en este navegador
-                y en lo que exportes desde acá, pero no aparecen en Fuentes, no van al chat y ninguna
-                herramienta los lee. Para abrirlos hace falta la versión anterior del programa
-                (commit 2939505).
+                Siguen guardados en este navegador y en lo que exportes desde acá, pero no aparecen en
+                Fuentes, no van al chat y ninguna herramienta los lee.
               </p>
               <ul className="text-[11px] font-mono text-[#6a665e] max-h-24 overflow-y-auto">
                 {filesOmitted.map((o, i) => (

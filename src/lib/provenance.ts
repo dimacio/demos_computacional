@@ -217,6 +217,15 @@ export function auditFileContent(name: string, kind: FileKind, bytes: Uint8Array
         discrepancies.push(...d);
         return { verdict: 'rechaza', findings, discrepancies };
       }
+    } else if (esSalidaDeHerramientaGobernada(kind, text)) {
+      // Corrección I4: una salida de geometría o electrónica sin bloque de
+      // harness no se acepta: no se sabe qué criterios ni qué ionización la
+      // gobernaron (p. ej. de una versión anterior o editada a mano).
+      findings.push('Salida de una herramienta gobernada por el harness, sin bloque de harness.');
+      discrepancies.push(
+        'Salida no gobernada: no registra los veredictos de los interlocks ni el SHA-256 del archivo de criterios (versión anterior o archivo editado). No se sabe con qué ionización ni con qué criterios se calculó.'
+      );
+      return { verdict: 'no_verificable', findings, discrepancies };
     }
   }
 
@@ -225,6 +234,18 @@ export function auditFileContent(name: string, kind: FileKind, bytes: Uint8Array
     findings,
     discrepancies,
   };
+}
+
+/**
+ * Salida de una herramienta gobernada, reconocida por su contenido: un .mol con
+ * la propiedad METHOD que escriben geometría 3D y minimizar, o un .json de
+ * propiedades electrónicas con su clave "method". Un .mol subido por el usuario
+ * no trae METHOD y no entra.
+ */
+function esSalidaDeHerramientaGobernada(kind: FileKind, text: string): boolean {
+  if (kind === 'mol3d') return /^> <METHOD>\s*$/m.test(text);
+  if (kind === 'electronic') return /"method"\s*:/.test(text);
+  return false;
 }
 
 export function inferFileKind(fileName: string, contentPreview?: string): FileKind {
