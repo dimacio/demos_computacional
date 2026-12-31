@@ -715,7 +715,7 @@ export const FileInspector: React.FC<FileInspectorProps> = ({
                           <ul className="font-mono tabular-nums space-y-0.5">
                             {p.comparacion.map((c) => (
                               <li key={c.clave} className={c.identico ? 'text-[#6a665e]' : 'text-[#a0523a]'}>
-                                {c.clave}: {c.identico ? 'idéntico' : 'difiere'} · original {c.original} · nuevo {c.nuevo}
+                                {c.clave}: {c.identico ? 'idéntico' : 'difiere'} · original {c.original ?? 'ausente'} · nuevo {c.nuevo ?? 'ausente'}
                               </li>
                             ))}
                           </ul>

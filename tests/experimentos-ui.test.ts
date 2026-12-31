@@ -7,7 +7,8 @@ import { describe, expect, test, vi } from 'vitest';
 import { RepeticionR1Modal } from '../src/components/InterlockModals';
 import { FileInspector } from '../src/components/FileInspector';
 import { buildHelpPlainTextForRag } from '../src/data/helpManual';
-import type { DiferenciaR1 } from '../src/lib/experimentos/formato';
+import { leerExperimento, type DiferenciaR1 } from '../src/lib/experimentos/formato';
+import { contarQueDifieren } from '../src/lib/experimentos/repeticion';
 import { INTERLOCKS_ACTIVOS } from '../src/lib/reglasActivas';
 import { textToBytes } from '../src/lib/provenance';
 import type { WorkspaceFile } from '../src/types/workspace';
@@ -177,6 +178,15 @@ identico = false
     expect(html).toContain('a: idéntico · original 1.5 · nuevo 1.5');
     expect(html).toContain('b: difiere · original 2 · nuevo 2.0001');
     expect(html).toContain('repetición de etanol.experimento.toml');
+  });
+
+  test('una entrada de un solo lado se muestra «difiere» con el lado que falta como «ausente»', () => {
+    const t = TOML.replace('[[pasos.comparacion]]\nclave = "b"\noriginal = 2.0\nnuevo = 2.0001\nidentico = false\n', '[[pasos.comparacion]]\nclave = "b"\noriginal = 2.0\nidentico = false\n');
+    expect(t).not.toBe(TOML);
+    const html = inspector(experimento(t), true);
+    expect(html).toContain('b: difiere · original 2 · nuevo ausente');
+    expect(html).not.toContain('idéntico (');
+    expect(contarQueDifieren(leerExperimento(t, 'x.toml'))).toBe(1);
   });
 
   test('un experimento que no se lee muestra el error y no ofrece «Repetir»', () => {

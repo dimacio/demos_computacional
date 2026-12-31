@@ -135,19 +135,31 @@ export function diferenciasR1(exp: Experimento, archivoExp: WorkspaceFile, campa
 const textoDiferencia = (d: DiferenciaR1) =>
   `${d.que}${d.paso !== undefined ? ` (paso ${d.paso})` : ''}: registrado «${d.registrado}»; vigente «${d.vigente}»`;
 
-/** Compara dos valores numéricos clave por clave. Sin tolerancia: idéntico es igualdad estricta. */
+/**
+ * Compara dos valores numéricos clave por clave (todas las del original y las que
+ * sólo tiene la repetición). Sin tolerancia: idéntico es igualdad estricta. Una clave
+ * que falta de un lado se registra con el valor que hay e `identico: false`: un valor
+ * que desaparece o aparece es una diferencia, no se omite.
+ */
 export function compararValores(
   original: Record<string, number>,
   nuevo: Record<string, number>
-): { comparacion: NonNullable<PasoRegistrado['comparacion']>; sinContraparte: string[] } {
+): NonNullable<PasoRegistrado['comparacion']> {
   const comparacion: NonNullable<PasoRegistrado['comparacion']> = [];
-  const sinContraparte: string[] = [];
   for (const clave of Object.keys(original)) {
-    if (clave in nuevo) comparacion.push({ clave, original: original[clave], nuevo: nuevo[clave], identico: original[clave] === nuevo[clave] });
-    else sinContraparte.push(`${clave} (sólo en el original)`);
+    comparacion.push(
+      clave in nuevo
+        ? { clave, original: original[clave], nuevo: nuevo[clave], identico: original[clave] === nuevo[clave] }
+        : { clave, original: original[clave], identico: false }
+    );
   }
-  for (const clave of Object.keys(nuevo)) if (!(clave in original)) sinContraparte.push(`${clave} (sólo en la repetición)`);
-  return { comparacion, sinContraparte };
+  for (const clave of Object.keys(nuevo)) if (!(clave in original)) comparacion.push({ clave, nuevo: nuevo[clave], identico: false });
+  return comparacion;
+}
+
+/** Cuántos valores difieren (incluidos los que están de un solo lado) en todo el experimento. */
+export function contarQueDifieren(exp: Experimento): number {
+  return exp.pasos.reduce((n, p) => n + (p.comparacion ?? []).filter((c) => !c.identico).length, 0);
 }
 
 function numeroLibre(files: WorkspaceFile[]): number {
@@ -197,7 +209,6 @@ export async function repetirExperimento(
   let files = campana.files;
   const salidas: Array<WorkspaceFile | undefined> = [];
   const pasos: PasoRegistrado[] = [];
-  const notas: string[] = [];
   let detenidoEn: number | undefined;
 
   for (const [i, original] of exp.pasos.entries()) {
@@ -249,9 +260,7 @@ export async function repetirExperimento(
       };
       const registro = r.registro;
       if (original.salida) {
-        const { comparacion, sinContraparte } = compararValores(original.salida.valores, registro.salida!.valores);
-        registro.comparacion = comparacion;
-        if (sinContraparte.length > 0) notas.push(`Paso ${i + 1}: claves sin contraparte, no comparadas: ${sinContraparte.join('; ')}.`);
+        registro.comparacion = compararValores(original.salida.valores, registro.salida!.valores);
       }
       pasos.push(registro);
       salidas.push(salida);
@@ -289,7 +298,6 @@ export async function repetirExperimento(
       `Constancia R1 (${opts.ahora}): el usuario confirmó ${diferencias.length} diferencia(s) antes de repetir. ${diferencias.map((d, i) => `${i + 1}) ${textoDiferencia(d)}.`).join(' ')}`
     );
   }
-  lineageNotes.push(...notas);
   const archivo: WorkspaceFile = {
     id: idNuevo('f_experimento'),
     name: nombre,

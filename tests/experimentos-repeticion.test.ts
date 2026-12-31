@@ -382,20 +382,76 @@ describe('repetición con bloqueo a mitad', () => {
 
 describe('comparación', () => {
   test('compararValores: clave por clave, idéntico es igualdad estricta, con los dos valores', () => {
-    expect(compararValores({ a: 1.5, b: 2 }, { a: 1.5, b: 2.0001 })).toEqual({
-      comparacion: [
-        { clave: 'a', original: 1.5, nuevo: 1.5, identico: true },
-        { clave: 'b', original: 2, nuevo: 2.0001, identico: false },
-      ],
-      sinContraparte: [],
-    });
+    expect(compararValores({ a: 1.5, b: 2 }, { a: 1.5, b: 2.0001 })).toEqual([
+      { clave: 'a', original: 1.5, nuevo: 1.5, identico: true },
+      { clave: 'b', original: 2, nuevo: 2.0001, identico: false },
+    ]);
   });
 
-  test('claves de un lado sin la otra no se inventan: quedan dichas aparte', () => {
-    const r = compararValores({ a: 1, solo_original: 3 }, { a: 1, solo_nuevo: 4 });
-    expect(r.comparacion).toEqual([{ clave: 'a', original: 1, nuevo: 1, identico: true }]);
-    expect(r.sinContraparte).toEqual(['solo_original (sólo en el original)', 'solo_nuevo (sólo en la repetición)']);
+  test('una clave de un solo lado queda con el valor que hay e identico false (nunca se omite)', () => {
+    expect(compararValores({ a: 1, solo_original: 3 }, { a: 1, solo_nuevo: 4 })).toEqual([
+      { clave: 'a', original: 1, nuevo: 1, identico: true },
+      { clave: 'solo_original', original: 3, identico: false },
+      { clave: 'solo_nuevo', nuevo: 4, identico: false },
+    ]);
   });
+
+  test('un valor del original que la repetición no produce viaja en el TOML del experimento nuevo', async () => {
+    const m = etanol();
+    const exp: Experimento = {
+      formato: 1, creado: AHORA, muestra: { nombre: m.name, sha256: m.sha256, tipo: 'smiles' }, origen: { tipo: 'suelto' },
+      pasos: [{
+        herramienta: 'descriptors', entrada: { tipo: 'muestra' }, parametros: {}, estado: 'ok', fecha: AHORA,
+        entradaArchivo: { nombre: m.name, sha256: m.sha256 }, motores: [MOTORES.openchemlib],
+        criterios: { nombre: criterios.name, sha256: criterios.sha256 }, veredictos: [],
+        salida: { nombre: 'x.json', sha256: 'a'.repeat(64), valores: { valor_que_desaparece: 3 } },
+      }],
+    };
+    const f = archivo('f_exp_aus', 'etanol.experimento.toml', 'experiment', serializarExperimento(exp), m, 'generated');
+    const c: Camp = { files: [...base, m, f], experimentosEscritos: [f.sha256] };
+    const r = await repetirExperimento(f, c, { ahora: REP });
+    const texto = bytesToText(r.experimento.bytes);
+    const nuevo = leerExperimento(texto, r.experimento.name);
+    const cmp = nuevo.pasos[0].comparacion!;
+    expect(cmp.find((x) => x.clave === 'valor_que_desaparece')).toEqual({ clave: 'valor_que_desaparece', original: 3, identico: false });
+    // una clave que sólo existe en la repetición también queda registrada
+    const soloNueva = cmp.filter((x) => x.original === undefined);
+    expect(soloNueva.length).toBeGreaterThan(0);
+    for (const x of soloNueva) expect(x.identico).toBe(false);
+    expect(cmp.filter((x) => !x.identico).length).toBeGreaterThanOrEqual(1);
+    // viaja en el archivo, no en notas de linaje
+    expect(texto).toContain('valor_que_desaparece');
+    expect(r.experimento.lineageNotes!.join(' ')).not.toContain('sin contraparte');
+  });
+});
+
+describe('confirmación que no es la lista exacta', () => {
+  test('lista vacía, reordenada o con una diferencia de más: R1 bloquea y no corre ningún paso', async () => {
+    const { campana, experimento } = await correrOriginal(base, etanol(), [{ h: 'descriptors' }]);
+    const c = conCriteriosEditados({ ...campana, experimentosEscritos: [] });
+    const dif = diferenciasR1(leerExperimento(bytesToText(experimento.bytes), experimento.name), experimento, c);
+    expect(dif.map((d) => d.que)).toEqual(['criterios', 'origen']);
+    const extra: DiferenciaR1 = { que: 'motor', paso: 1, registrado: 'a', vigente: 'b' };
+    for (const lista of [[], [dif[1], dif[0]], [...dif, extra]]) {
+      sinPasos();
+      const e = await repetirExperimento(experimento, c, { confirmacion: { diferencias: lista }, ahora: REP }).catch((x: unknown) => x);
+      expect(e).toBeInstanceOf(InterlockError);
+      expect((e as InterlockError).regla).toBe('R1');
+      expect(ejecutarPasoMock).not.toHaveBeenCalled();
+    }
+  });
+});
+
+describe('motores registrados = motores que R1 compara', () => {
+  test.each(['descriptors', 'geometry_3d', 'minimize', 'electronic'] as const)('%s: ejecutarPaso sobre etanol registra MOTORES_POR_HERRAMIENTA', async (h) => {
+    let m = etanol();
+    if (h === 'minimize') {
+      const g = await ejecutor.ejecutarPaso('geometry_3d', m, { tipo: 'muestra' }, { files: base, ahora: AHORA });
+      m = archivo('f_mol', g.archivo.nombre, 'mol3d', bytesToText(g.archivo.bytes));
+    }
+    const r = await ejecutor.ejecutarPaso(h, m, { tipo: 'muestra' }, { files: base, ahora: AHORA });
+    expect(r.registro.motores).toEqual(ejecutor.MOTORES_POR_HERRAMIENTA[h]);
+  }, 60000);
 });
 
 describe('repetición cancelada', () => {

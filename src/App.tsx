@@ -27,6 +27,7 @@ import { leerExperimento, type DiferenciaR1 } from './lib/experimentos/formato';
 import {
   MuestraAusente,
   RepeticionBloqueadaR1,
+  contarQueDifieren,
   registrarRepeticionCancelada,
   repetirExperimento,
 } from './lib/experimentos/repeticion';
@@ -628,7 +629,15 @@ export default function App() {
       const campaignId = activeCampaign.id;
       const camp = campaignsRef.current.find((c) => c.id === campaignId);
       const archivoExp = camp?.files.find((f) => f.id === archivoId);
-      if (!camp || !archivoExp) return;
+      if (!camp || !archivoExp) {
+        notify(
+          !camp
+            ? 'No se puede repetir: la campaña ya no está.'
+            : 'No se puede repetir: el experimento ya no está en la campaña (¿se borró mientras se abría la ventana?).'
+        );
+        setPedidoR1(null);
+        return;
+      }
       const antes = { files: camp.files, experimentosEscritos: camp.experimentosEscritos };
       setPedidoR1(null);
       setRepitiendo(true);
@@ -640,7 +649,7 @@ export default function App() {
         setCenterView('inspector');
         const nuevo = leerExperimento(bytesToText(r.experimento.bytes), r.experimento.name);
         const valores = nuevo.pasos.flatMap((p) => p.comparacion ?? []);
-        const difieren = valores.filter((v) => !v.identico).length;
+        const difieren = contarQueDifieren(nuevo);
         const comparacion = `${valores.length - difieren} valores idénticos y ${difieren} que difieren (detalle en ${r.experimento.name}).`;
         notify(
           r.detenidoEn !== undefined

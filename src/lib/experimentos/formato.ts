@@ -32,7 +32,11 @@ export interface PasoRegistrado extends PasoMetodo {
   ionizacion?: RegistroIonizacion;
   veredictos: VeredictoInterlock[];
   salida?: ArchivoRef & { valores: Record<string, number> };
-  comparacion?: Array<{ clave: string; original: number; nuevo: number; identico: boolean }>;
+  /**
+   * Valor por valor contra el original. Una clave que falta de un lado (la repetición
+   * no la produjo, o sólo ella la produjo) lleva sólo el valor que hay e `identico: false`.
+   */
+  comparacion?: Array<{ clave: string; original?: number; nuevo?: number; identico: boolean }>;
 }
 export type OrigenExperimento =
   | { tipo: 'suelto' }
@@ -86,6 +90,20 @@ const CLAVES_PASO_REGISTRADO = [
 ];
 
 type Obj = Record<string, unknown>;
+
+/** Reglas de una entrada de `comparacion`, iguales al leer y al escribir. */
+function problemaDeComparacion(c: { clave: string; original?: number; nuevo?: number; identico: boolean }): { donde: string; esperado: string } | null {
+  const hayO = c.original !== undefined;
+  const hayN = c.nuevo !== undefined;
+  if (!hayO && !hayN) return { donde: '', esperado: 'al menos uno de `original` o `nuevo` (la clave «' + c.clave + '» no trae ninguno)' };
+  if (hayO !== hayN) {
+    return c.identico ? { donde: 'identico', esperado: `identico = false (a la clave «${c.clave}» le falta ${hayO ? 'nuevo' : 'original'})` } : null;
+  }
+  if (c.identico !== (c.original === c.nuevo)) {
+    return { donde: 'identico', esperado: `identico = ${String(c.original === c.nuevo)} (clave «${c.clave}»: original ${c.original}, nuevo ${c.nuevo})` };
+  }
+  return null;
+}
 
 class Lector {
   constructor(private archivo: string) {}
@@ -307,13 +325,16 @@ class Lector {
     if ('comparacion' in o) {
       res.comparacion = this.lista(o.comparacion, `${ruta}.comparacion`).map((c, i) => {
         const r = `${ruta}.comparacion[${i + 1}]`;
-        const t = this.tabla(c, r, ['clave', 'original', 'nuevo', 'identico']);
-        return {
+        const t = this.tabla(c, r, ['clave', 'identico'], ['original', 'nuevo']);
+        const entrada: NonNullable<PasoRegistrado['comparacion']>[number] = {
           clave: this.cadena(t, 'clave', r),
-          original: this.numero(t, 'original', r),
-          nuevo: this.numero(t, 'nuevo', r),
           identico: this.booleano(t, 'identico', r),
         };
+        if ('original' in t) entrada.original = this.numero(t, 'original', r);
+        if ('nuevo' in t) entrada.nuevo = this.numero(t, 'nuevo', r);
+        const problema = problemaDeComparacion(entrada);
+        if (problema) this.falla(problema.donde ? `${r}.${problema.donde}` : r, problema.esperado);
+        return entrada;
       });
     }
     return res;
@@ -467,7 +488,14 @@ function pasoRegistradoPlano(p: PasoRegistrado): Obj {
     return x;
   });
   if (p.salida) o.salida = { ...ref(p.salida), valores: { ...p.salida.valores } };
-  if (p.comparacion) o.comparacion = p.comparacion.map((c) => ({ clave: c.clave, original: c.original, nuevo: c.nuevo, identico: c.identico }));
+  if (p.comparacion) {
+    o.comparacion = p.comparacion.map((c) => ({
+      clave: c.clave,
+      ...(c.original !== undefined ? { original: c.original } : {}),
+      ...(c.nuevo !== undefined ? { nuevo: c.nuevo } : {}),
+      identico: c.identico,
+    }));
+  }
   return o;
 }
 
@@ -482,8 +510,11 @@ function exigirNumerosFinitos(e: Experimento): void {
     const r = `pasos[${i + 1}]`;
     for (const [k, v] of Object.entries(p.salida?.valores ?? {})) exigirFinito(v, 'experimento', `${r}.salida.valores.${k}`);
     (p.comparacion ?? []).forEach((c, j) => {
-      exigirFinito(c.original, 'experimento', `${r}.comparacion[${j + 1}].original`);
-      exigirFinito(c.nuevo, 'experimento', `${r}.comparacion[${j + 1}].nuevo`);
+      const rc = `${r}.comparacion[${j + 1}]`;
+      if (c.original !== undefined) exigirFinito(c.original, 'experimento', `${rc}.original`);
+      if (c.nuevo !== undefined) exigirFinito(c.nuevo, 'experimento', `${rc}.nuevo`);
+      const problema = problemaDeComparacion(c);
+      if (problema) throw new ErrorDeFormato('experimento', problema.donde ? `${rc}.${problema.donde}` : rc, problema.esperado);
     });
     if (p.ionizacion) {
       exigirFinito(p.ionizacion.ph, 'experimento', `${r}.ionizacion.ph`);
