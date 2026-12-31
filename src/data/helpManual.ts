@@ -251,6 +251,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         type: 'bullets',
         items: [
           'Qué compara S1, en este orden: (1) que cada grupo detectado tenga un estado declarado; (2) grupo por grupo, el estado dibujado (la carga formal en los átomos del grupo: N con +1 = protonado, O o N con −1 = desprotonado, sin carga = neutro) contra el declarado; (3) la carga total de la estructura contra la que implica la declaración. Si algo no coincide, bloquea y dice qué grupo o qué cargas.',
+          'Carga permanente sin grupo detectado (piridinio, amonio cuaternario, un N-óxido): si algún átomo tiene carga formal y el catálogo no detecta ningún grupo ionizable, S1 bloquea igual. La ventana pide que confirmes que la especie dibujada, con su carga total, es la que querés calcular (o que la omitas con motivo). La constancia queda en el bloque del archivo de salida y en el linaje como «sin grupos detectados; carga confirmada por el usuario». Sin carga formal y sin grupos (benceno), corre sin ventana. Con carga permanente y un grupo detectado (una betaína) rige la declaración de los grupos.',
           'Grupos que reconoce: aminas alifáticas, amidinas, guanidinas, ácidos carboxílicos, fosfatos y fosfonatos, sulfonamidas ácidas, tetrazoles y fenoles con atractores.',
         ],
       },
@@ -310,6 +311,7 @@ export const HELP_TOPICS: HelpTopic[] = [
           ['Un archivo aparece con punto terracota', 'Nombre y contenido se contradicen', 'Abrí «Auditoría y linaje» y revisá los hallazgos del auditor.'],
           ['No veo la molécula en el visor 3D', 'Cámara alejada', 'Hacé clic en «Encuadrar molécula» abajo del visor 3D.'],
           ['Quiero empezar de cero', 'Campaña modificada en el navegador', 'Botón «Campañas» arriba a la derecha → crear campaña nueva.'],
+          ['«S1: la estructura tiene carga formal y ningún grupo ionizable detectado …»', 'Piridinio, amonio cuaternario u otra especie con carga permanente', 'Confirmar la carga total en la ventana que se abre (o dejar constancia de que se omite).'],
           ['«S1: … sin estado de ionización declarado»', 'La molécula tiene grupos ionizables', 'Declarar el estado en la ventana que se abre (o dejar constancia de que se omite).'],
           ['«S1: la estructura de entrada tiene carga formal …»', 'La especie dibujada no es la declarada', 'Dibujar la especie cargada con «Dibujar / pegar SMILES» o cambiar la declaración.'],
           ['«S3: … no convergió»', 'MMFF94 o el SCF de GFN2-xTB no convergieron', 'No hay número para esa molécula con ese método; no se reemplaza por otro.'],

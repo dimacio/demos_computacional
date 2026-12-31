@@ -567,7 +567,7 @@ export default function App() {
             files.find((f) => ['smiles', 'mol3d'].includes(f.kind));
           if (lig) {
             const ctx = contextoDeclaracion(lig, payload.tool.id, files);
-            if (ctx.criteriosValidos && ctx.grupos.length > 0) {
+            if (ctx.criteriosValidos && (ctx.grupos.length > 0 || ctx.requiereConstanciaCarga)) {
               setPedidoS1({
                 ...ctx,
                 fileName: lig.name,
@@ -591,7 +591,9 @@ export default function App() {
       if (!activeCampaign || !pedidoS1) return;
       const { payload, fileId, criteriosArchivo, criteriosSha256 } = pedidoS1;
       setPedidoS1(null);
-      const nota = decl.declared
+      const nota = decl.cargaConfirmada !== undefined
+        ? `S1: sin grupos detectados; carga confirmada por el usuario (carga total ${decl.cargaConfirmada > 0 ? '+' : ''}${decl.cargaConfirmada}) a pH ${decl.ph} · criterios ${criteriosArchivo} (SHA-256 ${criteriosSha256?.slice(0, 12) ?? 'ausente'}) · ${decl.declaredAt}.`
+        : decl.declared
         ? `S1: ionización declarada a pH ${decl.ph} (${Object.entries(decl.decisions)
             .map(([t, d]) => `${t}=${d}`)
             .join(', ')}) · criterios ${criteriosArchivo} (SHA-256 ${criteriosSha256?.slice(0, 12) ?? 'ausente'}) · ${decl.declaredAt}.`

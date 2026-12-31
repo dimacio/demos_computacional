@@ -89,6 +89,11 @@ export interface ProtonationDeclaration {
   declared: boolean;
   bypassed?: boolean;
   bypassReason?: string;
+  /**
+   * Sólo en la constancia de carga (estructura con carga formal y sin grupos
+   * ionizables detectados): la carga total que el usuario confirmó.
+   */
+  cargaConfirmada?: number;
   declaredAt: string;
 }
 

@@ -23,7 +23,7 @@ export interface VeredictoInterlock {
 }
 
 export interface RegistroIonizacion {
-  estado: 'declarada' | 'omitida' | 'sin_grupos';
+  estado: 'declarada' | 'omitida' | 'sin_grupos' | 'carga_confirmada';
   ph: number;
   /** Suma de cargas formales de la estructura de entrada. */
   cargaEstructura: number;
