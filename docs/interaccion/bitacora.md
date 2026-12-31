@@ -68,6 +68,50 @@ Formato: qué pasó, por qué no se detectó antes, y la regla que lo habría at
 
 **Regla.** Leer antes de escribir todo documento compartido; el historial de cambios vive en git, no en documentos sueltos. *Estado: la primera parte ya la impone la herramienta; la segunda se cumple al pasar el trabajo a este repositorio.*
 
+### I-007 — Se cambió de rama mientras un subagente trabajaba en la misma copia (31-dic-2026)
+
+**Qué pasó.** Según el documento de estado de Drive («04 - Estado para retomar en otra sesión»), en la sesión que hizo las tareas 0 y 1 se cambió de rama con un subagente trabajando sobre la misma copia del repositorio, y el commit de licencias (`444e8ef`) quedó en la rama equivocada. Esta entrada la escribió otra sesión a partir de esa única línea: no tiene más detalle que ése.
+
+**Regla.** Mientras un subagente trabaja en una copia del repositorio, nadie más cambia de rama ni toca el índice de git en esa copia. *Estado: propuesta.*
+
+### I-008 — El documento de estado daba por hecho trabajo que no estaba en el remoto (31-dic-2026)
+
+**Qué pasó.** El documento de estado decía que las tareas 0 y 1 estaban en la rama `tarea-0-tests` y listaba cinco commits. Una sesión nueva clonó el repositorio a las 10:41 y `git ls-remote origin` devolvió una sola referencia, `refs/heads/main` en `fc852d3`: la rama y los cinco commits existían sólo en el contenedor de la sesión anterior. La sesión nueva no pudo leer el plan ni `LICENCIAS.md` y quedó bloqueada hasta que se subió el trabajo (`5cdf0e9`, 10:43).
+
+**Por qué no se detectó.** El estado se escribió mirando `git log` local. Nada obligaba a subir la rama antes de dar una tarea por cerrada.
+
+**Regla.** Una tarea no se da por cerrada hasta que su commit está en `origin`. Un documento de estado cita la salida de `git ls-remote origin`, no la de `git log` local. *Estado: propuesta.*
+
+### I-009 — Una tarea en curso se cortó y su trabajo a medias se descartó (31-dic-2026)
+
+**Qué pasó.** La tarea 2 (GFN2-xTB) se detuvo mientras corría; la sesión que la ejecutaba no sabe qué la detuvo. Había tres archivos de referencia en `tests/fixtures/` y una dependencia agregada en `package.json`, sin commitear. Esa sesión los descartó para dejar `main` consistente. Los valores de referencia de tblite sobrevivieron sólo porque estaban copiados en el documento de estado, sin el comando que los generó.
+
+**Regla.** Una referencia externa se commitea apenas se genera, junto con el programa, la versión y el comando exacto que la produjo, antes de empezar a implementar contra ella. *Estado: se aplica desde la tarea 2 (`tests/fixtures/xtb-referencia.json`).*
+
+### I-010 — Las tareas 0 y 1 entraron a `main` sin pull request (31-dic-2026)
+
+**Qué pasó.** El README dice que cada tarea entra por un pull request, y el reparto de decisiones dice que Dimas decide qué entra a `main`. Las tareas 0 y 1 entraron por un merge directo (`5cdf0e9`) hecho por la IA al rescatar el trabajo del incidente I-008. La tabla de estado del README no se actualizó en ese merge y siguió describiendo la geometría como falsa.
+
+**Regla.** La IA no escribe en `main`: sube una rama y abre un pull request. El pull request que valida un motor actualiza la tabla de estado del README en el mismo cambio. *Estado: propuesta. Consultado el 31-dic, Dimas no sabe si el merge de `5cdf0e9` estuvo autorizado: que la persona no pueda decirlo es en sí el incidente. Desde el pull request #8 la autorización de cada merge queda escrita en el propio pull request.*
+
+### I-011 — Un conteo de electrones escrito de memoria en un test estaba mal (31-dic-2026)
+
+**Qué pasó.** En el test del acetato de la tarea 2, el comentario decía que la molécula neutra tiene 32 electrones y 33 con carga −1. Son 31 y 32: C₂H₃O₂ da 6·2 + 1·3 + 8·2 = 31. La aserción pasaba igual, pero la razón escrita era falsa. Lo encontró la revisión independiente, no el implementador.
+
+**Regla.** Un número químico en un comentario de test se escribe como la cuenta explícita que lo produce, y el test afirma esa cuenta. *Estado: en un test (`tests/engines/xtb.test.ts`, suma de números atómicos del acetato).*
+
+### I-012 — Se declaró «no verificado» algo que se podía verificar (31-dic-2026)
+
+**Qué pasó.** El implementador de la tarea 2 dejó todo el camino del navegador (worker, carga de occjs, cancelación) como «no verificado» porque no corrió Playwright. El controlador probó `npm run test:browser`: fallaba porque faltaba `chromium_headless_shell-1260`; `npx playwright install chromium-headless-shell` lo instaló y los tests de navegador corrieron. El test en Chromium se agregó en una ronda aparte.
+
+**Regla.** Antes de declarar algo «no verificado» se intenta correrlo, y se anota el comando y el error exacto. «No lo corrí» no es una razón. *Estado: propuesta.*
+
+### I-013 — La tabla de estado afirmaba más de lo que el test ejercita (31-dic-2026)
+
+**Qué pasó.** Tras agregar el test de navegador, el README decía que se verificó «la cancelación (termina el worker y el motor sigue andando)». El test aborta a los 50 ms y no puede distinguir si el aborto cayó durante el SCF o durante la carga de occjs. También decía «el agua contra la misma referencia» cuando en el navegador sólo se contrasta energía, HOMO y LUMO, no el dipolo. Lo encontró la segunda revisión.
+
+**Regla.** Cada afirmación de «verificado» en el README nombra la magnitud y el test que la ejercita; lo que el test no puede distinguir va a la lista de «sin verificar». *Estado: propuesta; hoy depende de la revisión.*
+
 ## Mediciones previas a la etapa 0
 
 Hechas el 31-dic-2026 para saber si los tests del plan se podían correr.

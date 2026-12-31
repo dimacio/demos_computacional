@@ -33,6 +33,10 @@ export default defineConfig(() => {
     optimizeDeps: {
       include: ['react', 'react-dom', 'react-dom/client', 'lucide-react'],
     },
+    // occjs usa top-level await: el worker de GFN2-xTB tiene que salir como módulo ES.
+    worker: {
+      format: 'es' as const,
+    },
     resolve: {
       dedupe: ['react', 'react-dom'],
       alias: {

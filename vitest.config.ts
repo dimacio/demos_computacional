@@ -21,6 +21,8 @@ export default defineConfig({
       },
       {
         publicDir: 'public',
+        // Pre-empaquetar occjs de entrada: si Vite lo descubre durante la corrida recarga la página y rompe los tests.
+        optimizeDeps: { include: ['@peterspackman/occjs'] },
         server: { headers: encabezadosAislamiento },
         test: {
           name: 'browser',

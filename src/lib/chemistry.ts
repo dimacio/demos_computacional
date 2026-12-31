@@ -1,6 +1,14 @@
 import { Molecule, MoleculeProperties } from 'openchemlib';
 import { EngineError } from '../engines/errors';
-import { generateConformer, minimizeMmff94, OCL_METHOD, type Geometry3D, type Mmff94Result } from '../engines/ocl3d';
+import {
+  generateConformer,
+  minimizeMmff94,
+  OCL_METHOD,
+  registerOclResources,
+  type Geometry3D,
+  type Mmff94Result,
+} from '../engines/ocl3d';
+import { gfn2SinglePoint, type Gfn2Result } from '../engines/xtb';
 import {
   Atom3D,
   ContactCell,
@@ -490,80 +498,83 @@ function jacobiEigenvalues(matrix: number[][]): number[] {
 
 export interface ElectronicProperties {
   smiles: string;
-  method: string;
-  homoEv: number;
-  lumoEv: number;
-  gapEv: number;
-  dipoleDebye: number;
-  hardnessEv: number;
-  chemicalPotentialEv: number;
-  nValenceElectrons: number;
+  /** Método que corrió (importado de `engines/xtb.ts`; no se escribe a mano). */
+  method: Gfn2Result['method'];
+  /** Método con el que se relajó la geometría de entrada. */
+  geometryMethod: string;
+  converged: boolean;
+  /** Carga total pasada a xTB (carga formal de la estructura). */
+  charge: number;
+  nElectrons: number;
+  energyHartree: number;
+  iterations: number;
+  /** Sólo cuando el SCF no convergió: el cálculo no es verificable. */
+  verdict?: 'no_verificable';
+  cause?: string;
+  /** Ausentes si `converged` es falso: no se informa ningún orbital de un SCF sin converger. */
+  homoEv?: number;
+  lumoEv?: number;
+  gapEv?: number;
+  dipoleDebye?: number;
+  hardnessEv?: number;
+  chemicalPotentialEv?: number;
 }
 
-export function computeElectronicProperties(smiles: string): ElectronicProperties {
-  const mol = Molecule.fromSmiles(smiles.trim());
-  const n = Math.min(mol.getAllAtoms(), 42);
-  const H: number[][] = Array.from({ length: n }, () => new Array<number>(n).fill(0));
+const redondear = (x: number, decimales: number) => Number(x.toFixed(decimales));
 
-  const alphaMap: Record<string, number> = {
-    C: -6.15,
-    N: -7.45,
-    O: -8.65,
-    S: -6.7,
-    F: -9.8,
-    Cl: -8.1,
-    Br: -7.6,
-    P: -6.3,
+/**
+ * Pasa el resultado crudo de xTB al contenido del archivo `*_electronica.json`.
+ * Pura. Si el SCF no convergió: veredicto `no_verificable`, causa, y NINGUNA de
+ * las claves homoEv/lumoEv/gapEv/dipoleDebye/hardnessEv/chemicalPotentialEv.
+ */
+export function electronicPropertiesFromXtb(
+  xtb: Gfn2Result,
+  g: Pick<Geometry3D, 'smiles' | 'atomicNumbers'>
+): ElectronicProperties {
+  const base = {
+    smiles: g.smiles,
+    method: xtb.method,
+    geometryMethod: OCL_METHOD,
+    converged: xtb.converged,
+    charge: xtb.charge,
+    nElectrons: g.atomicNumbers.reduce((suma, z) => suma + z, 0) - xtb.charge,
+    energyHartree: redondear(xtb.energyHartree, 8),
+    iterations: xtb.iterations,
   };
-
-  let electrons = 0;
-  for (let i = 0; i < n; i++) {
-    const el = mol.getAtomLabel(i);
-    const aromShift = mol.isAromaticAtom(i) ? 0.12 : -0.18;
-    H[i][i] = (alphaMap[el] ?? -6.2) + aromShift;
-    electrons += el === 'N' || el === 'O' || el === 'S' ? 2 : 1;
+  if (!xtb.converged) {
+    return {
+      ...base,
+      verdict: 'no_verificable',
+      cause: `El SCF de GFN2-xTB no convergió en ${xtb.iterations} iteraciones; no se informan HOMO, LUMO ni gap.`,
+    };
   }
-
-  for (let b = 0; b < mol.getAllBonds(); b++) {
-    const u = mol.getBondAtom(0, b);
-    const v = mol.getBondAtom(1, b);
-    if (u >= n || v >= n) continue;
-    const order = mol.getBondOrder(b);
-    const beta = order === 1 ? -1.85 : order === 2 ? -2.65 : -3.1;
-    H[u][v] = beta;
-    H[v][u] = beta;
-  }
-
-  const eigen = jacobiEigenvalues(H);
-  const occIdx = Math.max(0, Math.min(eigen.length - 2, Math.floor(electrons / 2) - 1));
-  const homoEv = Number((eigen[occIdx] ?? -6.2).toFixed(2));
-  const lumoEv = Number((eigen[occIdx + 1] ?? -1.9).toFixed(2));
-  const gapEv = Number(Math.max(0.4, lumoEv - homoEv).toFixed(2));
-
-  // Dipole moment from Gasteiger partial charges and 3D coordinates (1 e·Å = 4.8032 D)
-  const charges = computeGasteigerCharges(mol);
-  const conf = generate3DConformerMol(smiles);
-  let dx = 0,
-    dy = 0,
-    dz = 0;
-  for (let i = 0; i < Math.min(charges.length, conf.atoms.length); i++) {
-    dx += charges[i] * conf.atoms[i].x;
-    dy += charges[i] * conf.atoms[i].y;
-    dz += charges[i] * conf.atoms[i].z;
-  }
-  const dipoleDebye = Number((Math.sqrt(dx * dx + dy * dy + dz * dz) * 4.8032).toFixed(2));
-
   return {
-    smiles: mol.toSmiles(),
-    method: 'Semiempírico Huckel-extendido (GFN2-xTB proxy local)',
-    homoEv,
-    lumoEv,
-    gapEv,
-    dipoleDebye,
-    hardnessEv: Number((gapEv / 2).toFixed(2)),
-    chemicalPotentialEv: Number(((homoEv + lumoEv) / 2).toFixed(2)),
-    nValenceElectrons: electrons,
+    ...base,
+    homoEv: redondear(xtb.homoEv, 4),
+    lumoEv: redondear(xtb.lumoEv, 4),
+    gapEv: redondear(xtb.gapEv, 4),
+    dipoleDebye: redondear(xtb.dipoleDebye, 3),
+    hardnessEv: redondear(xtb.gapEv / 2, 4),
+    chemicalPotentialEv: redondear((xtb.homoEv + xtb.lumoEv) / 2, 4),
   };
+}
+
+/**
+ * Propiedades electrónicas con GFN2-xTB real (occjs): confórmero y MMFF94 de
+ * OpenChemLib y punto simple xTB con la carga formal de la estructura. Si el
+ * SCF no converge devuelve `converged: false` sin HOMO/LUMO; si un motor falla
+ * (SMILES ilegible, elemento sin parámetros, occjs no carga, cancelación) tira
+ * EngineError. Nunca cae a otro método.
+ */
+export async function computeElectronicProperties(
+  smiles: string,
+  opts: { signal?: AbortSignal } = {}
+): Promise<ElectronicProperties> {
+  await registerOclResources();
+  const inicial = generateConformer(smiles, CONFORMER_SEED);
+  const g = exigirConvergencia(minimizeMmff94(inicial.molfile)).geometry;
+  const xtb = await gfn2SinglePoint(g, { signal: opts.signal });
+  return electronicPropertiesFromXtb(xtb, g);
 }
 
 function autoDockType(element: string, isAromatic: boolean): string {
