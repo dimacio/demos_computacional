@@ -23,6 +23,7 @@
     "Medido: la CLI del wheel (openbabel/bin/obabel) existe pero sin BABEL_LIBDIR no encuentra plugins ('Unable to find OpenBabel plugins') y no escribe nada; con BABEL_LIBDIR/BABEL_DATADIR apuntando a los directorios del wheel, 'obabel x.mol -opdbqt -p <pH>' da suma de cargas 0 y los mismos TORSDOF (ibuprofeno 4 a pH 7.4, 5 a pH 2.0; benceno 0). La CLI no se usa en el script; es una medicion puntual.",
     "No inspeccionado: el codigo fuente de pdbqtformat (en el wheel solo esta el binario pdbqtformat.so), por lo que no se afirma nada sobre su implementacion mas alla de lo medido.",
     "Medido en sondeo (no parte de este script): ComputeCharges('gasteiger') sobre ibuprofeno pH 7.4 da suma sobre todos los atomos -0.0 si no hubo consulta previa de cargas, y -1.0 (igual a la carga formal -1) si antes se llamo a atom.GetPartialCharge(); la suma de la columna PDBQT fue -0.0 y -0.996 respectivamente. Es decir, el resultado de Gasteiger explicito depende de ese estado previo del OBMol; la variante gasteigerExplicit de este script es la primera (sin consulta previa) y NO conserva la carga formal a pH 7.4. La CLI con --partialcharge gasteiger dio sumas -0.893 (ibuprofeno, pH 7.4 y 2.0 iguales) y -0.372 (benceno), distintas de las de la API.",
+    "Variante cargasPercibidas (la que usaran los tests): GetPartialCharge() en todos los atomos antes de escribir. Ver gasteigerEquality por caso para la comparacion medida contra OBChargeModel('gasteiger').",
     "Variante gasteigerExplicit: mismo flujo pero con OBChargeModel.FindType('gasteiger').ComputeCharges(mol) despues de AddHydrogens y antes de WriteString."
   ],
   "regenerar": "python3 tests/fixtures/generar-referencia-obabel.py",
@@ -95,6 +96,342 @@
         ],
         "nTorsions": 4,
         "nAtoms": 15
+      },
+      "cargasPercibidas": {
+        "file": "ibuprofeno-pH7.4.nativo-percibidas.pdbqt",
+        "procedure": "ReadFile -> AddHydrogens(False,True,pH) -> atom.GetPartialCharge() en todos los atomos en orden -> WriteString",
+        "hasPartialChargesPerceivedBefore": false,
+        "hasPartialChargesPerceivedAfter": true,
+        "totalCharge": -1.0010000000000001,
+        "nTorsions": 4,
+        "nAtoms": 15,
+        "nHeavyAtoms": 15,
+        "nPolarH": 0,
+        "atoms": [
+          {
+            "serial": 1,
+            "name": "C",
+            "autodockType": "A",
+            "chargeText": "-0.047",
+            "charge": -0.047
+          },
+          {
+            "serial": 2,
+            "name": "C",
+            "autodockType": "A",
+            "chargeText": "+0.004",
+            "charge": 0.004
+          },
+          {
+            "serial": 3,
+            "name": "C",
+            "autodockType": "A",
+            "chargeText": "+0.004",
+            "charge": 0.004
+          },
+          {
+            "serial": 4,
+            "name": "C",
+            "autodockType": "A",
+            "chargeText": "-0.039",
+            "charge": -0.039
+          },
+          {
+            "serial": 5,
+            "name": "C",
+            "autodockType": "A",
+            "chargeText": "+0.004",
+            "charge": 0.004
+          },
+          {
+            "serial": 6,
+            "name": "C",
+            "autodockType": "A",
+            "chargeText": "+0.004",
+            "charge": 0.004
+          },
+          {
+            "serial": 7,
+            "name": "C",
+            "autodockType": "C",
+            "chargeText": "+0.061",
+            "charge": 0.061
+          },
+          {
+            "serial": 8,
+            "name": "C",
+            "autodockType": "C",
+            "chargeText": "+0.018",
+            "charge": 0.018
+          },
+          {
+            "serial": 9,
+            "name": "C",
+            "autodockType": "C",
+            "chargeText": "+0.049",
+            "charge": 0.049
+          },
+          {
+            "serial": 10,
+            "name": "O",
+            "autodockType": "OA",
+            "chargeText": "-0.549",
+            "charge": -0.549
+          },
+          {
+            "serial": 11,
+            "name": "O",
+            "autodockType": "OA",
+            "chargeText": "-0.549",
+            "charge": -0.549
+          },
+          {
+            "serial": 12,
+            "name": "C",
+            "autodockType": "C",
+            "chargeText": "+0.038",
+            "charge": 0.038
+          },
+          {
+            "serial": 13,
+            "name": "C",
+            "autodockType": "C",
+            "chargeText": "+0.007",
+            "charge": 0.007
+          },
+          {
+            "serial": 14,
+            "name": "C",
+            "autodockType": "C",
+            "chargeText": "-0.013",
+            "charge": -0.013
+          },
+          {
+            "serial": 15,
+            "name": "C",
+            "autodockType": "C",
+            "chargeText": "+0.007",
+            "charge": 0.007
+          }
+        ]
+      },
+      "gasteigerEquality": {
+        "nAtomsAllIncludingNonpolarH": 32,
+        "sumAutoPerceived": -1.0,
+        "sumComputeCharges": -2.3245294578089215e-16,
+        "maxAbsDiffAutoVsModel": 0.3141486021113724,
+        "maxAbsDiffAutoVsModelViaAtoms": 0.3141486021113724,
+        "formalChargesOnOBMol": [
+          [
+            13,
+            -1
+          ]
+        ],
+        "formalChargesReportedByModel": [
+          [
+            13,
+            -1.0
+          ]
+        ],
+        "maxAbsDiffModelVsAutoWithFormalChargesZeroed": 0.0,
+        "maxAbsDiffComputeTwiceVsOnce": 0.0629732009800249,
+        "maxAbsDiffQueryThenComputeVsAuto": 0.03409744102678308,
+        "sumQueryThenCompute": -0.9999999999999997,
+        "differsBeyond1e-6": true,
+        "perAtomTable": [
+          {
+            "idx": 1,
+            "atomicNum": 6,
+            "auto": -0.06236810519399843,
+            "model": -0.06236810519399843
+          },
+          {
+            "idx": 2,
+            "atomicNum": 6,
+            "auto": -0.04273823487024309,
+            "model": -0.04273823487024309
+          },
+          {
+            "idx": 3,
+            "atomicNum": 6,
+            "auto": -0.06236810519399843,
+            "model": -0.06236810519399843
+          },
+          {
+            "idx": 4,
+            "atomicNum": 6,
+            "auto": -0.025339654839078612,
+            "model": -0.025339654839078612
+          },
+          {
+            "idx": 5,
+            "atomicNum": 6,
+            "auto": -0.04709605804337404,
+            "model": -0.04709604080428707
+          },
+          {
+            "idx": 6,
+            "atomicNum": 6,
+            "auto": -0.058288555206106776,
+            "model": -0.05828638160658266
+          },
+          {
+            "idx": 7,
+            "atomicNum": 6,
+            "auto": -0.05770704544581158,
+            "model": -0.05753447163173225
+          },
+          {
+            "idx": 8,
+            "atomicNum": 6,
+            "auto": -0.03907083552434824,
+            "model": -0.033786750407700746
+          },
+          {
+            "idx": 9,
+            "atomicNum": 6,
+            "auto": 0.02079800817475104,
+            "model": 0.0828301849599238
+          },
+          {
+            "idx": 10,
+            "atomicNum": 6,
+            "auto": -0.05324000832761909,
+            "model": -0.048046895948207644
+          },
+          {
+            "idx": 11,
+            "atomicNum": 6,
+            "auto": 0.04885708705308764,
+            "model": 0.36300568916446
+          },
+          {
+            "idx": 12,
+            "atomicNum": 8,
+            "auto": -0.5492040110785699,
+            "model": -0.24570217164132177
+          },
+          {
+            "idx": 13,
+            "atomicNum": 8,
+            "auto": -0.5492040110785699,
+            "model": -0.24570217164132177
+          },
+          {
+            "idx": 14,
+            "atomicNum": 6,
+            "auto": -0.05770704544581158,
+            "model": -0.05753447163173225
+          },
+          {
+            "idx": 15,
+            "atomicNum": 6,
+            "auto": -0.058288555206106776,
+            "model": -0.05828638160658266
+          },
+          {
+            "idx": 16,
+            "atomicNum": 1,
+            "auto": 0.023242543504438017,
+            "model": 0.023242543504438017
+          },
+          {
+            "idx": 17,
+            "atomicNum": 1,
+            "auto": 0.023242543504438017,
+            "model": 0.023242543504438017
+          },
+          {
+            "idx": 18,
+            "atomicNum": 1,
+            "auto": 0.023242543504438017,
+            "model": 0.023242543504438017
+          },
+          {
+            "idx": 19,
+            "atomicNum": 1,
+            "auto": 0.029860174448680464,
+            "model": 0.029860174448680464
+          },
+          {
+            "idx": 20,
+            "atomicNum": 1,
+            "auto": 0.023242543504438017,
+            "model": 0.023242543504438017
+          },
+          {
+            "idx": 21,
+            "atomicNum": 1,
+            "auto": 0.023242543504438017,
+            "model": 0.023242543504438017
+          },
+          {
+            "idx": 22,
+            "atomicNum": 1,
+            "auto": 0.023242543504438017,
+            "model": 0.023242543504438017
+          },
+          {
+            "idx": 23,
+            "atomicNum": 1,
+            "auto": 0.03156764664930716,
+            "model": 0.03156764664930716
+          },
+          {
+            "idx": 24,
+            "atomicNum": 1,
+            "auto": 0.03156764664930716,
+            "model": 0.03156764664930716
+          },
+          {
+            "idx": 25,
+            "atomicNum": 1,
+            "auto": 0.06203742631244313,
+            "model": 0.06203743475976796
+          },
+          {
+            "idx": 26,
+            "atomicNum": 1,
+            "auto": 0.06205604756273071,
+            "model": 0.062058197320686896
+          },
+          {
+            "idx": 27,
+            "atomicNum": 1,
+            "auto": 0.040616301303485626,
+            "model": 0.04609271279811592
+          },
+          {
+            "idx": 28,
+            "atomicNum": 1,
+            "auto": 0.023903717466013812,
+            "model": 0.02407308571981827
+          },
+          {
+            "idx": 29,
+            "atomicNum": 1,
+            "auto": 0.023903717466013812,
+            "model": 0.02407308571981827
+          },
+          {
+            "idx": 30,
+            "atomicNum": 1,
+            "auto": 0.023903717466013812,
+            "model": 0.02407308571981827
+          },
+          {
+            "idx": 31,
+            "atomicNum": 1,
+            "auto": 0.06205604756273071,
+            "model": 0.062058197320686896
+          },
+          {
+            "idx": 32,
+            "atomicNum": 1,
+            "auto": 0.06203742631244313,
+            "model": 0.06203743475976796
+          }
+        ]
       }
     },
     "ibuprofeno-pH2.0.nativo.pdbqt": {
@@ -168,6 +505,145 @@
         ],
         "nTorsions": 5,
         "nAtoms": 16
+      },
+      "cargasPercibidas": {
+        "file": "ibuprofeno-pH2.0.nativo-percibidas.pdbqt",
+        "procedure": "ReadFile -> AddHydrogens(False,True,pH) -> atom.GetPartialCharge() en todos los atomos en orden -> WriteString",
+        "hasPartialChargesPerceivedBefore": false,
+        "hasPartialChargesPerceivedAfter": true,
+        "totalCharge": 0.0009999999999999992,
+        "nTorsions": 5,
+        "nAtoms": 16,
+        "nHeavyAtoms": 15,
+        "nPolarH": 1,
+        "atoms": [
+          {
+            "serial": 1,
+            "name": "C",
+            "autodockType": "A",
+            "chargeText": "-0.047",
+            "charge": -0.047
+          },
+          {
+            "serial": 2,
+            "name": "C",
+            "autodockType": "A",
+            "chargeText": "+0.004",
+            "charge": 0.004
+          },
+          {
+            "serial": 3,
+            "name": "C",
+            "autodockType": "A",
+            "chargeText": "+0.005",
+            "charge": 0.005
+          },
+          {
+            "serial": 4,
+            "name": "C",
+            "autodockType": "A",
+            "chargeText": "-0.034",
+            "charge": -0.034
+          },
+          {
+            "serial": 5,
+            "name": "C",
+            "autodockType": "A",
+            "chargeText": "+0.005",
+            "charge": 0.005
+          },
+          {
+            "serial": 6,
+            "name": "C",
+            "autodockType": "A",
+            "chargeText": "+0.004",
+            "charge": 0.004
+          },
+          {
+            "serial": 7,
+            "name": "C",
+            "autodockType": "C",
+            "chargeText": "+0.124",
+            "charge": 0.124
+          },
+          {
+            "serial": 8,
+            "name": "C",
+            "autodockType": "C",
+            "chargeText": "+0.024",
+            "charge": 0.024
+          },
+          {
+            "serial": 9,
+            "name": "C",
+            "autodockType": "C",
+            "chargeText": "+0.312",
+            "charge": 0.312
+          },
+          {
+            "serial": 10,
+            "name": "O",
+            "autodockType": "OA",
+            "chargeText": "-0.250",
+            "charge": -0.25
+          },
+          {
+            "serial": 11,
+            "name": "O",
+            "autodockType": "OA",
+            "chargeText": "-0.480",
+            "charge": -0.48
+          },
+          {
+            "serial": 12,
+            "name": "H",
+            "autodockType": "HD",
+            "chargeText": "+0.295",
+            "charge": 0.295
+          },
+          {
+            "serial": 13,
+            "name": "C",
+            "autodockType": "C",
+            "chargeText": "+0.038",
+            "charge": 0.038
+          },
+          {
+            "serial": 14,
+            "name": "C",
+            "autodockType": "C",
+            "chargeText": "+0.007",
+            "charge": 0.007
+          },
+          {
+            "serial": 15,
+            "name": "C",
+            "autodockType": "C",
+            "chargeText": "-0.013",
+            "charge": -0.013
+          },
+          {
+            "serial": 16,
+            "name": "C",
+            "autodockType": "C",
+            "chargeText": "+0.007",
+            "charge": 0.007
+          }
+        ]
+      },
+      "gasteigerEquality": {
+        "nAtomsAllIncludingNonpolarH": 33,
+        "sumAutoPerceived": -8.326672684688674e-17,
+        "sumComputeCharges": -8.326672684688674e-17,
+        "maxAbsDiffAutoVsModel": 0.0,
+        "maxAbsDiffAutoVsModelViaAtoms": 0.0,
+        "formalChargesOnOBMol": [],
+        "formalChargesReportedByModel": [],
+        "maxAbsDiffModelVsAutoWithFormalChargesZeroed": 0.0,
+        "maxAbsDiffComputeTwiceVsOnce": 0.08883613502477611,
+        "maxAbsDiffQueryThenComputeVsAuto": 0.08883613502477611,
+        "sumQueryThenCompute": 1.1449174941446927e-16,
+        "differsBeyond1e-6": false
       }
     },
     "benceno-pH7.4.nativo.pdbqt": {
@@ -210,6 +686,75 @@
         ],
         "nTorsions": 0,
         "nAtoms": 6
+      },
+      "cargasPercibidas": {
+        "file": "benceno-pH7.4.nativo-percibidas.pdbqt",
+        "procedure": "ReadFile -> AddHydrogens(False,True,pH) -> atom.GetPartialCharge() en todos los atomos en orden -> WriteString",
+        "hasPartialChargesPerceivedBefore": false,
+        "hasPartialChargesPerceivedAfter": true,
+        "totalCharge": 0.0,
+        "nTorsions": 0,
+        "nAtoms": 6,
+        "nHeavyAtoms": 6,
+        "nPolarH": 0,
+        "atoms": [
+          {
+            "serial": 1,
+            "name": "C",
+            "autodockType": "A",
+            "chargeText": "+0.000",
+            "charge": 0.0
+          },
+          {
+            "serial": 2,
+            "name": "C",
+            "autodockType": "A",
+            "chargeText": "+0.000",
+            "charge": 0.0
+          },
+          {
+            "serial": 3,
+            "name": "C",
+            "autodockType": "A",
+            "chargeText": "+0.000",
+            "charge": 0.0
+          },
+          {
+            "serial": 4,
+            "name": "C",
+            "autodockType": "A",
+            "chargeText": "+0.000",
+            "charge": 0.0
+          },
+          {
+            "serial": 5,
+            "name": "C",
+            "autodockType": "A",
+            "chargeText": "+0.000",
+            "charge": 0.0
+          },
+          {
+            "serial": 6,
+            "name": "C",
+            "autodockType": "A",
+            "chargeText": "+0.000",
+            "charge": 0.0
+          }
+        ]
+      },
+      "gasteigerEquality": {
+        "nAtomsAllIncludingNonpolarH": 12,
+        "sumAutoPerceived": 0.0,
+        "sumComputeCharges": 0.0,
+        "maxAbsDiffAutoVsModel": 0.0,
+        "maxAbsDiffAutoVsModelViaAtoms": 0.0,
+        "formalChargesOnOBMol": [],
+        "formalChargesReportedByModel": [],
+        "maxAbsDiffModelVsAutoWithFormalChargesZeroed": 0.0,
+        "maxAbsDiffComputeTwiceVsOnce": 0.025508645973435044,
+        "maxAbsDiffQueryThenComputeVsAuto": 0.025508645973435044,
+        "sumQueryThenCompute": 0.0,
+        "differsBeyond1e-6": false
       }
     }
   }
