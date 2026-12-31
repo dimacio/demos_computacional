@@ -223,22 +223,41 @@ export async function registrarPaso(
 }
 
 /**
+ * El archivo que la fusión iba a reemplazar ya no es el de la campaña de partida
+ * (otro paso escribió otra versión entre tanto): no se pisa, para no perder lo que
+ * esa versión agregó. Quien llama lo muestra como aviso.
+ */
+export class ConflictoDeRegistro extends Error {
+  constructor(public archivo: string) {
+    super(
+      `No se grabó el paso: «${archivo}» cambió en la campaña desde que se empezó a grabar (otra versión, con otro SHA-256) y no se pisa. El cálculo no se perdió: su salida queda en el árbol.`
+    );
+    this.name = 'ConflictoDeRegistro';
+  }
+}
+
+/**
  * Aplica sobre la campaña `actual` lo que `registrarPaso` cambió respecto de
  * `antes` (la campaña de la que partió): cada archivo nuevo o distinto se
  * agrega o reemplaza por id, y las huellas nuevas se suman a las que ya tenga.
  * Sirve para aplicar el resultado dentro de un único `updateActiveCampaign`
  * sin pisar lo que otro gesto haya cambiado mientras se calculaba el hash, y sin
- * volver a poner un archivo que el usuario borró en ese lapso.
+ * volver a poner un archivo que el usuario borró en ese lapso. Si el archivo a
+ * reemplazar está en `actual` con otro contenido que en `antes`, tira
+ * `ConflictoDeRegistro` en vez de pisarlo.
  */
 export function fusionarRegistro(actual: Campaign, antes: CampanaRegistro, despues: CampanaRegistro): Campaign {
   const anteriores = new Map(antes.files.map((f) => [f.id, f]));
   let files = actual.files;
-  const vigentes = new Set(actual.files.map((f) => f.id));
+  const vigentes = new Map(actual.files.map((f) => [f.id, f]));
   for (const f of despues.files) {
     if (anteriores.get(f.id) === f) continue;
+    const deAntes = anteriores.get(f.id);
+    const vigente = vigentes.get(f.id);
     // Un archivo que estaba en la campaña de partida y ya no está lo borró el usuario mientras se calculaba: no se resucita.
-    if (anteriores.has(f.id) && !vigentes.has(f.id)) continue;
-    files = files.some((g) => g.id === f.id) ? files.map((g) => (g.id === f.id ? f : g)) : [...files, f];
+    if (deAntes && !vigente) continue;
+    if (deAntes && vigente && vigente.sha256 !== deAntes.sha256) throw new ConflictoDeRegistro(vigente.name);
+    files = vigente ? files.map((g) => (g.id === f.id ? f : g)) : [...files, f];
   }
   const escritos = actual.experimentosEscritos ?? [];
   const nuevos = (despues.experimentosEscritos ?? []).filter((h) => !escritos.includes(h));
