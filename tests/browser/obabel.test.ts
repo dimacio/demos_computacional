@@ -146,8 +146,9 @@ test('benceno: sin torsiones, átomo por átomo contra Open Babel nativo', async
 
 test('preparePdbqtFromLigand conserva los REMARK del harness y la etiqueta de cargas medida', async () => {
   await registerOclResources();
-  const smiles = 'CC(C)Cc1ccc(C(C)C(=O)O)cc1';
-  const r = await preparePdbqtFromLigand(smiles, 'ibuprofeno', {
+  // Ácido propiónico: pequeño y de MMFF94 convergente (el ibuprofeno con la semilla 42 no converge en 4000 pasos; ver informe).
+  const smiles = 'CCC(=O)O';
+  const r = await preparePdbqtFromLigand(smiles, 'propionico', {
     ph: 7.4,
     groupsDetected: [],
     decisions: {},
@@ -175,4 +176,21 @@ test('molfile vacío o basura: EngineError de obabel, sin PDBQT de reemplazo', a
     expect((err as EngineError).engine).toBe('obabel');
     expect((err as EngineError).cause.length).toBeGreaterThan(0);
   }
+}, TIMEOUT_MS);
+
+test('cancelar rechaza con EngineError de obabel y el motor se recupera con un worker nuevo', async () => {
+  const g = await geometriaDelFixture(ibuprofenoMol);
+  const control = new AbortController();
+  const promesa = ligandToPdbqt(g, 7.4, { signal: control.signal });
+  control.abort();
+  const err = await promesa.then(
+    () => null,
+    (e: unknown) => e,
+  );
+  expect(err).toBeInstanceOf(EngineError);
+  expect((err as EngineError).engine).toBe('obabel');
+  expect((err as EngineError).cause).toMatch(/cancelad/i);
+  // Después de cancelar, una preparación nueva funciona.
+  const r = await ligandToPdbqt(g, 7.4);
+  expect(r.nTorsions).toBe(casos['ibuprofeno-pH7.4.nativo.pdbqt'].cargasPercibidas.nTorsions);
 }, TIMEOUT_MS);

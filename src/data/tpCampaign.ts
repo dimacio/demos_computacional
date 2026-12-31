@@ -14,6 +14,7 @@ import {
   preparePdbqtFromLigand,
   runLocalDocking,
 } from '../lib/chemistry';
+import { PDBQT_CHARGE_MODEL } from '../engines/obabel';
 import { HELP_MANUAL_FILENAME, buildStandaloneHelpHtml } from './helpManual';
 import { DEFAULT_CRITERIA_FILENAME, DEFAULT_CRITERIA_TOML } from '../lib/criteria';
 
@@ -584,18 +585,18 @@ export async function createPreloadedTpCampaign(): Promise<Campaign> {
     declared: true,
     declaredAt: now,
   };
-  const prepGasteiger = preparePdbqtFromLigand(BASE_LIGAND_SMILES, 'ligando_base_tp', 'Gasteiger', baseProtonation);
+  const prepBase = await preparePdbqtFromLigand(BASE_LIGAND_SMILES, 'ligando_base_tp', baseProtonation);
   const pdbqtFile = await makeFile(
     'f_ligando_pdbqt',
-    'ligando_base_gasteiger.pdbqt',
+    'ligando_base.pdbqt',
     'pdbqt',
-    prepGasteiger.pdbqtText,
+    prepBase.pdbqtText,
     {
       type: 'generated',
       toolId: 'prepare_pdbqt',
       toolLabel: 'Preparar para docking',
       parentFileIds: ['f_ligando_base_smi'],
-      promptUsed: 'Preparar ligando_base_tp.smi en formato PDBQT con cargas parciales Gasteiger y árbol de torsiones.',
+      promptUsed: 'Preparar ligando_base_tp.smi en formato PDBQT con las cargas parciales que percibe Open Babel y árbol de torsiones.',
     },
     true
   );
@@ -603,8 +604,8 @@ export async function createPreloadedTpCampaign(): Promise<Campaign> {
   pdbqtFile.lineageNotes = ['Interlock #1: pH 7,4 verificado — sin grupos ionizables detectados en quinolina-carboxamida.'];
 
   const activeDock = runLocalDocking({
-    ligandName: 'ligando_base_gasteiger.pdbqt',
-    ligandText: prepGasteiger.pdbqtText,
+    ligandName: 'ligando_base.pdbqt',
+    ligandText: prepBase.pdbqtText,
     ligandKind: 'pdbqt',
     receptorText,
     box: ACTIVE_BOX_PRELOAD,
@@ -621,14 +622,14 @@ export async function createPreloadedTpCampaign(): Promise<Campaign> {
       toolId: 'docking',
       toolLabel: 'Dockear',
       parentFileIds: ['f_ligando_pdbqt', 'f_receptor_mpro', 'f_caja_activo'],
-      promptUsed: 'Correr docking de ligando_base_gasteiger.pdbqt en receptor_mpro_sitio.pdb dentro de caja_sitio_activo.json.',
+      promptUsed: 'Correr docking de ligando_base.pdbqt en receptor_mpro_sitio.pdb dentro de caja_sitio_activo.json.',
     },
     true
   );
 
   const nullDock = runLocalDocking({
-    ligandName: 'ligando_base_gasteiger.pdbqt',
-    ligandText: prepGasteiger.pdbqtText,
+    ligandName: 'ligando_base.pdbqt',
+    ligandText: prepBase.pdbqtText,
     ligandKind: 'pdbqt',
     receptorText,
     box: NULL_BOX_PRELOAD,
@@ -650,8 +651,18 @@ export async function createPreloadedTpCampaign(): Promise<Campaign> {
     true
   );
 
-  // Authentic §5 audit example: filename claims Gasteiger, internal header declares Mulliken (unselected by default)
-  const bogusMulliken = preparePdbqtFromLigand(BASE_LIGAND_SMILES, 'ligando_etiqueta_erronea', 'Mulliken');
+  // Ejemplo del auditor (§5): el nombre dice Gasteiger y la cabecera declara Mulliken.
+  // DATO DE DEMOSTRACIÓN con la etiqueta deliberadamente MAL puesta: se parte del PDBQT
+  // real del ligando base y sólo se reescribe la línea REMARK CHARGE_MODEL. Las cargas
+  // del cuerpo NO son Mulliken; el archivo existe para mostrar que el auditor lee el
+  // contenido y no se fía del nombre. Ya no hay un motor «Mulliken» en la app.
+  const LINEA_CARGAS_REAL = `REMARK  CHARGE_MODEL: ${PDBQT_CHARGE_MODEL}`;
+  if (!prepBase.pdbqtText.includes(LINEA_CARGAS_REAL)) {
+    throw new Error('El PDBQT del ligando base no trae la línea CHARGE_MODEL esperada: no se puede armar el ejemplo de etiqueta errónea.');
+  }
+  const bogusMulliken = {
+    pdbqtText: prepBase.pdbqtText.replace(LINEA_CARGAS_REAL, 'REMARK  CHARGE_MODEL: Mulliken'),
+  };
   const auditDemoFile = await makeFile(
     'f_audit_discrepancia',
     'ejemplo_gasteiger_etiqueta_erronea.pdbqt',

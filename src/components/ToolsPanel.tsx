@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { TOOL_CATALOG } from '../data/tpCampaign';
+import { PDBQT_CHARGE_MODEL, PDBQT_CHARGE_MODEL_DESCRIPCION } from '../engines/obabel';
 import { ToolCategory, ToolDefinition, WorkspaceFile } from '../types/workspace';
 import { ToolRunPayload } from './Modals';
 import {
@@ -42,7 +43,6 @@ export const ToolsPanel: React.FC<ToolsPanelProps> = ({
   const [boxFileId, setBoxFileId] = useState('');
   const [dlgFileId, setDlgFileId] = useState('');
   const [nullDlgFileId, setNullDlgFileId] = useState('');
-  const [chargeModel, setChargeModel] = useState<'Gasteiger' | 'Mulliken'>('Gasteiger');
   const [exhaustiveness, setExhaustiveness] = useState(8);
   const [useRawRmsdTable, setUseRawRmsdTable] = useState(false);
 
@@ -81,7 +81,6 @@ export const ToolsPanel: React.FC<ToolsPanelProps> = ({
         dlgCandidates[0]?.id ||
         ''
     );
-    setChargeModel('Gasteiger');
     setUseRawRmsdTable(false);
   };
 
@@ -193,15 +192,8 @@ export const ToolsPanel: React.FC<ToolsPanelProps> = ({
 
         {tool.id === 'prepare_pdbqt' && (
           <div>
-            <label className="block text-[11px] text-[#6a665e] mb-1">Modelo de cargas</label>
-            <select
-              value={chargeModel}
-              onChange={(e) => setChargeModel(e.target.value as 'Gasteiger' | 'Mulliken')}
-              className="w-full bg-[#ffffff] border border-[#e2dfd5] px-2 py-1.5 text-[11px] text-[#15130f] font-mono focus:outline-none focus:border-[#684d5e]"
-            >
-              <option value="Gasteiger">Gasteiger</option>
-              <option value="Mulliken">Mulliken</option>
-            </select>
+            <label className="block text-[11px] text-[#6a665e] mb-1">Cargas parciales: {PDBQT_CHARGE_MODEL}</label>
+            <p className="text-[11px] text-[#6a665e] leading-snug">{PDBQT_CHARGE_MODEL_DESCRIPCION}</p>
           </div>
         )}
 
@@ -403,7 +395,6 @@ export const ToolsPanel: React.FC<ToolsPanelProps> = ({
                             boxFileId,
                             dlgFileId,
                             nullDlgFileId,
-                            chargeModel,
                             exhaustiveness,
                             useRawRmsdTable,
                           })

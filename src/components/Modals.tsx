@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { PDBQT_CHARGE_MODEL, PDBQT_CHARGE_MODEL_DESCRIPCION } from '../engines/obabel';
 import {
   BindingSiteInterlockCheck,
   Campaign,
@@ -42,7 +43,6 @@ export interface ToolRunPayload {
   boxFileId?: string;
   dlgFileId?: string;
   nullDlgFileId?: string;
-  chargeModel?: 'Gasteiger' | 'Mulliken';
   smilesName?: string;
   smilesValue?: string;
   exhaustiveness?: number;
@@ -93,7 +93,6 @@ export const ToolPromptModal: React.FC<ToolPromptModalProps> = ({
   const [boxFileId, setBoxFileId] = useState('');
   const [dlgFileId, setDlgFileId] = useState('');
   const [nullDlgFileId, setNullDlgFileId] = useState('');
-  const [chargeModel, setChargeModel] = useState<'Gasteiger' | 'Mulliken'>('Gasteiger');
   const [exhaustiveness, setExhaustiveness] = useState(8);
   const [useRawRmsdTable, setUseRawRmsdTable] = useState(false);
   const [running, setRunning] = useState(false);
@@ -138,7 +137,6 @@ export const ToolPromptModal: React.FC<ToolPromptModalProps> = ({
         dlgCandidates[0]?.id ||
         ''
     );
-    setChargeModel('Gasteiger');
     setUseRawRmsdTable(false);
     setProtonationPh(seriesProtonationPolicy?.ph ?? 7.4);
     setProtonationConfirmed(false);
@@ -347,7 +345,6 @@ export const ToolPromptModal: React.FC<ToolPromptModalProps> = ({
         boxFileId,
         dlgFileId,
         nullDlgFileId,
-        chargeModel,
         exhaustiveness,
         useRawRmsdTable,
         protonation,
@@ -491,15 +488,8 @@ export const ToolPromptModal: React.FC<ToolPromptModalProps> = ({
 
                 {tool.id === 'prepare_pdbqt' && (
                   <div>
-                    <label className="block text-xs text-[#6a665e] mb-1">Modelo de cargas parciales</label>
-                    <select
-                      value={chargeModel}
-                      onChange={(e) => setChargeModel(e.target.value as 'Gasteiger' | 'Mulliken')}
-                      className="w-full bg-[#f3f1e8] border border-[#e2dfd5] px-2.5 py-2 text-xs text-[#15130f] font-mono focus:outline-none focus:border-[#684d5e]"
-                    >
-                      <option value="Gasteiger">Gasteiger (estándar AutoDock)</option>
-                      <option value="Mulliken">Mulliken (declarado en cabecera)</option>
-                    </select>
+                    <label className="block text-xs text-[#6a665e] mb-1">Cargas parciales: {PDBQT_CHARGE_MODEL}</label>
+                    <p className="text-xs text-[#6a665e] leading-snug">{PDBQT_CHARGE_MODEL_DESCRIPCION}</p>
                   </div>
                 )}
 

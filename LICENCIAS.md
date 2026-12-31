@@ -27,7 +27,10 @@ un conjunto con otra licencia. **No se verificó archivo por archivo.**
 Por eso, mientras Open Babel siga en el proyecto:
 
 - **No se enlaza.** Se carga en un contexto separado (iframe o worker propio), se le pasa texto
-  y se recibe texto. Es lo que hace Webina en su propio bundle.
+  y se recibe texto. Es lo que hace Webina en su propio bundle. En este repositorio corre en un
+  worker clásico propio, `public/lib/openbabel/obabel-worker.js`, que se sirve tal cual desde
+  `public/` y no pasa por el empaquetador; el adaptador `src/engines/obabel.ts` sólo le manda el
+  molfile y el pH y recibe el texto PDBQT o el mensaje de error.
 - Viaja con su licencia, sin mezclarse con el resto.
 - Ninguna función del núcleo importa símbolos de Open Babel.
 

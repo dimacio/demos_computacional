@@ -60,6 +60,7 @@ import {
   loadAllCampaigns,
   saveCampaign,
 } from './lib/storage';
+import { PDBQT_CHARGE_MODEL } from './engines/obabel';
 import { FileTreePanel } from './components/FileTreePanel';
 import { ChatPanel } from './components/ChatPanel';
 import { FileInspector } from './components/FileInspector';
@@ -70,6 +71,7 @@ import { MdSelectionView } from './components/MdSelectionView';
 import {
   analyzeReceptorCoCrystalDistance,
   buildRankingInterlockReport,
+  compararProtonacionConCarga,
   detectIonizableGroups,
   evaluateCampaignInterlocks,
   evaluatePositiveControl,
@@ -489,7 +491,6 @@ export default function App() {
           const lig = pickFile(payload.ligandFileId, ['smiles', 'mol3d', 'pdbqt']);
           if (!lig) throw new Error('Seleccioná un ligando para preparar PDBQT.');
           const smiles = resolveLigandSmiles(lig);
-          const model = payload.chargeModel ?? 'Gasteiger';
           const base = sanitizeBaseName(lig.name);
           const crit = resolveCampaignCriteria(files).criteria;
           const targetPh =
@@ -547,8 +548,9 @@ export default function App() {
             updateActiveCampaign((c) => ({ ...c, seriesProtonationPolicy: nextPolicy }));
           }
 
-          const prep = preparePdbqtFromLigand(smiles, base, model, resolvedProtonation);
-          const outName = `${base}_${model.toLowerCase()}.pdbqt`;
+          const prep = await preparePdbqtFromLigand(smiles, base, resolvedProtonation);
+          // El nombre no declara el método de cargas: eso lo dice el contenido (REMARK CHARGE_MODEL).
+          const outName = `${base}.pdbqt`;
           const wf = await createWorkspaceFile(
             outName,
             'pdbqt',
@@ -558,6 +560,20 @@ export default function App() {
             true
           );
           wf.interlockMetadata = { protonation: resolvedProtonation };
+          // Interlock #1: la carga que implica la protonación declarada contra la que dio Open Babel.
+          // Si difieren, el archivo se crea igual con la discrepancia registrada; ningún valor se corrige.
+          if (resolvedProtonation.declared) {
+            const cmp = compararProtonacionConCarga(resolvedProtonation, prep.totalCharge, prep.parentFormalCharge);
+            if (cmp.estado === 'discrepa') {
+              wf.audit = {
+                ...wf.audit,
+                verdict: 'rechaza',
+                discrepancies: [...wf.audit.discrepancies, cmp.mensaje],
+              };
+            } else if (cmp.estado === 'no_comparable') {
+              wf.audit = { ...wf.audit, findings: [...wf.audit.findings, `Interlock #1: carga no contrastada con la protonación. ${cmp.motivo}`] };
+            }
+          }
           wf.lineageNotes = [
             resolvedProtonation.declared
               ? `Interlock #1: protonación declarada a pH ${resolvedProtonation.ph.toFixed(1)} (${
@@ -573,7 +589,7 @@ export default function App() {
           return {
             createdFile: wf,
             summary: resolvedProtonation.declared
-              ? `PDBQT listo (pH ${resolvedProtonation.ph.toFixed(1)}, cargas ${model}, ${prep.nTorsions} torsiones)`
+              ? `PDBQT listo (pH ${resolvedProtonation.ph.toFixed(1)}, cargas ${PDBQT_CHARGE_MODEL}, ${prep.nTorsions} torsiones)`
               : `PDBQT generado INCOMPLETO (sin protonación declarada · Interlock #1)`,
           };
         }
@@ -1238,9 +1254,8 @@ export default function App() {
       const prepRes = await executeToolAction(
         {
           tool: prepTool,
-          prompt: `Preparar PDBQT con cargas Gasteiger para el análogo ${smiRes.createdFile.name}.`,
+          prompt: `Preparar PDBQT con las cargas que percibe Open Babel para el análogo ${smiRes.createdFile.name}.`,
           ligandFileId: smiRes.createdFile.id,
-          chargeModel: 'Gasteiger',
         },
         currentFiles
       );

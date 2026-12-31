@@ -9,6 +9,7 @@ import {
   IonizableGroupHit,
   IonizableGroupType,
   PositiveControlEvaluation,
+  ProtonationDeclaration,
   ProtonationStateChoice,
   StericClashCheck,
   WorkspaceFile,
@@ -48,6 +49,82 @@ export function suggestStateAtPh(
   }
   // Acids: carboxylic acid, phosphate, acidic sulfonamide, tetrazole, EWG-phenol
   return ph > approxPka ? 'desprotonado' : 'neutro';
+}
+
+const TIPOS_BASE: ReadonlySet<IonizableGroupType> = new Set<IonizableGroupType>([
+  'amina_primaria',
+  'amina_secundaria',
+  'amina_terciaria',
+  'amidina',
+  'guanidina',
+]);
+
+/**
+ * Carga total que implica el estado de protonación declarado, partiendo del
+ * parent neutro: un ácido «desprotonado» suma −1 por grupo, una base
+ * «protonada» suma +1, y «neutro» o el estado no ionizado suma 0. Devuelve
+ * `null` si la declaración no está hecha (omitida o con bypass) o si falta la
+ * decisión de algún grupo detectado: en ese caso no hay carga implicada.
+ */
+export function cargaImplicadaPorProtonacion(decl: ProtonationDeclaration): number | null {
+  if (!decl.declared) return null;
+  let total = 0;
+  for (const g of decl.groupsDetected) {
+    const decision = decl.decisions[g.type];
+    if (!decision) return null;
+    if (TIPOS_BASE.has(g.type)) {
+      if (decision === 'protonado') total += g.count;
+    } else if (decision === 'desprotonado') {
+      total -= g.count;
+    }
+  }
+  return total;
+}
+
+export type ComparacionProtonacionCarga =
+  | { estado: 'coincide'; cargaImplicada: number }
+  | { estado: 'discrepa'; cargaImplicada: number; mensaje: string }
+  | { estado: 'no_comparable'; motivo: string };
+
+const TOLERANCIA_CARGA_ENTERA = 0.5;
+
+function coma(n: number): string {
+  return n.toFixed(3).replace('.', ',').replace(/0+$/, '').replace(/,$/, '');
+}
+
+/**
+ * Interlock #1: contrasta la carga total que implica la protonación declarada
+ * con la que dio Open Babel a ese pH. No corrige ninguna de las dos: si
+ * difieren, devuelve el mensaje de discrepancia con ambos valores.
+ * `cargaParent` es la carga formal de la estructura de entrada; si no es 0 la
+ * base de la cuenta no es el parent neutro y no se compara.
+ */
+export function compararProtonacionConCarga(
+  decl: ProtonationDeclaration,
+  cargaOpenBabel: number,
+  cargaParent: number
+): ComparacionProtonacionCarga {
+  const implicada = cargaImplicadaPorProtonacion(decl);
+  if (implicada === null) {
+    return { estado: 'no_comparable', motivo: 'La protonación no está declarada para todos los grupos detectados.' };
+  }
+  if (cargaParent !== 0) {
+    return {
+      estado: 'no_comparable',
+      motivo: `La estructura de entrada ya tiene carga formal ${cargaParent}: la carga implicada por la protonación se cuenta desde un parent neutro y no es comparable.`,
+    };
+  }
+  if (Math.abs(cargaOpenBabel - implicada) <= TOLERANCIA_CARGA_ENTERA) {
+    return { estado: 'coincide', cargaImplicada: implicada };
+  }
+  const signo = (n: number) => (n < 0 ? `−${coma(Math.abs(n))}` : coma(n));
+  return {
+    estado: 'discrepa',
+    cargaImplicada: implicada,
+    mensaje:
+      `Discrepancia de protonación (Interlock #1): el estado declarado a pH ${decl.ph.toFixed(1)} implica carga total ${signo(implicada)}, ` +
+      `pero Open Babel produjo ${signo(cargaOpenBabel)} a ese pH. No se corrigió ninguno de los dos valores.`,
+  };
 }
 
 export function detectIonizableGroups(
