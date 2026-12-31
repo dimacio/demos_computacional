@@ -86,7 +86,27 @@ describe('docking deshabilitado: guarda del despachador', () => {
     expect(verificarHerramientaHabilitada(electronic)).toEqual({ ok: true });
   });
 
-  test('App.tsx usa la guarda antes de despachar', () => {
-    expect(app).toContain('verificarHerramientaHabilitada(');
+  test('App.tsx llama a la guarda en executeToolAction antes de la rama de docking y de runLocalDocking', () => {
+    const ini = app.indexOf('async (\n      payload: ToolRunPayload');
+    expect(ini, 'executeToolAction encontrada').toBeGreaterThanOrEqual(0);
+    const cuerpo = app.slice(ini);
+    const guarda = cuerpo.indexOf('verificarHerramientaHabilitada(');
+    const rama = cuerpo.indexOf("tool.id === 'docking'");
+    const motor = cuerpo.indexOf('runLocalDocking(');
+    expect(guarda).toBeGreaterThanOrEqual(0);
+    expect(rama).toBeGreaterThan(guarda);
+    expect(motor).toBeGreaterThan(guarda);
+  });
+
+  test('ningún botón habilitado promete dockear', () => {
+    const inspector = readFileSync(join(RAIZ, 'src', 'components', 'FileInspector.tsx'), 'utf8');
+    expect(inspector).not.toContain('Incorporar y dockear');
+    expect(inspector).toContain('Incorporar y preparar PDBQT');
+  });
+
+  test('la regla 1 del prompt no pide calcular energía de docking', () => {
+    const regla1 = servidor.slice(servidor.indexOf('1. PROHIBIDO DAR NÚMEROS'), servidor.indexOf('2. CITA OBLIGATORIA'));
+    expect(regla1.length).toBeGreaterThan(0);
+    expect(regla1).not.toMatch(/energía de docking/i);
   });
 });

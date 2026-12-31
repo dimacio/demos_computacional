@@ -1926,7 +1926,7 @@ export const FileInspector: React.FC<FileInspectorProps> = ({
                             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#684d5e] text-white hover:bg-[#553e4c] disabled:opacity-40"
                           >
                             <Play className="w-3.5 h-3.5" />
-                            {adoptingIdx === idx ? 'Evaluando...' : 'Incorporar y dockear contra sitio activo'}
+                            {adoptingIdx === idx ? 'Evaluando...' : 'Incorporar y preparar PDBQT'}
                           </button>
                         </div>
                       )}
