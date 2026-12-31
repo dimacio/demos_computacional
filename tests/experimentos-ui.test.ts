@@ -297,6 +297,12 @@ max_iteraciones = 4000
     expect(ambos).not.toContain('value="f_metodo"');
   });
 
+  test('un método con tipoMuestra = [smiles] (derivado de minimize sobre un smiles) no ofrece archivos mol3d', () => {
+    const html = ver(metodo(METODO('["smiles"]').replace('geometry_3d', 'minimize')));
+    expect(html).toContain('value="f_smi"');
+    expect(html).not.toContain('value="f_mol"');
+  });
+
   test('muestra los pasos del método', () => {
     const html = ver(metodo(METODO('["smiles"]')));
     expect(html).toContain('data-testid="metodo-visual"');

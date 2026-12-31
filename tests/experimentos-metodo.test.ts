@@ -22,8 +22,12 @@ import {
   metodoDesdeExperimento,
   MuestraNoAdmitida,
   MetodoInvalido,
+  ExperimentoInconsistente,
 } from '../src/lib/experimentos/repeticion';
 import { bytesToText, textToBytes } from '../src/lib/provenance';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { contextoDeclaracion, ventanaS1Aplica } from '../src/lib/calculos';
 import type { Campaign, FileKind, WorkspaceFile } from '../src/types/workspace';
 
 // Los valores esperados no salen del módulo que se prueba: los hashes se calculan
@@ -138,12 +142,25 @@ describe('metodoDesdeExperimento', () => {
     expect(leerMetodo(serializarMetodo(met), 'acetico.metodo.toml')).toEqual(met);
   });
 
-  test('tipoMuestra es la intersección de lo que admiten los pasos que parten de la muestra', () => {
-    const solo = (h: PasoRegistrado['herramienta']): Experimento => ({ ...exp, pasos: [{ ...pasos[0], herramienta: h }] });
-    // hoy todas las herramientas admiten ambos tipos: la intersección es esa
-    expect(metodoDesdeExperimento(solo('minimize'), archivoExp, APLICA).tipoMuestra).toEqual(['smiles', 'mol3d']);
+  test('tipoMuestra se acota al tipo de muestra con el que los parámetros registrados son los que el motor usa', () => {
+    const paso = (h: PasoRegistrado['herramienta'], parametros: PasoRegistrado['parametros']): Experimento => ({ ...exp, pasos: [{ ...pasos[0], herramienta: h, parametros }] });
+    // minimize sobre una muestra smiles registró semilla y max_iteraciones: sobre un .mol la semilla no se usa
+    expect(metodoDesdeExperimento(paso('minimize', { semilla: 42, max_iteraciones: 4000 }), archivoExp, APLICA).tipoMuestra).toEqual(['smiles']);
+    // la misma cadena sobre una muestra mol3d registró sólo max_iteraciones: sobre un smiles se usarían las dos
+    expect(metodoDesdeExperimento(paso('minimize', { max_iteraciones: 4000 }), archivoExp, APLICA).tipoMuestra).toEqual(['mol3d']);
+    // geometry_3d usa las dos claves con cualquier tipo
+    expect(metodoDesdeExperimento(paso('geometry_3d', { semilla: 42, max_iteraciones: 4000 }), archivoExp, APLICA).tipoMuestra).toEqual(['smiles', 'mol3d']);
+    // descriptors no usa ninguna
+    expect(metodoDesdeExperimento(paso('descriptors', {}), archivoExp, APLICA).tipoMuestra).toEqual(['smiles', 'mol3d']);
     // un paso que parte de la salida de otro no restringe el tipo de la muestra
     expect(metodoDesdeExperimento(exp, archivoExp, APLICA).tipoMuestra).toEqual(['smiles', 'mol3d']);
+  });
+
+  test('si ningún tipo sobrevive el experimento registrado es inconsistente: error con nombre, no un tipoMuestra vacío', () => {
+    const raro: Experimento = { ...exp, pasos: [{ ...pasos[0], herramienta: 'minimize', parametros: { semilla: 1 } }] };
+    const e = (() => { try { metodoDesdeExperimento(raro, archivoExp, APLICA); } catch (x) { return x; } })();
+    expect(e).toBeInstanceOf(ExperimentoInconsistente);
+    expect((e as Error).message).toContain('acetico.experimento.toml');
   });
 
   test('archivoDeMetodo: ${base}.metodo.toml, kind method, legible, con linaje al experimento; el nombre ocupado toma sufijo de versión', async () => {
@@ -409,4 +426,56 @@ async function generarMol(): Promise<string> {
 test('el método de ejemplo escrito a mano es legible', () => {
   const m: Metodo = leerMetodo(METODO_3_PASOS, 'receta.metodo.toml');
   expect(m.pasos).toHaveLength(3);
+});
+
+describe('método derivado de un experimento con minimize sobre una muestra smiles', () => {
+  test('el método queda sólo para smiles y aplicarlo a un mol3d es MuestraNoAdmitida (no MetodoInvalido)', async () => {
+    const m = etanol();
+    const comunes = { fecha: AHORA, motores: [MOTORES.openchemlib], criterios: { nombre: criterios.name, sha256: criterios.sha256 }, entradaArchivo: { nombre: m.name, sha256: m.sha256 } };
+    const exp: Experimento = {
+      formato: 1, creado: AHORA, muestra: { nombre: m.name, sha256: m.sha256, tipo: 'smiles' }, origen: { tipo: 'suelto' },
+      pasos: [{
+        herramienta: 'minimize', entrada: { tipo: 'muestra' }, parametros: { semilla: 42, max_iteraciones: 4000 }, estado: 'ok', ...comunes,
+        ionizacion: { estado: 'sin_grupos', ph: 7.4, cargaEstructura: 0, cargaDeclarada: null, cargaUsada: 0 }, veredictos: [],
+        salida: { nombre: 'x_minimizado.mol', sha256: 'e'.repeat(64), valores: { v: 1 } },
+      }],
+    };
+    const fExp = archivo('f_exp_min', 'etanol.experimento.toml', 'experiment', serializarExperimento(exp), m);
+    const met = metodoDesdeExperimento(exp, fExp, APLICA);
+    expect(met.tipoMuestra).toEqual(['smiles']);
+    const fMet = await archivoDeMetodo(met, fExp, [], APLICA);
+    const conf = archivo('f_conf', 'etanol_conf3d.mol', 'mol3d', await generarMol());
+    sinPasos();
+    const e = await aplicarMetodo(fMet, conf, campanaCon(conf), { ahora: APLICA }).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(MuestraNoAdmitida);
+    expect(e).not.toBeInstanceOf(MetodoInvalido);
+    expect(ejecutarPasoMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('ventanaS1Aplica y la condición escrita en App.tsx coinciden', () => {
+  // La condición en línea de App.tsx se extrae del código fuente y se evalúa sobre el contexto real,
+  // para que las dos copias no se separen.
+  const app = readFileSync(join(__dirname, '..', 'src', 'App.tsx'), 'utf8');
+  const enLinea = app.match(/if \((ctx\.criteriosValidos[^{]*?)\) \{/)![1];
+  const evaluarEnLinea = new Function('ctx', `return ${enLinea};`) as (ctx: unknown) => boolean;
+
+  const casos: Array<[string, () => { m: WorkspaceFile; files: WorkspaceFile[] }, boolean]> = [
+    ['necesita declaración (ácido acético)', () => ({ m: acetico(), files: base }), true],
+    ['sal o mezcla con especies cargadas', () => ({ m: archivo('f_sal', 'sal.smi', 'smiles', '[Na+].CC(=O)[O-]\tsal\n'), files: base }), false],
+    ['criterios inválidos', () => {
+      const malo = { ...criterios, bytes: textToBytes('esto no es toml válido = = ='), sha256: sha(textToBytes('esto no es toml válido = = =')) };
+      return { m: acetico(), files: base.map((f) => (f.id === criterios.id ? malo : f)) };
+    }, false],
+    ['carga formal sin grupos: pide constancia de la carga', () => ({ m: archivo('f_q', 'cuaternaria.smi', 'smiles', 'C[N+](C)(C)C\tcuaternaria\n'), files: base }), true],
+    ['sin grupos ni carga (etanol)', () => ({ m: etanol(), files: base }), false],
+  ];
+  for (const [nombre, armar, esperado] of casos) {
+    test(nombre, () => {
+      const { m, files } = armar();
+      const ctx = contextoDeclaracion(m, 'geometry_3d', files);
+      expect(ventanaS1Aplica(ctx)).toBe(esperado);
+      expect(evaluarEnLinea(ctx)).toBe(esperado);
+    });
+  }
 });

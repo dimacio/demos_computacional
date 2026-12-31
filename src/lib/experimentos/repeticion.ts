@@ -278,18 +278,39 @@ function baseDeMetodo(archivoExp: WorkspaceFile, exp?: Experimento): string {
   return (exp?.muestra.nombre ?? archivoExp.name).replace(/\.[^.]+$/, '');
 }
 
+/** El experimento registrado no se puede convertir en método: sus pasos no son consistentes con lo que el ejecutor registra. */
+export class ExperimentoInconsistente extends Error {
+  constructor(
+    public archivo: string,
+    motivo: string
+  ) {
+    super(`No se puede guardar «${archivo}» como método: ${motivo}`);
+    this.name = 'ExperimentoInconsistente';
+  }
+}
+
 /**
  * La receta de un experimento: todos sus pasos (los bloqueados y los no corridos
  * también) con herramienta, entrada y parámetros, y nada más: ni ionización, ni
- * salidas, ni veredictos, ni el hash de la muestra. `tipoMuestra` es lo que admiten
- * todos los pasos que parten de la muestra.
+ * salidas, ni veredictos, ni el hash de la muestra. `tipoMuestra` son los tipos con
+ * los que todos los pasos que parten de la muestra se registraron tal como se registrarían sobre ese tipo.
  */
 export function metodoDesdeExperimento(exp: Experimento, archivoExp: WorkspaceFile, ahora: string): Metodo {
   const desdeMuestra = exp.pasos.filter((p) => p.entrada.tipo === 'muestra');
-  const tipoMuestra = (['smiles', 'mol3d'] as const).filter((t) => desdeMuestra.every((p) => TIPOS_ADMITIDOS[p.herramienta].includes(t)));
+  // Un tipo de muestra sobrevive si cada paso que parte de la muestra lo admite y registró exactamente
+  // los parámetros que la herramienta usa con ese tipo (la misma regla del ejecutor: `clavesUsadas`).
+  const registradas = (p: PasoRegistrado) => Object.entries(p.parametros).filter(([, v]) => v !== undefined).map(([k]) => k).sort().join(',');
+  const tipoMuestra = (['smiles', 'mol3d'] as const).filter((t) =>
+    desdeMuestra.every((p) => TIPOS_ADMITIDOS[p.herramienta].includes(t) && registradas(p) === [...clavesUsadas(p.herramienta, t)].sort().join(','))
+  );
   if (exp.pasos.length === 0 || desdeMuestra.length === 0 || tipoMuestra.length === 0) {
-    throw new Error(
-      `No se puede guardar «${archivoExp.name}» como método: ${exp.pasos.length === 0 ? 'no tiene pasos' : 'ningún tipo de muestra lo admite en todos sus pasos que parten de la muestra'}.`
+    throw new ExperimentoInconsistente(
+      archivoExp.name,
+      exp.pasos.length === 0
+        ? 'no tiene pasos.'
+        : desdeMuestra.length === 0
+          ? 'ningún paso parte de la muestra.'
+          : 'ningún tipo de muestra (smiles o mol3d) admite todos los pasos que parten de la muestra con los parámetros que registraron.'
     );
   }
   return {
