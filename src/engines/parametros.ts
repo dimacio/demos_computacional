@@ -13,7 +13,19 @@ export interface ParametrosPaso {
 
 export const PARAMETROS_POR_DEFECTO: ParametrosPaso = { semilla: 42, max_iteraciones: 4000 };
 
-/** Parámetros efectivos: los pedidos encima de los de por defecto. */
+/**
+ * Parámetros efectivos: los pedidos encima de los de por defecto. Una clave
+ * con valor `undefined` cuenta como no pedida; cualquier otro valor que no sea
+ * un entero positivo es un error (nunca se cae en un valor por defecto en silencio).
+ */
 export function parametrosEfectivos(pedidos?: Partial<ParametrosPaso>): ParametrosPaso {
-  return { ...PARAMETROS_POR_DEFECTO, ...pedidos };
+  const efectivos: ParametrosPaso = { ...PARAMETROS_POR_DEFECTO };
+  for (const [clave, valor] of Object.entries(pedidos ?? {})) {
+    if (valor === undefined) continue;
+    if (typeof valor !== 'number' || !Number.isSafeInteger(valor) || valor <= 0) {
+      throw new Error(`Parámetro «${clave}» inválido: se esperaba un entero positivo y llegó ${String(valor)}.`);
+    }
+    (efectivos as unknown as Record<string, number>)[clave] = valor;
+  }
+  return efectivos;
 }

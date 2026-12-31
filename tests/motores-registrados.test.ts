@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, test } from 'vitest';
 import { registerOclResources, generateConformer } from '../src/engines/ocl3d';
 import { XTB_METHOD } from '../src/engines/xtb';
+import { parametrosEfectivos } from '../src/engines/parametros';
 import { MOTORES } from '../src/engines/versiones';
 import { calcularDescriptores, calcularElectronica, calcularGeometria3D, minimizarGeometria } from '../src/lib/calculos';
 import { crearCampanaVacia } from '../src/lib/campanaBase';
@@ -53,17 +54,38 @@ describe('motor y parámetros en cada salida', () => {
     expect(otra.molBlock).not.toBe(base.molBlock);
   });
 
-  test('max_iteraciones llega al minimizador (tope 1, no 4000)', async () => {
+  test('max_iteraciones llega al minimizador (tope 1, no 4000)', () => {
     const sinMinimizar = generateConformer('CCCCO', 42).molfile;
+    let res: ReturnType<typeof minimizarGeometria> | undefined;
+    let error: unknown;
     try {
-      const res = minimizarGeometria(sinMinimizar, 'mol3d', 'm', 'butanol.mol', { files, parametros: { max_iteraciones: 1 } });
+      res = minimizarGeometria(sinMinimizar, 'mol3d', 'm', 'butanol.mol', { files, parametros: { max_iteraciones: 1 } });
+    } catch (e) {
+      error = e;
+    }
+    if (res) {
       expect(res.iterationsUpperBound).toBe(1);
       expect(res.parametros.max_iteraciones).toBe(1);
-    } catch (e) {
-      expect(e).toBeInstanceOf(InterlockError);
-      expect((e as Error).message).toMatch(/S3/);
-      expect((e as Error).message).toMatch(/tope de 1 iteraciones/);
+    } else {
+      expect(error).toBeInstanceOf(InterlockError);
+      expect((error as Error).message).toMatch(/S3/);
+      expect((error as Error).message).toMatch(/tope de 1 iteraciones/);
     }
+  });
+
+  test('parametrosEfectivos ignora las claves undefined y usa el valor por defecto', () => {
+    expect(parametrosEfectivos({ semilla: undefined })).toEqual({ semilla: 42, max_iteraciones: 4000 });
+    expect(parametrosEfectivos({ semilla: 7, max_iteraciones: undefined })).toEqual({ semilla: 7, max_iteraciones: 4000 });
+  });
+
+  test.each([
+    ['semilla', Number.NaN],
+    ['semilla', 0],
+    ['max_iteraciones', -3],
+    ['max_iteraciones', 2.5],
+    ['max_iteraciones', Number.POSITIVE_INFINITY],
+  ] as const)('parametrosEfectivos rechaza %s = %s nombrando la clave y «entero positivo»', (clave, valor) => {
+    expect(() => parametrosEfectivos({ [clave]: valor })).toThrow(new RegExp(`${clave}.*entero positivo`));
   });
 
   test('minimización registra el motor y los parámetros efectivos', () => {
