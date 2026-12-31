@@ -19,7 +19,7 @@ const PROHIBIDAS = [
 const EXTENSIONES_TEXTO = /\.(ts|tsx|js|jsx|css|html|json|md)$/;
 // Cantidad de hallazgos de la línea de base (ver inventario de la Tarea 0).
 // La Tarea 6 lo baja a 0 y TIENE que actualizar este valor.
-const HALLAZGOS_LINEA_BASE = 6;
+const HALLAZGOS_LINEA_BASE = 3;
 
 function archivos(ruta: string): string[] {
   if (statSync(ruta).isFile()) return [ruta];

@@ -427,7 +427,7 @@ export default function App() {
             true
           );
           appendFileToCampaign(wf, openOutputInInspector, 'ligand3d');
-          return { createdFile: wf, summary: `Confórmero 3D MMFF94 generado (${conf.atoms.length} átomos pesados)` };
+          return { createdFile: wf, summary: `Confórmero 3D MMFF94 generado (${conf.atoms.length} átomos, con hidrógenos)` };
         }
 
         // 4. Minimize
@@ -435,7 +435,7 @@ export default function App() {
           const lig = pickFile(payload.ligandFileId, ['mol3d', 'smiles', 'pdbqt']);
           if (!lig) throw new Error('Seleccioná un ligando para minimizar.');
           const base = sanitizeBaseName(lig.name);
-          const minRes = minimizeGeometry3D(bytesToText(lig.bytes), lig.kind, `${base}_min`);
+          const minRes = minimizeGeometry3D(bytesToText(lig.bytes), lig.kind, `${base}_min`, lig.name);
           const wf = await createWorkspaceFile(
             `${base}_minimizado.mol`,
             'mol3d',
