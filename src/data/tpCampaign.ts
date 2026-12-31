@@ -1,7 +1,6 @@
 import { ToolDefinition, WorkspaceFile } from '../types/workspace';
 import { auditFileContent, computeSha256, textToBytes } from '../lib/provenance';
 import { HELP_MANUAL_FILENAME, buildStandaloneHelpHtml } from './helpManual';
-import { DEFAULT_CRITERIA_FILENAME, DEFAULT_CRITERIA_TOML } from '../lib/criteria';
 
 export async function createHelpManualFile(now = new Date().toISOString()): Promise<WorkspaceFile> {
   const htmlText = buildStandaloneHelpHtml();
@@ -12,28 +11,6 @@ export async function createHelpManualFile(now = new Date().toISOString()): Prom
     id: 'f_manual_ayuda_chm',
     name: HELP_MANUAL_FILENAME,
     kind: 'help_manual',
-    bytes,
-    byteLength: bytes.byteLength,
-    sha256,
-    createdAt: now,
-    version: 1,
-    origin: { type: 'preloaded', parentFileIds: [] },
-    audit,
-    selectedForContext: true,
-  };
-}
-
-export async function createCriteriaTomlFile(
-  tomlText = DEFAULT_CRITERIA_TOML,
-  now = new Date().toISOString()
-): Promise<WorkspaceFile> {
-  const bytes = textToBytes(tomlText);
-  const sha256 = await computeSha256(bytes);
-  const audit = auditFileContent(DEFAULT_CRITERIA_FILENAME, 'criteria', bytes);
-  return {
-    id: 'f_criterios_campana_toml',
-    name: DEFAULT_CRITERIA_FILENAME,
-    kind: 'criteria',
     bytes,
     byteLength: bytes.byteLength,
     sha256,

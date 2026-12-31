@@ -3,6 +3,10 @@ import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
+import {
+  bloqueDeArchivoParaPrompt,
+  type ArchivoParaModelo,
+} from './src/lib/contextoArchivos';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -82,28 +86,12 @@ const CHEMISTRY_TOOLS = [
   },
 ];
 
-interface SelectedFilePayload {
-  id: string;
-  name: string;
-  kind: string;
-  sha256: string;
-  origin: string;
-  auditVerdict: string;
-  auditFindings: string[];
-  numberedPreview: string;
-}
-
-function buildSystemInstruction(selectedFiles: SelectedFilePayload[]): string {
+function buildSystemInstruction(selectedFiles: ArchivoParaModelo[]): string {
   const fileContext =
     selectedFiles.length === 0
       ? 'NO HAY ARCHIVOS SELECCIONADOS EN EL CONTEXTO. No adivines contenidos ni valores: indica claramente al usuario que marque las casillas de los archivos relevantes en el panel izquierdo o indique qué herramienta correr.'
       : selectedFiles
-          .map(
-            (f) =>
-              `=== ARCHIVO: ${f.name} (id=${f.id}, tipo=${f.kind}, sha256=${f.sha256.slice(0, 12)}, origen=${f.origin}, auditoría=${f.auditVerdict}) ===\n` +
-              (f.auditFindings.length > 0 ? `Hallazgos de auditoría: ${f.auditFindings.join(' | ')}\n` : '') +
-              `${f.numberedPreview}`
-          )
+          .map((f) => bloqueDeArchivoParaPrompt(f))
           .join('\n\n');
 
   return `Eres la IA coordinadora del "Entorno de Diseño de Ligandos" (Cátedra de Química Medicinal, FFyB-UBA).
@@ -135,7 +123,7 @@ app.post('/api/chat', async (req, res) => {
     }: {
       userMessage?: string;
       history?: Array<{ role: 'user' | 'assistant'; content: string }>;
-      selectedFiles?: SelectedFilePayload[];
+      selectedFiles?: ArchivoParaModelo[];
       continuationSteps?: unknown[];
     } = req.body;
 
@@ -216,7 +204,7 @@ app.post('/api/agent', async (req, res) => {
     }: {
       toolId: string;
       prompt: string;
-      selectedFiles: SelectedFilePayload[];
+      selectedFiles: ArchivoParaModelo[];
       extraContext?: string;
     } = req.body;
 
@@ -298,36 +286,6 @@ app.post('/api/agent', async (req, res) => {
 });
 
 // Proxy to download real structures from RCSB PDB with exact URL provenance
-app.get('/api/fetch-pdb/:pdbId', async (req, res) => {
-  try {
-    const pdbId = String(req.params.pdbId || '')
-      .trim()
-      .toUpperCase();
-    if (!/^[0-9][A-Z0-9]{3}$/.test(pdbId)) {
-      return res.status(400).json({ error: 'Código PDB inválido. Debe tener 4 caracteres (ej. 6LU7, 7BQY, 1HSG).' });
-    }
-    const sourceUrl = `https://files.rcsb.org/download/${pdbId}.pdb`;
-    const response = await fetch(sourceUrl);
-    if (!response.ok) {
-      return res.status(response.status).json({ error: `RCSB PDB respondió ${response.status} para ${pdbId}.` });
-    }
-    const arrayBuffer = await response.arrayBuffer();
-    // Cap raw PDB preview if massive (> 3MB) while preserving valid lines cleanly
-    const bytes = new Uint8Array(arrayBuffer);
-    const base64 = Buffer.from(bytes).toString('base64');
-    res.json({
-      fileName: `${pdbId}.pdb`,
-      sourceUrl,
-      base64,
-      byteLength: bytes.byteLength,
-    });
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'No se pudo descargar desde RCSB PDB.';
-    res.status(502).json({ error: message });
-  }
-});
-
-// Proxy to download real ligand SMILES from PubChem with exact URL provenance
 app.get('/api/fetch-pubchem', async (req, res) => {
   try {
     const query = String(req.query.q || '').trim();

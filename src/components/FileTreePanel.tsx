@@ -26,15 +26,22 @@ interface FileTreePanelProps {
 const KIND_LABELS: Record<WorkspaceFile['kind'], string> = {
   smiles: 'SMILES',
   mol3d: '3D MOL',
-  pdb: 'Estructura PDB',
   descriptors: 'Descriptores',
   electronic: 'Electrónica',
   notebook_doc: 'Documento',
   mindmap: 'Mapa mental',
   help_manual: 'Manual (CHM)',
-  criteria: 'Criterios TOML',
   raw: 'Archivo',
 };
+
+/**
+ * Etiqueta del tipo de archivo. Nunca indexa a ciegas: una campaña guardada antes
+ * del recorte (issue #19) puede traer un tipo que ya no existe y `KIND_LABELS[k]`
+ * sería `undefined` (rompía al filtrar y al listar).
+ */
+function etiquetaDeTipo(kind: WorkspaceFile['kind']): string {
+  return KIND_LABELS[kind] ?? 'Archivo';
+}
 
 function StatusDot({ verdict }: { verdict: Verdict }) {
   if (verdict === 'acepta') {
@@ -63,10 +70,9 @@ function StatusDot({ verdict }: { verdict: Verdict }) {
 
 function FileKindIcon({ kind }: { kind: WorkspaceFile['kind'] }) {
   const cls = 'w-3.5 h-3.5 text-[#6a665e] shrink-0';
-  if (kind === 'smiles' || kind === 'mol3d' || kind === 'pdb') return <Atom className={cls} />;
+  if (kind === 'smiles' || kind === 'mol3d') return <Atom className={cls} />;
   if (kind === 'descriptors') return <Table2 className={cls} />;
   if (kind === 'help_manual') return <BookOpen className="w-3.5 h-3.5 text-[#684d5e] shrink-0" />;
-  if (kind === 'criteria') return <SlidersHorizontal className="w-3.5 h-3.5 text-[#684d5e] shrink-0" />;
   return <FileText className={cls} />;
 }
 
@@ -84,20 +90,21 @@ export const FileTreePanel: React.FC<FileTreePanelProps> = ({
   const [filterMode, setFilterMode] = useState<'all' | 'selected' | 'alerts'>('all');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const hasInterlockAlert = (f: WorkspaceFile) => f.audit.verdict !== 'acepta';
+  /** Un archivo con alerta es el que el auditor no aceptó por contenido. */
+  const tieneAlertaDeAuditoria = (f: WorkspaceFile) => f.audit.verdict !== 'acepta';
 
   const selectedCount = useMemo(() => files.filter((f) => f.selectedForContext).length, [files]);
-  const alertCount = useMemo(() => files.filter(hasInterlockAlert).length, [files]);
+  const alertCount = useMemo(() => files.filter(tieneAlertaDeAuditoria).length, [files]);
 
   const filteredFiles = useMemo(() => {
     return files.filter((f) => {
       if (filterMode === 'selected' && !f.selectedForContext) return false;
-      if (filterMode === 'alerts' && !hasInterlockAlert(f)) return false;
+      if (filterMode === 'alerts' && !tieneAlertaDeAuditoria(f)) return false;
       if (query.trim()) {
         const q = query.toLowerCase();
         return (
           f.name.toLowerCase().includes(q) ||
-          KIND_LABELS[f.kind].toLowerCase().includes(q) ||
+          etiquetaDeTipo(f.kind).toLowerCase().includes(q) ||
           f.sha256.toLowerCase().includes(q)
         );
       }
@@ -257,7 +264,7 @@ export const FileTreePanel: React.FC<FileTreePanelProps> = ({
                     >
                       {file.name}
                     </div>
-                    <div className="text-[11px] text-[#6a665e] truncate">{KIND_LABELS[file.kind]}</div>
+                    <div className="text-[11px] text-[#6a665e] truncate">{etiquetaDeTipo(file.kind)}</div>
                   </div>
                 </button>
 

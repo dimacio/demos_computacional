@@ -26,14 +26,15 @@ import {
   generate3DConformerMol,
   minimizeGeometry3D,
 } from './lib/chemistry';
+import { armarArchivoParaModelo } from './lib/contextoArchivos';
 import { verificarHerramientaHabilitada } from './lib/herramientas';
-import { TOOL_CATALOG, createCriteriaTomlFile, createHelpManualFile } from './data/tpCampaign';
-import { DEFAULT_CRITERIA_FILENAME } from './lib/criteria';
+import { TOOL_CATALOG, createHelpManualFile } from './data/tpCampaign';
 import {
   exportCampaignToJson,
   importCampaignFromJson,
   loadAllCampaigns,
   saveCampaign,
+  type ArchivoOmitido,
 } from './lib/storage';
 import { FileTreePanel } from './components/FileTreePanel';
 import { ChatPanel } from './components/ChatPanel';
@@ -54,10 +55,9 @@ function sanitizeBaseName(name: string): string {
     .slice(0, 36) || 'ligando';
 }
 
-/** Campaña nueva: sólo los dos archivos precargados del entorno (criterios y manual). */
+/** Campaña nueva: sólo el manual de ayuda precargado. */
 async function crearCampanaVacia(name: string, description: string): Promise<Campaign> {
   const now = new Date().toISOString();
-  const criteriaFile = await createCriteriaTomlFile(undefined, now);
   const manualFile = await createHelpManualFile(now);
   return {
     id: `camp_${Date.now()}`,
@@ -65,16 +65,16 @@ async function crearCampanaVacia(name: string, description: string): Promise<Cam
     description,
     createdAt: now,
     updatedAt: now,
-    files: [criteriaFile, manualFile],
+    files: [manualFile],
     messages: [
       {
         id: `msg_${Date.now()}`,
         role: 'assistant',
         content:
-          'Campaña nueva creada con `criterios_campana.toml` (umbrales editables y trazados por SHA-256) y `manual_ayuda.html` listos en Fuentes. Podés subir tus archivos (`.smi`, `.mol`, `.toml`), descargar desde **RCSB PDB / PubChem** o usar **Dibujar / pegar SMILES** en el panel derecho.',
+          'Campaña nueva creada con `manual_ayuda.html` listo en Fuentes. Podés subir tus archivos (`.smi`, `.mol`), descargar un compuesto de **PubChem** o usar **Dibujar / pegar SMILES** en el panel derecho.',
         createdAt: now,
-        contextFileIds: [criteriaFile.id, manualFile.id],
-        contextFileNames: [criteriaFile.name, manualFile.name],
+        contextFileIds: [manualFile.id],
+        contextFileNames: [manualFile.name],
       },
     ],
   };
@@ -101,6 +101,8 @@ export default function App() {
   const [isSendingChat, setIsSendingChat] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  /** Archivos de campañas viejas que la app ya no sabe mostrar (issue #19). */
+  const [filesOmitted, setFilesOmitted] = useState<ArchivoOmitido[]>([]);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -113,29 +115,18 @@ export default function App() {
   useEffect(() => {
     let active = true;
     (async () => {
-      const existing = await loadAllCampaigns();
+      const { campaigns: existing, omittedFiles } = await loadAllCampaigns();
       if (!active) return;
+      if (omittedFiles.length > 0) {
+        setFilesOmitted(omittedFiles);
+      }
       if (existing.length > 0) {
         // Ensure existing saved campaigns expose both criterios_campana.toml and manual_ayuda.html
         const hydrated = await Promise.all(
           existing.map(async (camp) => {
             const hasManual = camp.files.some((f) => f.kind === 'help_manual');
-            const hasCriteria = camp.files.some((f) => f.kind === 'criteria');
-            if (hasManual && hasCriteria) return camp;
-            const nextFiles = [...camp.files];
-            if (!hasCriteria) {
-              const timestamps = camp.files
-                .map((f) => Date.parse(f.createdAt))
-                .filter((t) => Number.isFinite(t));
-              const earliestTs = timestamps.length > 0 ? Math.min(...timestamps) : Date.now();
-              const predeclaredIso = new Date(earliestTs - 1000).toISOString();
-              const criteriaFile = await createCriteriaTomlFile(undefined, predeclaredIso);
-              nextFiles.unshift(criteriaFile);
-            }
-            if (!hasManual) {
-              const manual = await createHelpManualFile();
-              nextFiles.push(manual);
-            }
+            if (hasManual) return camp;
+            const nextFiles = [...camp.files, await createHelpManualFile()];
             const updated: Campaign = { ...camp, files: nextFiles };
             await saveCampaign(updated);
             return updated;
@@ -149,7 +140,7 @@ export default function App() {
       } else {
         const inicial = await crearCampanaVacia(
           'Campaña nueva',
-          'Campaña vacía lista para subir estructuras o descargar desde PDB / PubChem.'
+          'Campaña vacía lista para subir estructuras o descargar un compuesto de PubChem.'
         );
         if (!active) return;
         await saveCampaign(inicial);
@@ -270,27 +261,6 @@ export default function App() {
       }
     },
     [activeCampaign, createWorkspaceFile, updateActiveCampaign, notify]
-  );
-
-  const handleFetchPdb = useCallback(
-    async (pdbId: string) => {
-      if (!activeCampaign) return;
-      const resp = await fetch(`/api/fetch-pdb/${encodeURIComponent(pdbId)}`);
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || 'Error al descargar de RCSB PDB.');
-      const bytes = base64ToBytes(data.base64);
-      const wf = await createWorkspaceFile(
-        data.fileName,
-        'pdb',
-        bytes,
-        { type: 'downloaded', sourceUrl: data.sourceUrl, parentFileIds: [] },
-        activeCampaign.files,
-        true
-      );
-      appendFileToCampaign(wf, true);
-      notify(`Receptor ${wf.name} descargado desde RCSB PDB.`);
-    },
-    [activeCampaign, createWorkspaceFile, appendFileToCampaign, notify]
   );
 
   const handleFetchPubChem = useCallback(
@@ -475,16 +445,9 @@ export default function App() {
             throw new Error('Marcá al menos una fuente en el panel izquierdo antes de ejecutar herramientas de cuaderno.');
           }
 
-          const selectedPayload = selectedFiles.map((f) => ({
-            id: f.id,
-            name: f.name,
-            kind: f.kind,
-            sha256: f.sha256,
-            origin: f.origin.type,
-            auditVerdict: f.audit.verdict,
-            auditFindings: f.audit.findings,
-            numberedPreview: buildNumberedPreview(f, 80),
-          }));
+          const selectedPayload = selectedFiles.map((f) =>
+            armarArchivoParaModelo(f, buildNumberedPreview(f, 80))
+          );
 
           const resp = await fetch('/api/agent', {
             method: 'POST',
@@ -574,16 +537,7 @@ export default function App() {
       const buildHarnessPayload = (fileList: WorkspaceFile[]) => {
         const selectedFiles = fileList
           .filter((f) => f.selectedForContext)
-          .map((f) => ({
-            id: f.id,
-            name: f.name,
-            kind: f.kind,
-            sha256: f.sha256,
-            origin: f.origin.type,
-            auditVerdict: f.audit.verdict,
-            auditFindings: f.audit.findings,
-            numberedPreview: buildNumberedPreview(f, 80),
-          }));
+          .map((f) => armarArchivoParaModelo(f, buildNumberedPreview(f, 80)));
         return { selectedFiles };
       };
 
@@ -731,65 +685,11 @@ export default function App() {
     [activeCampaign, updateActiveCampaign, executeToolAction]
   );
 
-  const handleSaveCriteriaToml = useCallback(
-    async (newTomlText: string) => {
-      if (!activeCampaign) return;
-      const bytes = textToBytes(newTomlText);
-      const sha256 = await computeSha256(bytes);
-      const now = new Date().toISOString();
-      const existing = activeCampaign.files.find((f) => f.kind === 'criteria');
-      const targetName = existing?.name ?? DEFAULT_CRITERIA_FILENAME;
-      const audit = auditFileContent(targetName, 'criteria', bytes);
-
-      updateActiveCampaign((c) => {
-        const hasExisting = c.files.some((f) => f.kind === 'criteria');
-        const nextFiles = hasExisting
-          ? c.files.map((f) =>
-              f.kind !== 'criteria'
-                ? f
-                : {
-                    ...f,
-                    bytes,
-                    byteLength: bytes.byteLength,
-                    sha256,
-                    version: f.version + 1,
-                    createdAt: now,
-                    audit,
-                  }
-            )
-          : [
-              {
-                id: `f_criteria_${Date.now()}`,
-                name: targetName,
-                kind: 'criteria' as const,
-                bytes,
-                byteLength: bytes.byteLength,
-                sha256,
-                createdAt: now,
-                version: 1,
-                origin: { type: 'uploaded' as const, parentFileIds: [] },
-                audit,
-                selectedForContext: true,
-              },
-              ...c.files,
-            ];
-        return { ...c, files: nextFiles, mdDeltaThreshold: undefined };
-      });
-
-      notify(
-        audit.verdict === 'acepta'
-          ? `${targetName} guardado · SHA-256 ${sha256.slice(0, 12)}…`
-          : `${targetName} guardado con errores de validación · SHA-256 ${sha256.slice(0, 12)}…`
-      );
-    },
-    [activeCampaign, updateActiveCampaign, notify]
-  );
-
   const handleCreateEmptyCampaign = useCallback(
     async (name: string) => {
       const camp = await crearCampanaVacia(
         name,
-        'Campaña vacía lista para subir estructuras o descargar desde PDB / PubChem.'
+        'Campaña vacía lista para subir estructuras o descargar un compuesto de PubChem.'
       );
       await saveCampaign(camp);
       setCampaigns((prev) => [camp, ...prev]);
@@ -829,7 +729,8 @@ export default function App() {
   const handleImportCampaignFile = useCallback(
     async (file: File) => {
       const text = await file.text();
-      const { campaign, verifiedCount, mismatchCount } = await importCampaignFromJson(text);
+      const { campaign, verifiedCount, mismatchCount, omittedFiles } = await importCampaignFromJson(text);
+      if (omittedFiles.length > 0) setFilesOmitted(omittedFiles);
       await saveCampaign(campaign);
       setCampaigns((prev) => [campaign, ...prev]);
       setActiveCampaignId(campaign.id);
@@ -839,7 +740,7 @@ export default function App() {
       notify(
         `Campaña restaurada: ${verifiedCount} archivos verificados${
           mismatchCount > 0 ? `, ${mismatchCount} con discrepancia de hash` : ' sin alteraciones'
-        }.`
+        }${omittedFiles.length > 0 ? `; ${omittedFiles.length} archivo(s) omitido(s) por ser de un tipo retirado` : ''}.`
       );
     },
     [notify]
@@ -1066,7 +967,6 @@ export default function App() {
                   const t = TOOL_CATALOG.find((x) => x.id === toolId);
                   if (t) setActiveToolModal(t);
                 }}
-                onSaveCriteriaToml={handleSaveCriteriaToml}
                 onBackToChat={() => setCenterView('chat')}
               />
             ) : (
@@ -1125,7 +1025,6 @@ export default function App() {
       <PublicDbModal
         open={publicDbOpen}
         onClose={() => setPublicDbOpen(false)}
-        onFetchPdb={handleFetchPdb}
         onFetchPubChem={handleFetchPubChem}
       />
 
@@ -1144,6 +1043,39 @@ export default function App() {
         onExportCampaign={handleExportCampaign}
         onImportCampaign={handleImportCampaignFile}
       />
+
+      {/* Aviso persistente: archivos de campañas viejas que esta versión no sabe mostrar (issue #19) */}
+      {filesOmitted.length > 0 && (
+        <div className="fixed bottom-4 left-4 z-50 max-w-md bg-[#ffffff] border border-[#a0523a] px-3.5 py-2.5 text-xs text-[#15130f] shadow-md space-y-1">
+          <div className="flex items-start gap-2">
+            <ShieldCheck className="w-4 h-4 text-[#a0523a] shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <div className="font-semibold text-[#a0523a]">
+                {filesOmitted.length} archivo(s) quedaron fuera de la campaña
+              </div>
+              <p className="text-[11px] text-[#6a665e] leading-snug">
+                Son de tipos que esta versión ya no abre (acoplamiento molecular y preparación de
+                archivos para acoplar, retirados en el issue #19). No se borraron de tu exportación:
+                simplemente no se cargan acá.
+              </p>
+              <ul className="text-[11px] font-mono text-[#6a665e] max-h-24 overflow-y-auto">
+                {filesOmitted.map((o, i) => (
+                  <li key={`${o.name}_${i}`}>
+                    {o.name} ({o.kind})
+                  </li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                onClick={() => setFilesOmitted([])}
+                className="text-[11px] text-[#684d5e] hover:underline"
+              >
+                Entendido
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Non-intrusive completion toast */}
       {toast && (

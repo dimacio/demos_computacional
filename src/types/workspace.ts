@@ -3,13 +3,11 @@ export type Verdict = 'acepta' | 'rechaza' | 'no_verificable';
 export type FileKind =
   | 'smiles'
   | 'mol3d'
-  | 'pdb'
   | 'descriptors'
   | 'electronic'
   | 'notebook_doc'
   | 'mindmap'
   | 'help_manual'
-  | 'criteria'
   | 'raw';
 
 export interface FileOrigin {

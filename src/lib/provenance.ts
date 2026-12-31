@@ -1,5 +1,4 @@
 import { AuditReport, FileKind, ProvenanceNumber, Verdict, WorkspaceFile } from '../types/workspace';
-import { parseCriteriaToml } from './criteria';
 import { buildHelpPlainTextForRag } from '../data/helpManual';
 
 const textDecoder = new TextDecoder('utf-8', { fatal: false });
@@ -175,44 +174,6 @@ export function auditFileContent(name: string, kind: FileKind, bytes: Uint8Array
     }).`
   );
 
-  if (kind === 'pdb') {
-    const atomCount = (text.match(/^(?:ATOM|HETATM)\s+/gm) || []).length;
-    if (atomCount === 0) {
-      discrepancies.push('El archivo PDB no contiene registros ATOM ni HETATM.');
-      return { verdict: 'rechaza', findings, discrepancies };
-    }
-    findings.push(`Estructura PDB válida con ${atomCount} registros atómicos.`);
-    return { verdict: 'acepta', findings, discrepancies };
-  }
-
-  if (kind === 'criteria') {
-    const parsed = parseCriteriaToml(text);
-    const c = parsed.criteria;
-    findings.push(
-      `Criterios de campaña TOML (${parsed.parsedKeys.length} parámetros): rmstol=${c.pose.rmstol} Å · pob_mín=${(
-        c.pose.poblacion_minima * 100
-      ).toFixed(0)}% · d_mín=${c.geometria.distancia_minima_pesados} Å · |ρ|>${c.scoring.rho_tamano_alerta} · Δ≥${
-        c.control_nulo.delta_minimo
-      } kcal/mol · est.="${c.replicas.estadistico}".`
-    );
-    for (const w of parsed.warnings) {
-      findings.push(`Aviso TOML: ${w}`);
-    }
-    if (!parsed.valid) {
-      discrepancies.push(...parsed.errors);
-      return {
-        verdict: 'rechaza',
-        findings,
-        discrepancies,
-      };
-    }
-    return {
-      verdict: 'acepta',
-      findings,
-      discrepancies,
-    };
-  }
-
   if (kind === 'help_manual') {
     findings.push('Manual de ayuda HTML (CHM) con capturas anotadas, descarga offline y texto indexado para RAG.');
     return {
@@ -231,10 +192,8 @@ export function auditFileContent(name: string, kind: FileKind, bytes: Uint8Array
 
 export function inferFileKind(fileName: string, contentPreview?: string): FileKind {
   const lower = fileName.toLowerCase();
-  if (lower.endsWith('.toml')) return 'criteria';
   if (lower.endsWith('.smi') || lower.endsWith('.smiles')) return 'smiles';
   if (lower.endsWith('.mol') || lower.endsWith('.sdf')) return 'mol3d';
-  if (lower.endsWith('.pdb')) return 'pdb';
   if (lower.endsWith('.html') || lower.endsWith('.htm')) return 'help_manual';
   if (lower.endsWith('.md') || lower.endsWith('.txt')) return 'notebook_doc';
   if (lower.endsWith('.json') && contentPreview) {

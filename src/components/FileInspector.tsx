@@ -12,7 +12,6 @@ import { SmilesBuilder2D } from './SmilesBuilder2D';
 import { RichCitedText } from './RichCitedText';
 import { MindMapViewer } from './MindMapViewer';
 import { ChmHelpViewer } from './ChmHelpViewer';
-import { DEFAULT_CRITERIA_TOML, parseCriteriaToml } from '../lib/criteria';
 import {
   CheckCircle2,
   XCircle,
@@ -35,7 +34,6 @@ interface FileInspectorProps {
   target: InspectorTarget | null;
   onOpenCitation: (fileId: string, lineNumber: number, tab?: 'visual' | 'source' | 'audit') => void;
   onQuickTool: (toolId: string) => void;
-  onSaveCriteriaToml?: (newTomlText: string) => Promise<void>;
   onBackToChat?: () => void;
 }
 
@@ -120,20 +118,11 @@ export const FileInspector: React.FC<FileInspectorProps> = ({
   target,
   onOpenCitation,
   onQuickTool,
-  onSaveCriteriaToml,
   onBackToChat,
 }) => {
   const [tab, setTab] = useState<'visual' | 'source' | 'audit'>('visual');
   const [copiedHash, setCopiedHash] = useState(false);
-  const [criteriaDraft, setCriteriaDraft] = useState('');
-  const [savingCriteria, setSavingCriteria] = useState(false);
   const lineRefs = useRef<Record<number, HTMLDivElement | null>>({});
-
-  useEffect(() => {
-    if (file?.kind === 'criteria') {
-      setCriteriaDraft(bytesToText(file.bytes));
-    }
-  }, [file?.id, file?.sha256]);
 
   useEffect(() => {
     if (target?.tab) {
@@ -448,139 +437,6 @@ export const FileInspector: React.FC<FileInspectorProps> = ({
     // 6. CHM HELP MANUAL (integrated viewer + standalone HTML download)
     if (file.kind === 'help_manual') {
       return <ChmHelpViewer onDownloadHtml={handleDownloadExactBytes} />;
-    }
-
-    // 13b. CAMPAIGN GO/NO-GO CRITERIA (TOML editable with comments + SHA-256)
-    if (file.kind === 'criteria') {
-      const currentText = criteriaDraft || rawText;
-      const liveParsed = parseCriteriaToml(currentText);
-      const isDirty = criteriaDraft !== rawText;
-      const c = liveParsed.criteria;
-
-      return (
-        <div className="space-y-4">
-          <div className="bg-[#ffffff] border border-[#e2dfd5] px-4 py-3 flex flex-wrap items-start justify-between gap-3">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#15130f]">
-                <SlidersHorizontal className="w-3.5 h-3.5 text-[#684d5e]" />
-                <span>Criterios de go/no-go en TOML (comentarios y hash SHA-256 trazables)</span>
-              </div>
-              <p className="text-[11px] text-[#6a665e] leading-relaxed max-w-2xl">
-                Los comentarios explican la razón de cada corte y el veredicto registra el hash SHA-256 exacto de este archivo.
-              </p>
-              <div className="text-[11px] font-mono text-[#6a665e]">
-                Hash activo:{' '}
-                <span className="text-[#15130f]">{file.sha256}</span>
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={handleDownloadExactBytes}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-[#ffffff] border border-[#e2dfd5] text-[#15130f] hover:border-[#684d5e]"
-              >
-                <Download className="w-3.5 h-3.5 text-[#6a665e]" />
-                Descargar .toml
-              </button>
-              <button
-                type="button"
-                onClick={() => setCriteriaDraft(DEFAULT_CRITERIA_TOML)}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-[#f3f1e8] border border-[#e2dfd5] text-[#15130f] hover:border-[#684d5e]"
-                title="Restaurar el archivo criterios_campana.toml predeterminado en el editor"
-              >
-                <RotateCcw className="w-3.5 h-3.5 text-[#6a665e]" />
-                Restaurar base
-              </button>
-              {onSaveCriteriaToml && (
-                <button
-                  type="button"
-                  disabled={!isDirty || savingCriteria}
-                  onClick={async () => {
-                    setSavingCriteria(true);
-                    try {
-                      await onSaveCriteriaToml(criteriaDraft);
-                    } finally {
-                      setSavingCriteria(false);
-                    }
-                  }}
-                  className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium bg-[#684d5e] text-white hover:bg-[#553e4c] disabled:opacity-40"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  {savingCriteria ? 'Guardando...' : 'Guardar y recalcular SHA-256'}
-                </button>
-              )}
-            </div>
-          </div>
-
-          {!liveParsed.valid && (
-            <div className="border-2 border-[#a0523a] bg-[#ffffff] p-3 text-xs flex items-start gap-2.5">
-              <AlertTriangle className="w-4 h-4 text-[#a0523a] shrink-0 mt-0.5" />
-              <div className="space-y-1">
-                <div className="font-semibold text-[#a0523a]">
-                  Criterios inválidos
-                </div>
-                <ul className="list-disc pl-4 text-[11px] text-[#15130f] space-y-0.5">
-                  {liveParsed.errors.map((err, idx) => (
-                    <li key={idx}>{err}</li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-          )}
-
-          {liveParsed.warnings.length > 0 && (
-            <div className="border border-[#d8d5cc] bg-[#ffffff] p-3 text-[11px] text-[#6a665e] space-y-0.5">
-              {liveParsed.warnings.map((w, idx) => (
-                <div key={idx}>Aviso TOML: {w}</div>
-              ))}
-            </div>
-          )}
-
-          {/* Parsed thresholds summary grid */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
-            <div className="bg-[#ffffff] border border-[#e2dfd5] p-2.5">
-              <div className="text-[10px] text-[#6a665e]">[pose]</div>
-              <div className="font-mono text-[#15130f] mt-0.5 tabular-nums">
-                rmstol {c.pose.rmstol.toFixed(1)} Å · pob ≥ {(c.pose.poblacion_minima * 100).toFixed(0)}%
-              </div>
-            </div>
-            <div className="bg-[#ffffff] border border-[#e2dfd5] p-2.5">
-              <div className="text-[10px] text-[#6a665e]">[geometria] / [sitio]</div>
-              <div className="font-mono text-[#15130f] mt-0.5 tabular-nums">
-                pesados ≥ {c.geometria.distancia_minima_pesados.toFixed(1)} Å · cat ≤ {c.sitio.distancia_maxima_catalitico.toFixed(1)} Å
-              </div>
-            </div>
-            <div className="bg-[#ffffff] border border-[#e2dfd5] p-2.5">
-              <div className="text-[10px] text-[#6a665e]">[scoring]</div>
-              <div className="font-mono text-[#15130f] mt-0.5 tabular-nums">
-                |ρ| &gt; {c.scoring.rho_tamano_alerta} · ±{c.scoring.ordenes_dG_actividad} órd. · {c.scoring.temperatura_K} K
-              </div>
-            </div>
-            <div className="bg-[#ffffff] border border-[#e2dfd5] p-2.5">
-              <div className="text-[10px] text-[#6a665e]">[protonacion] / [replicas] / [control_nulo]</div>
-              <div className="font-mono text-[#15130f] mt-0.5 tabular-nums">
-                pH {c.protonacion.pH} ({c.protonacion.pka_min}–{c.protonacion.pka_max}) · {c.replicas.estadistico} · Δ ≥ {c.control_nulo.delta_minimo.toFixed(1)}
-              </div>
-            </div>
-          </div>
-
-          {/* Editable TOML editor preserving all comments */}
-          <div className="bg-[#ffffff] border border-[#e2dfd5]">
-            <div className="px-3.5 py-2 border-b border-[#e2dfd5] bg-[#f3f1e8] flex items-center justify-between text-[11px] font-mono text-[#6a665e]">
-              <span>{file.name} {isDirty ? '· (modificado sin guardar)' : '· (sincronizado con veredicto)'}</span>
-              <span>{liveParsed.valid ? 'TOML válido' : `${liveParsed.errors.length} error(es)`}</span>
-            </div>
-            <textarea
-              value={criteriaDraft}
-              onChange={(e) => setCriteriaDraft(e.target.value)}
-              spellCheck={false}
-              rows={26}
-              className="w-full p-4 bg-[#ffffff] text-[#15130f] font-mono text-xs leading-relaxed focus:outline-none resize-y"
-              aria-label="Editor de criterios_campana.toml"
-            />
-          </div>
-        </div>
-      );
     }
 
     // 7. NOTEBOOK DOC / MARKDOWN / RAW

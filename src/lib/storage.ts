@@ -1,5 +1,41 @@
-import { Campaign, WorkspaceFile } from '../types/workspace';
+import { Campaign, FileKind, WorkspaceFile } from '../types/workspace';
 import { base64ToBytes, bytesToBase64, computeSha256 } from './provenance';
+
+/**
+ * Tipos de archivo que la app de hoy sabe mostrar. Una campaña guardada antes del
+ * recorte del issue #19 puede traer `dlg`, `pdbqt`, `box`, `pdb` o `criteria`: no
+ * hay vista ni etiqueta para ellos, así que se dejan fuera al abrirla o importarla
+ * y se le informa al usuario cuántos y cuáles fueron.
+ */
+export const KINDS_VIGENTES: ReadonlySet<FileKind> = new Set<FileKind>([
+  'smiles',
+  'mol3d',
+  'descriptors',
+  'electronic',
+  'notebook_doc',
+  'mindmap',
+  'help_manual',
+  'raw',
+]);
+
+export interface ArchivoOmitido {
+  name: string;
+  kind: string;
+}
+
+/** Separa los archivos de tipos retirados de los que la app sigue entendiendo. */
+export function filtrarArchivosDeTiposRetirados(files: WorkspaceFile[]): {
+  files: WorkspaceFile[];
+  omitidos: ArchivoOmitido[];
+} {
+  const vigentes: WorkspaceFile[] = [];
+  const omitidos: ArchivoOmitido[] = [];
+  for (const f of files) {
+    if (KINDS_VIGENTES.has(f.kind)) vigentes.push(f);
+    else omitidos.push({ name: f.name, kind: String(f.kind) });
+  }
+  return { files: vigentes, omitidos };
+}
 
 const DB_NAME = 'entorno_diseno_ligandos_db';
 const DB_VERSION = 1;
@@ -19,31 +55,40 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
-export async function loadAllCampaigns(): Promise<Campaign[]> {
+/** Campañas guardadas, más los archivos que se dejaron fuera por tener un tipo retirado. */
+export interface CampanasCargadas {
+  campaigns: Campaign[];
+  omittedFiles: ArchivoOmitido[];
+}
+
+export async function loadAllCampaigns(): Promise<CampanasCargadas> {
   try {
     const db = await openDb();
-    return await new Promise<Campaign[]>((resolve, reject) => {
+    return await new Promise<CampanasCargadas>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
       const store = tx.objectStore(STORE_NAME);
       const req = store.getAll();
       req.onsuccess = () => {
         const list = (req.result as Campaign[]) || [];
+        const omittedFiles: ArchivoOmitido[] = [];
         // Ensure bytes are proper Uint8Array instances after structured clone
-        const normalized = list.map((c) => ({
-          ...c,
-          files: (c.files || []).map((f) => ({
+        const normalized = list.map((c) => {
+          const conBytes = (c.files || []).map((f) => ({
             ...f,
             bytes: f.bytes instanceof Uint8Array ? f.bytes : new Uint8Array(f.bytes as unknown as ArrayBuffer),
-          })),
-        }));
+          }));
+          const { files, omitidos } = filtrarArchivosDeTiposRetirados(conBytes);
+          omittedFiles.push(...omitidos);
+          return { ...c, files };
+        });
         normalized.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-        resolve(normalized);
+        resolve({ campaigns: normalized, omittedFiles });
       };
       req.onerror = () => reject(req.error);
     });
   } catch (err) {
     console.warn('[storage] IndexedDB fallback:', err);
-    return [];
+    return { campaigns: [], omittedFiles: [] };
   }
 }
 
@@ -104,6 +149,7 @@ export async function importCampaignFromJson(jsonText: string): Promise<{
   campaign: Campaign;
   verifiedCount: number;
   mismatchCount: number;
+  omittedFiles: ArchivoOmitido[];
 }> {
   const parsed = JSON.parse(jsonText) as SerializedCampaign;
   if (!parsed || !Array.isArray(parsed.files)) {
@@ -113,8 +159,12 @@ export async function importCampaignFromJson(jsonText: string): Promise<{
   let verifiedCount = 0;
   let mismatchCount = 0;
 
+  const { files: vigentes, omitidos } = filtrarArchivosDeTiposRetirados(
+    parsed.files as unknown as WorkspaceFile[]
+  );
+
   const files: WorkspaceFile[] = [];
-  for (const sf of parsed.files) {
+  for (const sf of vigentes as unknown as SerializedFile[]) {
     const bytes = base64ToBytes(sf.bytesBase64);
     const recomputedHash = await computeSha256(bytes);
     const { bytesBase64: _drop, ...rest } = sf;
@@ -150,5 +200,5 @@ export async function importCampaignFromJson(jsonText: string): Promise<{
     messages: Array.isArray(parsed.messages) ? parsed.messages : [],
   };
 
-  return { campaign, verifiedCount, mismatchCount };
+  return { campaign, verifiedCount, mismatchCount, omittedFiles: omitidos };
 }

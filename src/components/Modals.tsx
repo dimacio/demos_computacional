@@ -198,18 +198,15 @@ export const ToolPromptModal: React.FC<ToolPromptModalProps> = ({
 interface PublicDbModalProps {
   open: boolean;
   onClose: () => void;
-  onFetchPdb: (pdbId: string) => Promise<void>;
   onFetchPubChem: (query: string) => Promise<void>;
 }
 
 export const PublicDbModal: React.FC<PublicDbModalProps> = ({
   open,
   onClose,
-  onFetchPdb,
   onFetchPubChem,
 }) => {
-  const [source, setSource] = useState<'pdb' | 'pubchem'>('pdb');
-  const [query, setQuery] = useState('6LU7');
+  const [query, setQuery] = useState('nirmatrelvir');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -221,8 +218,7 @@ export const PublicDbModal: React.FC<PublicDbModalProps> = ({
     setLoading(true);
     setError(null);
     try {
-      if (source === 'pdb') await onFetchPdb(query.trim());
-      else await onFetchPubChem(query.trim());
+      await onFetchPubChem(query.trim());
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error en la descarga.');
@@ -237,7 +233,7 @@ export const PublicDbModal: React.FC<PublicDbModalProps> = ({
         <div className="px-5 py-3.5 border-b border-[#e2dfd5] flex items-center justify-between">
           <div className="flex items-center gap-2 font-display text-xs text-[#15130f]">
             <Globe className="w-4 h-4 text-[#684d5e]" />
-            Base pública
+            PubChem
           </div>
           <button type="button" onClick={onClose} className="text-[#6a665e] hover:text-[#15130f]">
             <X className="w-4 h-4" />
@@ -245,48 +241,15 @@ export const PublicDbModal: React.FC<PublicDbModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
-          <div className="grid grid-cols-2 gap-1 bg-[#f3f1e8] p-1 border border-[#e2dfd5]">
-            <button
-              type="button"
-              onClick={() => {
-                setSource('pdb');
-                setQuery('6LU7');
-                setError(null);
-              }}
-              className={`py-1.5 text-xs transition-colors ${
-                source === 'pdb'
-                  ? 'bg-[#ffffff] text-[#684d5e] font-semibold border border-[#e2dfd5]'
-                  : 'text-[#6a665e] hover:text-[#15130f] border border-transparent'
-              }`}
-            >
-              RCSB PDB (Receptor)
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setSource('pubchem');
-                setQuery('nirmatrelvir');
-                setError(null);
-              }}
-              className={`py-1.5 text-xs transition-colors ${
-                source === 'pubchem'
-                  ? 'bg-[#ffffff] text-[#684d5e] font-semibold border border-[#e2dfd5]'
-                  : 'text-[#6a665e] hover:text-[#15130f] border border-transparent'
-              }`}
-            >
-              PubChem (Ligando)
-            </button>
-          </div>
-
           <div>
             <label className="block text-xs text-[#15130f] mb-1.5">
-              {source === 'pdb' ? 'Código PDB (4 caracteres)' : 'Nombre del compuesto o CID de PubChem'}
+              Nombre del compuesto o CID de PubChem
             </label>
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={source === 'pdb' ? 'ej. 6LU7, 7BQY, 1HSG' : 'ej. nirmatrelvir, ibuprofen, 2244'}
+              placeholder="ej. nirmatrelvir, ibuprofen, 2244"
               className="w-full bg-[#f3f1e8] border border-[#e2dfd5] px-3 py-2 text-xs font-mono text-[#15130f] focus:outline-none focus:border-[#684d5e]"
             />
             <p className="text-[11px] text-[#6a665e] mt-1.5">
