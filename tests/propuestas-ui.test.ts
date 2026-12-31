@@ -246,12 +246,16 @@ describe('confirmar desde la ventana', () => {
   });
 
   test('confirmar con un cambio: aceptada «modificada por el usuario»', async () => {
-    const files = await campana();
-    const p = propuestaAcetico(files);
-    const decl = construirDeclaracion({ ph: 7.4, grupos: grupos(), decisiones: { acido_carboxilico: 'desprotonado' }, ahora: DESPUES });
+    // Ronda de corrección: declarar desprotonado sobre CC(=O)O lo bloquearía S1 y
+    // ya no se guarda (tests/propuestas-correccion.test.ts); el cambio válido es
+    // sobre el acetato dibujado.
+    const files = [...(await campana()), archivo('f_acetato', 'acetato.smi', 'smiles', 'CC(=O)[O-]\tacetato\n')];
+    const p = crearPropuestaIonizacion({ files, fileId: 'f_acetato', decisions: { acido_carboxilico: 'neutro' }, motivo: 'm', ahora: AHORA });
+    const g = detectIonizableGroups('CC(=O)[O-]', 7.4, { pkaMin: 6.0, pkaMax: 10.0 });
+    const decl = construirDeclaracion({ ph: 7.4, grupos: g, decisiones: { acido_carboxilico: 'desprotonado' }, ahora: DESPUES });
     const r = confirmarDesdeVentana(p, files, decl, '', DESPUES);
     expect(r.propuesta.estado).toBe('aceptada');
-    const nota = (r.files.find((x) => x.id === 'f_acetico')!.lineageNotes ?? []).join('\n');
+    const nota = (r.files.find((x) => x.id === 'f_acetato')!.lineageNotes ?? []).join('\n');
     expect(nota).toContain('(modificada por el usuario)');
   });
 

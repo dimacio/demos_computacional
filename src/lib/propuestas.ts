@@ -532,7 +532,7 @@ const FUNCIONES_QUE_PROPONEN = new Set(['proponer_ionizacion', 'proponer_criteri
 
 /** Máximo de caracteres por campo de texto libre que manda el modelo. */
 export const TOPE_TEXTO_LIBRE = 4000;
-const CAMPOS_DE_TEXTO_LIBRE = ['motivo', 'titulo', 'queControlar', 'errorQueEvita', 'valor', 'clave'] as const;
+const CAMPOS_DE_TEXTO_LIBRE = ['motivo', 'titulo', 'queControlar', 'errorQueEvita', 'valor', 'clave', 'fileId'] as const;
 
 /**
  * Convierte la lista `[{grupo, estado}]` que manda el modelo al `Record` que
@@ -579,8 +579,18 @@ export function despacharPropuestaDelModelo(
   // Omitir es saltear el control y lo decide sólo el usuario: un campo con
   // cualquier nombre que lo sugiera invalida la propuesta, aunque lo demás valga.
   // «omis» cubre «omision»/«motivoOmision», que no contienen «omit».
+  const esDeOmitir = (k: string) => /omit|omis|bypass/i.test(k);
   for (const k of Object.keys(crudos)) {
-    if (/omit|omis|bypass/i.test(k)) problemas.push(`la IA no puede proponer omitir (campo recibido: ${k}).`);
+    if (esDeOmitir(k)) problemas.push(`la IA no puede proponer omitir (campo recibido: ${k}).`);
+  }
+  // También dentro de cada elemento de «decisiones».
+  if (Array.isArray(crudos.decisiones)) {
+    for (const item of crudos.decisiones) {
+      if (!esObjeto(item)) continue;
+      for (const k of Object.keys(item)) {
+        if (esDeOmitir(k)) problemas.push(`la IA no puede proponer omitir (campo recibido: ${k}).`);
+      }
+    }
   }
 
   // Tope por campo de texto libre: se informa cuántos caracteres llegaron y se guarda recortado.
@@ -593,6 +603,15 @@ export function despacharPropuestaDelModelo(
       );
       args[campo] = v.slice(0, TOPE_TEXTO_LIBRE);
     }
+  }
+  if (Array.isArray(args.decisiones)) {
+    args.decisiones = args.decisiones.map((item) => {
+      if (!esObjeto(item) || typeof item.grupo !== 'string' || item.grupo.length <= TOPE_TEXTO_LIBRE) return item;
+      problemas.push(
+        `el campo «grupo» trae ${item.grupo.length} caracteres y el máximo es ${TOPE_TEXTO_LIBRE}; se guardó recortado.`
+      );
+      return { ...item, grupo: item.grupo.slice(0, TOPE_TEXTO_LIBRE) };
+    });
   }
 
   const motivo = typeof args.motivo === 'string' ? args.motivo.trim() : '';

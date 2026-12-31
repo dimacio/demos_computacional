@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Sparkles, X } from 'lucide-react';
 import type { WorkspaceFile } from '../types/workspace';
 import type { EstadoPropuesta, Propuesta } from '../lib/propuestas';
@@ -37,11 +37,11 @@ interface PropuestasPanelProps {
   files: WorkspaceFile[];
   onClose: () => void;
   /** Ionización: abre la ventana de S1 completada con lo propuesto. */
-  onRevisar: (p: Propuesta) => void;
+  onRevisar: (p: Propuesta) => Promise<void> | void;
   /** Criterio o regla. La nota puede ir vacía. */
   onAceptar: (p: Propuesta, nota: string) => Promise<void> | void;
   /** Devuelve un error si no procede (p. ej. sin nota). */
-  onRechazar: (p: Propuesta, nota: string) => string | null;
+  onRechazar: (p: Propuesta, nota: string) => Promise<string | null> | string | null;
 }
 
 const FilaPropuesta: React.FC<{
@@ -53,7 +53,22 @@ const FilaPropuesta: React.FC<{
 }> = ({ p, files, onRevisar, onAceptar, onRechazar }) => {
   const [nota, setNota] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // Mientras hay una decisión en curso sobre esta propuesta, las tres acciones
+  // quedan deshabilitadas. La ref corta también un segundo clic que llegue antes
+  // de que React vuelva a dibujar la fila.
   const [ocupado, setOcupado] = useState(false);
+  const enCurso = useRef(false);
+  const decidir = async (accion: () => Promise<void> | void) => {
+    if (enCurso.current) return;
+    enCurso.current = true;
+    setOcupado(true);
+    try {
+      await accion();
+    } finally {
+      enCurso.current = false;
+      setOcupado(false);
+    }
+  };
   const acciones = accionesDisponibles(p);
   const idNota = `nota-${p.id}`;
 
@@ -134,8 +149,9 @@ const FilaPropuesta: React.FC<{
             {acciones.includes('revisar') && (
               <button
                 type="button"
-                onClick={() => onRevisar(p)}
-                className="px-3 py-1.5 text-xs font-medium bg-[#684d5e] text-white hover:bg-[#553e4c]"
+                disabled={ocupado}
+                onClick={() => void decidir(() => onRevisar(p))}
+                className="px-3 py-1.5 text-xs font-medium bg-[#684d5e] text-white hover:bg-[#553e4c] disabled:opacity-40"
               >
                 Revisar
               </button>
@@ -144,14 +160,7 @@ const FilaPropuesta: React.FC<{
               <button
                 type="button"
                 disabled={ocupado}
-                onClick={async () => {
-                  setOcupado(true);
-                  try {
-                    await onAceptar(p, nota);
-                  } finally {
-                    setOcupado(false);
-                  }
-                }}
+                onClick={() => void decidir(() => onAceptar(p, nota))}
                 className="px-3 py-1.5 text-xs font-medium bg-[#684d5e] text-white hover:bg-[#553e4c] disabled:opacity-40"
               >
                 {p.tipo === 'regla' ? 'Tomar como pedido de desarrollo' : 'Aceptar y cambiar el archivo de criterios'}
@@ -159,8 +168,13 @@ const FilaPropuesta: React.FC<{
             )}
             <button
               type="button"
-              onClick={() => setError(onRechazar(p, nota))}
-              className="px-3 py-1.5 text-xs text-[#a0523a] border border-[#a0523a] hover:bg-[#f3f1e8]"
+              disabled={ocupado}
+              onClick={() =>
+                void decidir(async () => {
+                  setError(await onRechazar(p, nota));
+                })
+              }
+              className="px-3 py-1.5 text-xs text-[#a0523a] border border-[#a0523a] hover:bg-[#f3f1e8] disabled:opacity-40"
             >
               Rechazar
             </button>

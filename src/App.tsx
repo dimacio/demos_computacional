@@ -49,7 +49,7 @@ import {
   notaS1,
   prepararRevisionIonizacion,
   rechazarDesdePanel,
-  reemplazarPropuesta,
+  aplicarDecisionACampana,
   type PedidoDePropuesta,
 } from './lib/propuestasUi';
 import { PropuestasPanel } from './components/PropuestasPanel';
@@ -646,40 +646,43 @@ export default function App() {
 
   /**
    * Guarda el resultado de una decisión del usuario sobre una propuesta: los
-   * archivos y la propuesta van juntos, en una sola actualización. Si mientras
-   * tanto la propuesta dejó de estar pendiente o el archivo tocado cambió, no se
-   * guarda nada (la decisión se tomó sobre otra versión).
+   * archivos y la propuesta van juntos, en una sola actualización. La promesa
+   * dice si se guardó, resuelta desde el actualizador (gana la primera
+   * invocación; con StrictMode la segunda da lo mismo porque
+   * `aplicarDecisionACampana` es pura). Todo aviso de «se guardó» sale de acá.
    */
   const guardarDecision = useCallback(
-    (base: WorkspaceFile[], r: { files: WorkspaceFile[]; propuesta: Propuesta }) => {
-      const tocados = r.files.filter((f) => !base.includes(f));
-      updateActiveCampaign((c) => {
-        const actual = (c.propuestas ?? []).find((x) => x.id === r.propuesta.id);
-        if (!actual || actual.estado !== 'pendiente') return c;
-        const intactos = tocados.every((t) => {
-          const antes = base.find((f) => f.id === t.id);
-          const ahora = c.files.find((f) => f.id === t.id);
-          return antes !== undefined && ahora !== undefined && ahora.sha256 === antes.sha256 && ahora.declaracionIonizacion === antes.declaracionIonizacion;
-        });
-        if (!intactos) return c;
-        return {
-          ...c,
-          files: c.files.map((f) => tocados.find((t) => t.id === f.id) ?? f),
-          propuestas: reemplazarPropuesta(c.propuestas, r.propuesta),
+    (base: WorkspaceFile[], r: { files: WorkspaceFile[]; propuesta: Propuesta }): Promise<{ guardado: boolean; motivo?: string }> =>
+      new Promise((resolve) => {
+        let resuelta = false;
+        const fin = (x: { guardado: boolean; motivo?: string }) => {
+          if (resuelta) return;
+          resuelta = true;
+          resolve(x);
         };
-      });
-    },
+        updateActiveCampaign((c) => {
+          const x = aplicarDecisionACampana(c, base, r);
+          fin({ guardado: x.guardado, motivo: x.motivo });
+          return x.campaign;
+        });
+        // Si no hay campaña activa, el actualizador no corre.
+        window.setTimeout(() => fin({ guardado: false, motivo: 'no hay campaña activa donde guardarla.' }), 5000);
+      }),
     [updateActiveCampaign]
   );
 
   const handleRevisarPropuesta = useCallback(
-    (p: Propuesta) => {
+    async (p: Propuesta) => {
       if (!activeCampaign || p.tipo !== 'ionizacion' || p.estado !== 'pendiente') return;
       const base = activeCampaign.files;
       const r = prepararRevisionIonizacion(p, base, new Date().toISOString());
       if (!r.ok) {
-        guardarDecision(base, { files: base, propuesta: r.propuesta });
-        notify(`Propuesta inválida: ${r.motivo}`);
+        const g = await guardarDecision(base, { files: base, propuesta: r.propuesta });
+        notify(
+          g.guardado
+            ? `Propuesta inválida, quedó registrada así: ${r.motivo}`
+            : `La propuesta no se pudo revisar (${r.motivo}) y no se guardó nada: ${g.motivo}`
+        );
         return;
       }
       setPedidoPropuesta(r.pedido);
@@ -688,21 +691,35 @@ export default function App() {
   );
 
   const handleConfirmarPropuesta = useCallback(
-    (decl: ProtonationDeclaration, nota?: string) => {
+    async (decl: ProtonationDeclaration, nota?: string) => {
       const pedido = pedidoPropuesta;
       setPedidoPropuesta(null);
       if (!activeCampaign || !pedido) return;
       const p = (activeCampaign.propuestas ?? []).find((x) => x.id === pedido.propuestaId);
-      if (!p || p.tipo !== 'ionizacion' || p.estado !== 'pendiente') return;
+      if (!p || p.tipo !== 'ionizacion' || p.estado !== 'pendiente') {
+        notify('No se guardó nada: la propuesta ya no está pendiente.');
+        return;
+      }
+      const omision = !decl.declared || Boolean(decl.bypassed);
       const base = activeCampaign.files;
       const r = confirmarDesdeVentana(p, base, decl, nota ?? '', new Date().toISOString());
-      guardarDecision(base, r);
+      if (r.motivo) {
+        notify(`No se guardó la declaración y la propuesta sigue pendiente: ${r.motivo}`);
+        return;
+      }
+      const g = await guardarDecision(base, r);
+      if (!g.guardado) {
+        notify(`No se guardó nada: ${g.motivo}`);
+        return;
+      }
       notify(
         r.propuesta.estado === 'aceptada'
           ? `Declaración guardada en ${p.fileName}; la propuesta quedó aceptada${r.propuesta.modificadaPorUsuario ? ' con tus cambios' : ''}. No corrió ningún cálculo.`
           : r.propuesta.estado === 'rechazada'
           ? `Omitiste la declaración: quedó la constancia en ${p.fileName} y la propuesta quedó rechazada.`
-          : `Propuesta inválida, no se guardó nada: ${r.propuesta.notaResolucion}`
+          : omision
+          ? `No se guardó la omisión; la propuesta quedó inválida: ${r.propuesta.notaResolucion}`
+          : `No se guardó la declaración; la propuesta quedó inválida: ${r.propuesta.notaResolucion}`
       );
     },
     [activeCampaign, pedidoPropuesta, guardarDecision, notify]
@@ -714,7 +731,11 @@ export default function App() {
       const base = activeCampaign.files;
       try {
         const r = await aceptarDesdePanel(p, base, nota, new Date().toISOString());
-        guardarDecision(base, r);
+        const g = await guardarDecision(base, r);
+        if (!g.guardado) {
+          notify(`No se guardó nada: ${g.motivo}`);
+          return;
+        }
         notify(
           r.propuesta.estado !== 'aceptada'
             ? `Propuesta inválida, no se aplicó: ${r.propuesta.notaResolucion}`
@@ -730,12 +751,12 @@ export default function App() {
   );
 
   const handleRechazarPropuesta = useCallback(
-    (p: Propuesta, nota: string): string | null => {
+    async (p: Propuesta, nota: string): Promise<string | null> => {
       if (!activeCampaign || p.estado !== 'pendiente') return 'La propuesta ya está resuelta.';
       const r = rechazarDesdePanel(p, nota, new Date().toISOString());
       if (!r.ok) return r.error;
-      guardarDecision(activeCampaign.files, { files: activeCampaign.files, propuesta: r.propuesta });
-      notify('Propuesta rechazada; quedó en el registro con tu nota.');
+      const g = await guardarDecision(activeCampaign.files, { files: activeCampaign.files, propuesta: r.propuesta });
+      notify(g.guardado ? 'Propuesta rechazada; quedó en el registro con tu nota.' : `No se guardó el rechazo: ${g.motivo}`);
       return null;
     },
     [activeCampaign, guardarDecision, notify]
@@ -1315,7 +1336,7 @@ export default function App() {
           setPedidoPropuesta(null);
           notify('La propuesta queda pendiente; no se declaró nada.');
         }}
-        onDeclarar={handleConfirmarPropuesta}
+        onDeclarar={(decl, nota) => void handleConfirmarPropuesta(decl, nota)}
       />
 
       <PublicDbModal
@@ -1407,7 +1428,7 @@ export default function App() {
 
       {/* Non-intrusive completion toast */}
       {toast && (
-        <div className="fixed bottom-4 right-4 z-50 flex items-center gap-2 bg-[#ffffff] border border-[#684d5e] px-3.5 py-2 text-xs text-[#15130f] shadow-md max-w-md">
+        <div data-testid="aviso" className="fixed bottom-4 right-4 z-50 flex items-center gap-2 bg-[#ffffff] border border-[#684d5e] px-3.5 py-2 text-xs text-[#15130f] shadow-md max-w-md">
           <ShieldCheck className="w-4 h-4 text-[#684d5e] shrink-0" />
           <span>{toast}</span>
         </div>

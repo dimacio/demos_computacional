@@ -6,9 +6,9 @@ Espacio de trabajo de química computacional asistido por IA, que corre en el na
 
 Combina dos diseños que ya probaron funcionar, más una parte propia (descripción acordada con Dimas el 31-dic-2026).
 
-- **De NotebookLM:** el chat trabaja sobre las fuentes de la campaña y cita de dónde sale cada número. Lo que el auditor rechaza o no puede respaldar no se cita.
+- **De NotebookLM:** el chat trabaja sobre las fuentes de la campaña. El prompt le exige citar archivo y línea de cada cifra, y la interfaz convierte esas citas en enlaces. Lo que el auditor rechaza o no puede respaldar llega al modelo con sus discrepancias, y el prompt le exige declararlas antes de citar; esto es una regla impuesta al modelo, no un bloqueo en código.
 - **De GitHub:** cada archivo tiene hash, versión y linaje. La IA propone cambios y el usuario los acepta o rechaza con una nota; queda el historial completo, incluido lo rechazado. El archivo de criterios no se borra y nada lo cambia sin confirmación del usuario.
-- **Lo propio:** controles que bloquean el cálculo. Si la ionización no está declarada o el cálculo no converge, no hay número.
+- **Lo propio:** controles que bloquean el cálculo. Si la ionización no está declarada ni omitida con constancia, o el cálculo no converge, no hay número.
 
 La primera versión la generó el app builder de Google AI Studio a partir de una especificación. El primer commit de este repositorio es esa exportación, sin tocar.
 
