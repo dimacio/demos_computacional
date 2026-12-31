@@ -22,6 +22,8 @@ export const KINDS_VIGENTES: ReadonlySet<FileKind> = new Set<FileKind>([
   'mindmap',
   'help_manual',
   'criteria',
+  'experiment',
+  'method',
   'raw',
 ]);
 

@@ -1,3 +1,4 @@
+import { leerExperimento, leerMetodo, ErrorDeFormato } from './experimentos/formato';
 import { AuditReport, FileKind, ProvenanceNumber, Verdict, WorkspaceFile } from '../types/workspace';
 import { buildHelpPlainTextForRag } from '../data/helpManual';
 import { parseCriteriaToml } from './criteria';
@@ -183,6 +184,25 @@ export function auditFileContent(name: string, kind: FileKind, bytes: Uint8Array
       findings,
       discrepancies,
     };
+  }
+
+  // Experimento o método: se leen con el lector estricto; un error de formato
+  // lo rechaza y su mensaje (archivo, clave, qué se esperaba) viaja como discrepancia.
+  if (kind === 'experiment' || kind === 'method') {
+    try {
+      if (kind === 'experiment') {
+        const e = leerExperimento(text, name);
+        findings.push(`Experimento TOML (formato ${e.formato}): ${e.pasos.length} paso(s) sobre ${e.muestra.nombre}.`);
+      } else {
+        const m = leerMetodo(text, name);
+        findings.push(`Método TOML (formato ${m.formato}): ${m.pasos.length} paso(s) para muestras ${m.tipoMuestra.join(' o ')}.`);
+      }
+    } catch (e) {
+      if (!(e instanceof ErrorDeFormato)) throw e;
+      discrepancies.push(e.message);
+      return { verdict: 'rechaza', findings, discrepancies };
+    }
+    return { verdict: 'acepta', findings, discrepancies };
   }
 
   // Archivo de criterios de la campaña (harness): se valida con el mismo parser

@@ -11,6 +11,8 @@ export type FileKind =
   | 'mindmap'
   | 'help_manual'
   | 'criteria'
+  | 'experiment'
+  | 'method'
   | 'raw';
 
 export interface FileOrigin {
