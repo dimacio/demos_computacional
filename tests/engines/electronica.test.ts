@@ -85,3 +85,12 @@ describe('electronicPropertiesFromXtb', () => {
     expect(electronicPropertiesFromXtb({ ...base, charge: -1 }, { smiles: 'x', atomicNumbers: [6, 6, 8, 8, 1, 1, 1] }).nElectrons).toBe(32);
   });
 });
+
+describe('computeElectronicProperties en una molécula tipo fármaco (#11)', () => {
+  // Sólo prueba que la herramienta corre de punta a punta; el motor xTB ya está
+  // validado contra tblite en geometrías de referencia.
+  test('paracetamol resuelve con converged: true', async () => {
+    const el = await computeElectronicProperties('CC(=O)Nc1ccc(O)cc1');
+    expect(el.converged).toBe(true);
+  }, 120000);
+});

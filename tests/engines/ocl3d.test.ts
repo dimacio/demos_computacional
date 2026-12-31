@@ -221,3 +221,34 @@ function coordsDe(molfile: string): number[] {
   for (let i = 0; i < m.getAllAtoms(); i++) out.push(m.getAtomX(i), m.getAtomY(i), m.getAtomZ(i));
   return out;
 }
+
+// Moléculas tipo fármaco: antes de #11 la minimización por tramos de 50 no
+// acumulaba y todas se informaban como no convergidas.
+//   ibuprofeno  CHEMBL521
+//   paracetamol SMILES del plan de la Tarea 3
+//   efavirenz   CHEMBL223228
+// Tolerancia del viaje de ida y vuelta: 1e-3 kcal/mol. El molfile guarda las
+// coordenadas con 4 decimales, así que releer la geometría minimizada perturba
+// la energía un poco; si la segunda minimización partiera de la geometría de
+// entrada y no de la minimizada, la diferencia sería de varios kcal/mol.
+const FARMACOS: Array<[string, string]> = [
+  ['ibuprofeno', 'CC(C)Cc1ccc(C(C)C(=O)O)cc1'],
+  ['paracetamol', 'CC(=O)Nc1ccc(O)cc1'],
+  ['efavirenz', 'O=C1Nc2ccc(Cl)cc2[C@@](C#CC2CC2)(C(F)(F)F)O1'],
+];
+const TOL_IDA_Y_VUELTA = 1e-3;
+
+describe('minimizeMmff94 en moléculas tipo fármaco (#11)', () => {
+  for (const [nombre, smiles] of FARMACOS) {
+    for (const seed of [42, 1, 7]) {
+      test(`${nombre}, semilla ${seed}: converge, baja la energía y devuelve la geometría minimizada`, () => {
+        const r1 = minimizeMmff94(generateConformer(smiles, seed).molfile);
+        expect(r1.converged).toBe(true);
+        expect(r1.finalEnergy).toBeLessThan(r1.initialEnergy);
+        const r2 = minimizeMmff94(r1.geometry.molfile);
+        expect(r2.converged).toBe(true);
+        expect(Math.abs(r2.initialEnergy - r1.finalEnergy)).toBeLessThanOrEqual(TOL_IDA_Y_VUELTA);
+      });
+    }
+  }
+});
