@@ -22,6 +22,15 @@ import { XTB_METHOD, gfn2SinglePoint } from '../../src/engines/xtb';
 // parámetros o unidades mal convertidas, no ruido numérico.
 const TOL_ENERGIA_EH = 1e-5;
 const TOL_ORBITAL_EV = 0.01;
+// Momento dipolar, declarado ANTES de correr: 0,01 D. Mismo método y misma
+// geometría; las únicas diferencias son la convergencia del SCF y que el
+// adaptador reconstruye el dipolo a partir de cargas más dipolos atómicos.
+// 0,01 D está dos órdenes por encima del ruido de convergencia esperado y muy
+// por debajo de cualquier diferencia químicamente significativa.
+// Fuente: tblite 0.8.0 en xtb-referencia.json (`dipoleDebye`, norma del vector
+// `dipoleAu`); el factor u.a.→D (2,5417464506) es el de ASE 3.30.0, registrado
+// en el mismo JSON (`conversions.debye_per_au_dipole`).
+const TOL_DIPOLO_D = 0.01;
 
 const DIR = join(__dirname, '..', 'fixtures');
 
@@ -31,6 +40,7 @@ type SistemaRef = {
   energyHartree: number;
   homoEv: number;
   lumoEv: number;
+  dipoleDebye: number;
   file: string;
 };
 const referencia = JSON.parse(readFileSync(join(DIR, 'xtb-referencia.json'), 'utf8')) as {
@@ -75,6 +85,7 @@ describe('GFN2-xTB (occjs) contra tblite nativo', () => {
       expect(Math.abs(r.energyHartree - ref.energyHartree)).toBeLessThanOrEqual(TOL_ENERGIA_EH);
       expect(Math.abs(r.homoEv - ref.homoEv)).toBeLessThanOrEqual(TOL_ORBITAL_EV);
       expect(Math.abs(r.lumoEv - ref.lumoEv)).toBeLessThanOrEqual(TOL_ORBITAL_EV);
+      expect(Math.abs(r.dipoleDebye - ref.dipoleDebye)).toBeLessThanOrEqual(TOL_DIPOLO_D);
       expect(r.gapEv).toBeCloseTo(r.lumoEv - r.homoEv, 10);
       expect(r.iterations).toBeGreaterThan(0);
       expect(r.method).toBe('GFN2-xTB (occjs 0.9.7)');
@@ -91,11 +102,13 @@ describe('GFN2-xTB: carga, casos límite y tamaño', () => {
     expect(r.converged).toBe(true);
   }, 120_000);
 
-  test('la carga cambia el resultado: el acetato con carga 0 forzada no da la misma energía', async () => {
+  test('acetato con la carga forzada a 0 queda con número impar de electrones y se rechaza', async () => {
     const g = minimizeMmff94(generateConformer('CC(=O)[O-]', 1).molfile).geometry;
+    // Acetato CH3COO-, fórmula C2H3O2: electrones neutros = 6·2 + 1·3 + 8·2 = 31.
+    // Con carga -1 son 32 (par: se calcula); con carga 0 forzada son 31 (impar):
+    // una capa cerrada no los admite y falla con causa clara.
+    expect(g.atomicNumbers.reduce((s, z) => s + z, 0)).toBe(31);
     const conCarga = await gfn2SinglePoint(g);
-    // 4 H + 2 C + 2 O = 4+12+16 = 32 electrones neutros pares; con -1 son 33 impares.
-    // Un número impar de electrones no se calcula con capa cerrada: falla con causa clara.
     expect(conCarga.charge).toBe(-1);
     await expect(gfn2SinglePoint({ ...g, formalCharge: 0 })).rejects.toBeInstanceOf(EngineError);
   }, 120_000);
