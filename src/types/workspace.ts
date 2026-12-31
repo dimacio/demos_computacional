@@ -372,4 +372,6 @@ export interface ToolDefinition {
   executionMode: 'local_browser' | 'ai_agent' | 'hybrid_design' | 'external_orchestration';
   defaultPrompt: string;
   outputHint: string;
+  /** Si está, la herramienta está deshabilitada y este es el motivo (se muestra, no se ejecuta). */
+  disabledReason?: string;
 }

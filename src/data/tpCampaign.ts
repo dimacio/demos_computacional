@@ -1,3 +1,4 @@
+import { DOCKING_DESHABILITADO_MOTIVO } from '../lib/herramientas';
 import {
   Campaign,
   DockingBox,
@@ -812,6 +813,7 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     defaultPrompt:
       'Ejecutar docking molecular del ligando preparado contra el receptor dentro de la caja seleccionada, registrando centro y dimensiones de caja en la cabecera del archivo .dlg resultante.',
     outputHint: 'docking_*.dlg',
+    disabledReason: DOCKING_DESHABILITADO_MOTIVO,
   },
   {
     id: 'rank_ligands',

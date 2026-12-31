@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { TOOL_CATALOG } from '../data/tpCampaign';
 import { PDBQT_CHARGE_MODEL, PDBQT_CHARGE_MODEL_DESCRIPCION } from '../engines/obabel';
+import { herramientasOfrecidas } from '../lib/herramientas';
 import { ToolCategory, ToolDefinition, WorkspaceFile } from '../types/workspace';
 import { ToolRunPayload } from './Modals';
 import {
@@ -46,7 +47,10 @@ export const ToolsPanel: React.FC<ToolsPanelProps> = ({
   const [exhaustiveness, setExhaustiveness] = useState(8);
   const [useRawRmsdTable, setUseRawRmsdTable] = useState(false);
 
-  const tools = useMemo(() => TOOL_CATALOG.filter((t) => t.category === category), [category]);
+  const tools = useMemo(
+    () => herramientasOfrecidas(TOOL_CATALOG).filter((t) => t.category === category),
+    [category]
+  );
 
   const ligandCandidates = useMemo(
     () => files.filter((f) => ['smiles', 'mol3d', 'pdbqt'].includes(f.kind)),

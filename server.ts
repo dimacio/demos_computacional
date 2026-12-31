@@ -94,20 +94,6 @@ const CHEMISTRY_TOOLS = [
   },
   {
     type: 'function' as const,
-    name: 'run_docking',
-    description: 'Ejecuta docking molecular (scoring tipo Vina) de un ligando contra un receptor dentro de una caja definida y genera un archivo .dlg.',
-    parameters: {
-      type: 'object',
-      properties: {
-        ligandFileId: { type: 'string', description: 'ID del archivo de ligando (PDBQT, MOL o SMILES).' },
-        receptorFileId: { type: 'string', description: 'ID del archivo del receptor PDB.' },
-        boxFileId: { type: 'string', description: 'ID del archivo de definición de caja de docking.' },
-      },
-      required: ['ligandFileId', 'receptorFileId', 'boxFileId'],
-    },
-  },
-  {
-    type: 'function' as const,
     name: 'run_read_results',
     description: 'Analiza un archivo .dlg generando clusters por RMSD, poblaciones y pose elegida.',
     parameters: {
@@ -342,7 +328,8 @@ REGLAS INQUEBRANTABLES DE PROCEDENCIA, LOS 9 INTERLOCKS Y RIGOR CIENTÍFICO:
    - I8 (Réplicas): Si un archivo tiene POLÍTICA DE CITA: BLOQUEADO, TIENES PROHIBIDO citar números suyos: indica qué campos faltan (n, estadístico, longitud en ns). Si n = 1, aclara que es muestra de tamaño uno.
    - I2 / I4: Si un archivo tiene auditoría "rechaza" o control positivo "ΔG incoherente con la actividad conocida" (> 2 órdenes de magnitud), TIENES PROHIBIDO citar sus cifras sin declarar primero la falla.
    - I6 (Sesgo de tamaño): Si |ρ| > 0,5, advierte "el ranking está dominado por el tamaño; ordenar por LE" y reporta LE = ΔG / HA.
-6. Idioma: Español académico claro y conciso (estilo cátedra de Química Medicinal, voseo o trato técnico natural). Responde directo al grano, con precisión estructural (residuos, distancias, interacciones, grupos funcionales).
+6. DOCKING DESHABILITADO: la herramienta de docking está deshabilitada en esta app (el motor no es AutoDock Vina; issue #16). NO ofrezcas correr docking ni generes energías de docking nuevas: si te lo piden, decí que está deshabilitado. Sí podés leer y analizar archivos .dlg que ya existen con las demás herramientas.
+7. Idioma: Español académico claro y conciso (estilo cátedra de Química Medicinal, voseo o trato técnico natural). Responde directo al grano, con precisión estructural (residuos, distancias, interacciones, grupos funcionales).
 
 ${interlocksBlock ? interlocksBlock + '\n\n' : ''}ARCHIVOS SELECCIONADOS ACTUALMENTE POR EL USUARIO (${selectedFiles.length}):
 ${fileContext}`;

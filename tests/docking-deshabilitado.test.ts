@@ -40,7 +40,7 @@ describe('docking deshabilitado: modelo de chat (server.ts, leído como texto)',
   });
 
   test('el prompt de sistema dice que el docking está deshabilitado', () => {
-    expect(servidor).toMatch(/docking (está|esta) deshabilitado/i);
+    expect(servidor).toMatch(/docking está deshabilitada/i);
   });
 
   test('App.tsx ya no mapea run_docking a una herramienta', () => {
