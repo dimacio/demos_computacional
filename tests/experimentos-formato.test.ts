@@ -511,8 +511,8 @@ describe('auditoría y contexto', () => {
     const malo = EXPERIMENTO_A_MANO.replace('formato = 1', 'formato = 2');
     const r = auditFileContent('x.experimento.toml', 'experiment', textToBytes(malo));
     expect(r.verdict).toBe('rechaza');
-    const e = errorDe(() => leerExperimento(malo, 'x.experimento.toml'));
-    expect(r.discrepancies).toEqual([e.message]);
+    // Texto escrito a mano: archivo, clave y lo esperado, tal como lo ve el usuario.
+    expect(r.discrepancies).toEqual(['x.experimento.toml: clave «formato»: se esperaba formato = 1 (este archivo trae 2).']);
   });
 
   test('auditFileContent: lo mismo para un método', () => {
@@ -558,5 +558,58 @@ describe('licencias', () => {
     // ['', componente, versión, licencia, para qué, cómo se distribuye, '']
     expect(celdas[2]).toContain(pkg.version);
     expect(celdas[3]).toBe(pkg.license);
+  });
+});
+
+describe('ionización obligatoria y números finitos', () => {
+  const sinIon = (herr: string) => {
+    const t = EXPERIMENTO_A_MANO.replace(/\[pasos\.ionizacion\]\nestado = "sin_grupos"\nph = 7\.4\ncargaEstructura = 0\ncargaUsada = 0\n\n/, '');
+    expect(t).not.toBe(EXPERIMENTO_A_MANO);
+    return t.replace(/herramienta = "geometry_3d"/, `herramienta = "${herr}"`);
+  };
+
+  test.each(['geometry_3d', 'minimize', 'electronic'])('paso ok de %s sin `ionizacion` → error que nombra la clave', (herr) => {
+    afirmarError(() => leerExperimento(sinIon(herr), 'x.toml'), 'pasos[1].ionizacion');
+  });
+
+  test('paso bloqueado sin `ionizacion` se lee (el bloqueo S1 puede no tener registro)', () => {
+    const t = EXPERIMENTO_A_MANO.replace(/\[pasos\.ionizacion\][^]*?\n\n/, '')
+      .replace(/\[pasos\.salida\]\nnombre = "etanol_conf3d\.mol"\nsha256 = "c+"\n\n\[pasos\.salida\.valores\]\nmmff94Energy = 12\.5\n\n/, '')
+      .replace('estado = "ok"\nfecha = "2026-12-31T10:01', 'estado = "bloqueado"\nfecha = "2026-12-31T10:01');
+    const e = leerExperimento(t.split('# Paso 2')[0], 'x.toml');
+    expect(e.pasos[0].estado).toBe('bloqueado');
+    expect(e.pasos[0].ionizacion).toBeUndefined();
+  });
+
+  test.each([
+    ['valor de salida', 'mmff94Energy = 12.5', 'mmff94Energy = nan', 'pasos[1].salida.valores.mmff94Energy'],
+    ['valor de salida infinito', 'mmff94Energy = 12.5', 'mmff94Energy = inf', 'pasos[1].salida.valores.mmff94Energy'],
+    ['ph', 'ph = 7.4', 'ph = -inf', 'pasos[1].ionizacion.ph'],
+  ])('lectura: %s no finito → error', (_n, de, a, clave) => {
+    afirmarError(() => leerExperimento(EXPERIMENTO_A_MANO.replace(de, a), 'x.toml'), clave);
+  });
+
+  test('lectura: valor no finito en una comparación → error', () => {
+    const conComp = EXPERIMENTO_A_MANO.replace(
+      '[pasos.salida.valores]\nmmff94Energy = 12.5\n',
+      '[pasos.salida.valores]\nmmff94Energy = 12.5\n\n[[pasos.comparacion]]\nclave = "mmff94Energy"\noriginal = 12.5\nnuevo = nan\nidentico = false\n'
+    );
+    afirmarError(() => leerExperimento(conComp, 'x.toml'), 'pasos[1].comparacion[1].nuevo');
+  });
+
+  test('escritura: NaN e Infinity en valores, comparación y ph → ErrorDeFormato', () => {
+    const clon = (): Experimento => JSON.parse(JSON.stringify(experimentoCompleto));
+    const a = clon();
+    a.pasos[0].salida!.valores.homoEv = Number.NaN;
+    expect(() => serializarExperimento(a)).toThrow(ErrorDeFormato);
+    const b = clon();
+    b.pasos[0].comparacion![0].nuevo = Number.POSITIVE_INFINITY;
+    expect(() => serializarExperimento(b)).toThrow(ErrorDeFormato);
+    const c = clon();
+    c.pasos[0].ionizacion!.ph = Number.NEGATIVE_INFINITY;
+    expect(() => serializarExperimento(c)).toThrow(ErrorDeFormato);
+    const d = clon();
+    d.pasos[0].ionizacion!.declaracion!.ph = Number.NaN;
+    expect(() => serializarExperimento(d)).toThrow(ErrorDeFormato);
   });
 });

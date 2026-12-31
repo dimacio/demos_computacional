@@ -114,7 +114,7 @@ class Lector {
 
   numero(o: Obj, k: string, ruta: string): number {
     const v = o[k];
-    if (typeof v !== 'number') this.falla(`${ruta ? ruta + '.' : ''}${k}`, 'un número');
+    if (typeof v !== 'number' || !Number.isFinite(v)) this.falla(`${ruta ? ruta + '.' : ''}${k}`, 'un número finito');
     return v;
   }
 
@@ -283,6 +283,9 @@ class Lector {
     } else {
       if (!('entradaArchivo' in o)) this.falla(`${ruta}.entradaArchivo`, 'la clave, que falta (el paso se corrió o se bloqueó)');
       res.entradaArchivo = this.archivoRef(o.entradaArchivo, `${ruta}.entradaArchivo`);
+    }
+    if (estado === 'ok' && res.herramienta !== 'descriptors' && !('ionizacion' in o)) {
+      this.falla(`${ruta}.ionizacion`, 'la clave, que falta (un paso ok de geometry_3d, minimize o electronic registra la ionización)');
     }
     if ('ionizacion' in o) {
       if (res.herramienta === 'descriptors' || estado === 'no_corrido') {
@@ -468,7 +471,29 @@ function pasoRegistradoPlano(p: PasoRegistrado): Obj {
   return o;
 }
 
+function exigirFinito(valor: number, archivo: string, clave: string): void {
+  if (!Number.isFinite(valor)) throw new ErrorDeFormato(archivo, clave, `un número finito (llegó ${String(valor)})`);
+}
+
+// TOML sabe escribir nan e inf, pero un experimento con un valor no finito no
+// se puede comparar ni repetir: se rechaza al escribir, igual que al leer.
+function exigirNumerosFinitos(e: Experimento): void {
+  e.pasos.forEach((p, i) => {
+    const r = `pasos[${i + 1}]`;
+    for (const [k, v] of Object.entries(p.salida?.valores ?? {})) exigirFinito(v, 'experimento', `${r}.salida.valores.${k}`);
+    (p.comparacion ?? []).forEach((c, j) => {
+      exigirFinito(c.original, 'experimento', `${r}.comparacion[${j + 1}].original`);
+      exigirFinito(c.nuevo, 'experimento', `${r}.comparacion[${j + 1}].nuevo`);
+    });
+    if (p.ionizacion) {
+      exigirFinito(p.ionizacion.ph, 'experimento', `${r}.ionizacion.ph`);
+      if (p.ionizacion.declaracion) exigirFinito(p.ionizacion.declaracion.ph, 'experimento', `${r}.ionizacion.declaracion.ph`);
+    }
+  });
+}
+
 export function serializarExperimento(e: Experimento): string {
+  exigirNumerosFinitos(e);
   const o: Obj = { formato: e.formato, creado: e.creado, muestra: { ...ref(e.muestra), tipo: e.muestra.tipo } };
   o.origen =
     e.origen.tipo === 'suelto'

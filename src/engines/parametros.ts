@@ -16,11 +16,15 @@ export const PARAMETROS_POR_DEFECTO: ParametrosPaso = { semilla: 42, max_iteraci
 /**
  * Parámetros efectivos: los pedidos encima de los de por defecto. Una clave
  * con valor `undefined` cuenta como no pedida; cualquier otro valor que no sea
- * un entero positivo es un error (nunca se cae en un valor por defecto en silencio).
+ * un entero positivo es un error, y una clave que no sea `semilla` ni
+ * `max_iteraciones` también (nunca se cae en un valor por defecto en silencio).
  */
 export function parametrosEfectivos(pedidos?: Partial<ParametrosPaso>): ParametrosPaso {
   const efectivos: ParametrosPaso = { ...PARAMETROS_POR_DEFECTO };
   for (const [clave, valor] of Object.entries(pedidos ?? {})) {
+    if (clave !== 'semilla' && clave !== 'max_iteraciones') {
+      throw new Error(`Parámetro «${clave}» desconocido: los parámetros de un paso son semilla y max_iteraciones.`);
+    }
     if (valor === undefined) continue;
     if (typeof valor !== 'number' || !Number.isSafeInteger(valor) || valor <= 0) {
       throw new Error(`Parámetro «${clave}» inválido: se esperaba un entero positivo y llegó ${String(valor)}.`);

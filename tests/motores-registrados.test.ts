@@ -88,6 +88,11 @@ describe('motor y parámetros en cada salida', () => {
     expect(() => parametrosEfectivos({ [clave]: valor })).toThrow(new RegExp(`${clave}.*entero positivo`));
   });
 
+  test('parametrosEfectivos rechaza una clave desconocida nombrándola', () => {
+    expect(() => parametrosEfectivos({ temperatura: 3 } as never)).toThrow(/temperatura/);
+    expect(() => parametrosEfectivos({ semilla: 7, ruido: 1 } as never)).toThrow(/ruido/);
+  });
+
   test('minimización registra el motor y los parámetros efectivos', () => {
     const res = minimizarGeometria('CCO\tetanol\n', 'smiles', 'm', 'etanol.smi', { files });
     expect(res.motores).toEqual([MOTORES.openchemlib]);
