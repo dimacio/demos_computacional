@@ -96,7 +96,7 @@ export function normalizarCampanaCargada(campaign: Campaign): {
     campaign.files ?? [],
     campaign.archivosRetirados ?? []
   );
-  const normalizada: Campaign = { ...campaign, files };
+  const normalizada: Campaign = { ...campaign, files, propuestas: campaign.propuestas ?? [] };
   if (retirados.length > 0) normalizada.archivosRetirados = retirados;
   else delete normalizada.archivosRetirados;
   return { campaign: normalizada, omitidos };
@@ -363,6 +363,7 @@ export async function importCampaignFromJson(jsonText: string): Promise<{
     updatedAt: new Date().toISOString(),
     files,
     messages: Array.isArray(parsed.messages) ? parsed.messages : [],
+    propuestas: Array.isArray(parsed.propuestas) ? parsed.propuestas : [],
     ...(retirados.length > 0 ? { archivosRetirados: retirados } : {}),
   });
 

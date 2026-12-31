@@ -110,7 +110,7 @@ export function suggestStateAtPh(
   return ph > approxPka ? 'desprotonado' : 'neutro';
 }
 
-const TIPOS_BASE: ReadonlySet<IonizableGroupType> = new Set<IonizableGroupType>([
+export const TIPOS_BASE: ReadonlySet<IonizableGroupType> = new Set<IonizableGroupType>([
   'amina_primaria',
   'amina_secundaria',
   'amina_terciaria',
