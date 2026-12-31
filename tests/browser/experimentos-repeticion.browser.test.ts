@@ -51,7 +51,7 @@ test('etanol: geometría 3D, minimizar y energías electrónicas se graban y se 
     const salida = await archivo(`f_${h}`, r.archivo.nombre, r.archivo.kind, new TextDecoder().decode(r.archivo.bytes));
     salida.origin = { type: 'generated', toolId: h, toolLabel: h, parentFileIds: [entrada.id] };
     campana = await registrarPaso({ files: [...campana.files, salida], experimentosEscritos: campana.experimentosEscritos }, entrada, r.registro, AHORA);
-    // `electronic` toma el SMILES de la muestra; los otros dos encadenan por la salida del paso anterior.
+    // los tres encadenan por la salida del paso anterior: `electronic` recibe el .mol minimizado y lee de él su SMILES (arma su propia geometría).
     if (h !== 'electronic') entrada = campana.files.find((f) => f.id === salida.id)!;
   }
   const original = campana.files.find((f) => f.kind === 'experiment')!;

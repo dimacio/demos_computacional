@@ -6,7 +6,7 @@ Medición, no test. Sirve para saber qué da hoy una repetición de tres pasos c
 
 | Qué | Valor |
 |---|---|
-| Fecha y hora de la corrida que se vuelca acá (UTC) | 2026-12-31T22:35:24Z |
+| Corrida de la que sale la tabla (UTC) | 2026-12-31T22:43:31Z (una corrida del test, con el original y tres repeticiones). Se hicieron dos corridas más, cada una en una página nueva, a las 22:43:35Z y a las 22:43:38Z; no están en la tabla y dieron los mismos valores. En total, tres corridas del test, de las cuales la primera es la de la tabla |
 | Commit del código medido | `4d097ea3cf962c4640b5461c0ed81e878722e0d4` (rama `metodos-experimentos`, último commit de la tarea 6). La medición se hizo con los archivos de la tarea 7 todavía sin commitear; ninguno de ellos cambia lógica de `src/lib/` ni de `src/engines/` (sólo textos del manual y dos comentarios), y el commit que agrega este documento es el siguiente en la rama |
 | Motor de geometría y descriptores | `openchemlib` 9.26.0 (de `MOTORES`, leído de `node_modules`) |
 | Motor electrónico | `@peterspackman/occjs` 0.9.7 (GFN2-xTB; de `MOTORES`) |
@@ -53,7 +53,14 @@ Las tres repeticiones se compararon contra el mismo original. «Idéntico» es i
 ## Lo que esta medición no dice
 
 - **Los números que se comparan ya vienen redondeados por la app antes de grabarse**: `mmff94Energy` a 2 decimales, las energías de `minimize` y `rmsdShift` a 3, `energyHartree` a 8, HOMO, LUMO, gap, dureza y potencial químico a 4 y el dipolo a 3 (`src/lib/chemistry.ts`). Una diferencia por debajo de ese redondeo no se vería en la tabla.
-- **Los archivos de salida no son idénticos byte a byte, y se sabe por qué.** Los SHA-256 de las salidas de cada repetición difieren de los del original. Se comparó el texto de las nueve salidas de las repeticiones (tres `.mol` de geometría, tres `.mol` minimizados y tres `.json` electrónicos) con el de las del original, línea por línea: tras reemplazar las marcas de fecha (la línea «Generado con OpenChemLib (…)» lleva la hora real de cada corrida, y el bloque del harness lleva la fecha que se le pasó a cada paso) y los sufijos `_repN` del nombre, los nueve textos son idénticos al original, coordenadas incluidas (cuatro decimales). Es decir: lo único que cambia entre corridas es la fecha y el nombre.
+- **Los archivos de salida no son idénticos byte a byte, y se sabe por qué.** Los SHA-256 de las salidas de cada repetición difieren de los del original. Se comparó el texto de las nueve salidas de las repeticiones (tres `.mol` de geometría, tres `.mol` minimizados y tres `.json` electrónicos) con el de las del original: tras reemplazar las marcas de fecha ISO por `<FECHA>` (la línea «Generado con OpenChemLib (…)» lleva la hora real de cada corrida, y el bloque del harness lleva la fecha que se le pasó a cada paso) y sacar el sufijo `_repN`, los nueve textos son iguales a los del original, coordenadas incluidas (cuatro decimales). Es decir: lo único que cambia entre corridas es la fecha y el nombre. Se reproduce con `node docs/validacion/comparar-salidas.mjs .vitest/medicion-repeticion.json` después de correr el comando de arriba; la salida de la corrida de la tabla fue:
+
+```
+salidas comparadas: 9; distintas tras normalizar: 0
+valores comparados por la app: 60; no idénticos: 0
+```
+
+  (el script imprime además una línea por salida; las tres corridas dieron lo mismo).
 - **Es una sola molécula chica (9 átomos con hidrógenos) y un solo navegador.** No dice nada de moléculas más grandes, de otros navegadores ni de otra versión de `occjs` u `openchemlib`; la pregunta del diseño («no se sabe si GFN2-xTB en el navegador da resultados idénticos bit a bit entre corridas») queda respondida sólo para este caso y a la precisión de redondeo de arriba.
-- **Las tres repeticiones corrieron en la misma página, una después de otra.** Para ver si algo cambiaba entre cargas de página se corrió el test completo tres veces más, cada una en una página nueva (22:35:16, 22:35:20 y 22:35:24 UTC); los valores de las tres corridas fueron los mismos que los de esta tabla, con el mismo navegador.
+- **Las tres repeticiones de la tabla corrieron en la misma página, una después de otra.** Las otras dos corridas (páginas nuevas, 22:43:35Z y 22:43:38Z) dieron los mismos valores y el mismo navegador.
 - **Una repetición idéntica no prueba que el valor sea correcto**, sólo que el programa calcula lo mismo con las mismas condiciones. La validación de los motores contra referencias externas está en `tests/engines/` y en el README.

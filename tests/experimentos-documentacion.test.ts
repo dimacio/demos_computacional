@@ -4,8 +4,9 @@ import { describe, expect, test } from 'vitest';
 import { HELP_TOPICS, buildHelpPlainTextForRag } from '../src/data/helpManual';
 
 // Lo que el manual y el README dicen de experimentos y métodos. Cada frase exigida
-// acá se contrastó antes contra el código que la hace cierta (la lista está en el
-// informe de la tarea 7); este test sólo impide que desaparezca o se contradiga.
+// acá se contrastó antes contra el código que la hace cierta (diseño y plan de
+// `docs/superpowers/`, y los archivos de `src/lib/experimentos/`); este test sólo
+// impide que desaparezca o se contradiga.
 // El texto del manual sale de la misma función que lee el chat (RAG).
 
 const RAIZ = join(import.meta.dirname, '..');
@@ -36,7 +37,7 @@ describe('manual: experimentos y métodos', () => {
     const t = temaExperimentos();
     expect(t).toMatch(/no usa ninguna tolerancia/);
     expect(t).toMatch(/los dos valores/);
-    expect(t).toMatch(/falta de un lado cuenta como «difiere» y se muestra como «ausente»/);
+    expect(t).toMatch(/falta de un lado cuenta como «difiere» y se muestra «ausente»/);
   });
 
   test('(b) R1 compara criterios, motores con versión, muestra y la declaración de ionización, no su fecha, y el origen', () => {
@@ -112,5 +113,52 @@ describe('README: experimentos y métodos', () => {
   test('distingue lo que impone el código de lo que se le exige al modelo', () => {
     const r = plano(readme);
     expect(r).toMatch(/lo impone el código/);
+  });
+});
+
+// Ronda 1 de correcciones: cada frase se acotó a lo que el código hace de verdad.
+describe('alcance exacto de lo que se afirma', () => {
+  const manual = () => temaExperimentos();
+  const rd = plano(readme);
+
+  test('I1: la comparación existe sólo para pasos que corrieron con números de los dos lados; un paso detenido muestra «—» y no cuenta', () => {
+    for (const t of [manual(), rd]) {
+      expect(t).toMatch(/sólo existe para los pasos que corrieron con números de los dos lados/);
+      expect(t).toMatch(/un paso detenido o bloqueado muestra «—», sin comparación y sin contarse/i);
+      expect(t).not.toMatch(/la repetición no lo produjo/);
+    }
+    expect(manual()).toMatch(/dentro de un paso comparado, un valor que falta de un lado cuenta como «difiere» y se muestra «ausente»/);
+    expect(rd).toMatch(/dentro de un paso comparado, un valor que falta de un lado cuenta como «difiere» y se muestra «ausente»/);
+  });
+
+  test('I2: «idéntico» es a la precisión con que la app guarda cada valor', () => {
+    for (const t of [manual(), rd]) {
+      expect(t).toMatch(/«idéntico» quiere decir idéntico a la precisión con que la app guarda cada valor \(redondeado a entre 2 y 8 decimales según la clave\)/i);
+      expect(t).toMatch(/una diferencia menor no se ve/);
+    }
+  });
+
+  test('M1: la frase de los bytes restaurados dice cuándo vale', () => {
+    expect(manual()).toMatch(/si el archivo conserva origen «generado», por ejemplo editando el JSON de la campaña exportada; un archivo vuelto a subir figura como subido y no cuenta/);
+    expect(rd).toMatch(/si el archivo conserva origen «generado», por ejemplo editando el JSON de la campaña exportada; un archivo vuelto a subir figura como subido y no cuenta/);
+  });
+
+  test('M2: si grabar un paso falla, el cálculo se hace, el paso no queda en el experimento y hay un AVISO', () => {
+    expect(manual()).toMatch(/Si no se puede grabar un paso, el cálculo se hizo igual, el paso no queda en el experimento y la app muestra un «AVISO»/);
+  });
+
+  test('M3: la ventana de S1 se abre una vez por intento', () => {
+    expect(manual()).toMatch(/una vez por intento de aplicar/);
+    expect(manual()).not.toMatch(/de siempre, una vez, antes/);
+  });
+
+  test('R1: ionización sólo si algún paso la registró (contra el primero) y qué es «motor sin registrar»', () => {
+    expect(manual()).toMatch(/la declaración de ionización de la muestra, no la fecha en que se hizo, sólo si algún paso registró ionización y contra el primero que la registró \(un experimento de sólo descriptores no la compara\)/);
+    expect(manual()).toMatch(/«motor sin registrar» es un paso cuya lista de motores está vacía/);
+  });
+
+  test('restos: R1 en el comentario de interlocks.ts y sin versión de occjs escrita a mano en el README', () => {
+    expect(readFileSync(join(RAIZ, 'src', 'lib', 'interlocks.ts'), 'utf8')).toMatch(/Activos: S1, S2, S3 y R1/);
+    expect(readme).not.toMatch(/occjs 0\.9\.7/);
   });
 });
