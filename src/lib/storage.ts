@@ -2,10 +2,10 @@ import { Campaign, FileKind, WorkspaceFile } from '../types/workspace';
 import { base64ToBytes, bytesToBase64, computeSha256 } from './provenance';
 
 /**
- * Tipos de archivo que la app de hoy sabe mostrar. Una campaña guardada antes del
- * recorte del issue #19 puede traer `dlg`, `pdbqt`, `box`, `pdb` o `criteria`: no
- * hay vista ni etiqueta para ellos, así que se dejan fuera al abrirla o importarla
- * y se le informa al usuario cuántos y cuáles fueron.
+ * Tipos de archivo que la app de hoy sabe mostrar (lista blanca). Una campaña
+ * guardada antes del recorte del issue #19 trae tipos que esta versión ya no abre:
+ * no hay vista ni etiqueta para ellos, así que se dejan fuera al abrirla o
+ * importarla y se le informa al usuario cuántos y cuáles fueron.
  */
 export const KINDS_VIGENTES: ReadonlySet<FileKind> = new Set<FileKind>([
   'smiles',

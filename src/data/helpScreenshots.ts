@@ -29,7 +29,7 @@ export const HELP_SCREENSHOTS: Record<HelpScreenshotId, string> = {
   <rect x="20" y="74" width="79" height="20" fill="#f3f1e8" stroke="#e2dfd5"/>
   <text x="60" y="87" text-anchor="middle" font-family="system-ui,sans-serif" font-size="9.5" fill="#15130f">Subir</text>
   <rect x="104" y="74" width="84" height="20" fill="#f3f1e8" stroke="#e2dfd5"/>
-  <text x="146" y="87" text-anchor="middle" font-family="system-ui,sans-serif" font-size="9.5" fill="#15130f">PDB / PubChem</text>
+  <text x="146" y="87" text-anchor="middle" font-family="system-ui,sans-serif" font-size="9.5" fill="#15130f">PubChem</text>
 
   <!-- File rows -->
   <g font-family="system-ui,sans-serif" font-size="9.5">
@@ -56,8 +56,8 @@ export const HELP_SCREENSHOTS: Record<HelpScreenshotId, string> = {
 
     <rect x="10" y="208" width="188" height="34" fill="#ffffff" stroke="#e2dfd5" stroke-width="0.6"/>
     <rect x="20" y="219" width="10" height="10" fill="#ffffff" stroke="#6a665e"/>
-    <text x="37" y="223" fill="#15130f">criterios_campana.toml</text>
-    <text x="37" y="234" font-size="8" fill="#6a665e">Criterios TOML</text>
+    <text x="37" y="223" fill="#15130f">ligando_electronica.json</text>
+    <text x="37" y="234" font-size="8" fill="#6a665e">Electrónica</text>
     <circle cx="184" cy="225" r="3.5" fill="#a0523a"/>
 
     <rect x="10" y="242" width="188" height="34" fill="#ffffff" stroke="#e2dfd5" stroke-width="0.6"/>
@@ -145,7 +145,7 @@ export const HELP_SCREENSHOTS: Record<HelpScreenshotId, string> = {
   <rect x="30" y="48" width="148" height="24" fill="#f3f1e8" stroke="#e2dfd5"/>
   <text x="104" y="64" text-anchor="middle" font-family="system-ui,sans-serif" font-size="10" fill="#15130f">↑ Subir archivos</text>
   <rect x="186" y="48" width="148" height="24" fill="#f3f1e8" stroke="#e2dfd5"/>
-  <text x="260" y="64" text-anchor="middle" font-family="system-ui,sans-serif" font-size="10" fill="#15130f">🌐 PDB / PubChem</text>
+  <text x="260" y="64" text-anchor="middle" font-family="system-ui,sans-serif" font-size="10" fill="#15130f">🌐 PubChem</text>
 
   <!-- Row 1: Acepta (celeste) -->
   <rect x="18" y="86" width="330" height="44" fill="#f3f1e8" stroke="#e2dfd5"/>
@@ -158,8 +158,8 @@ export const HELP_SCREENSHOTS: Record<HelpScreenshotId, string> = {
   <!-- Row 2: Rechaza (terracota) -->
   <rect x="18" y="130" width="330" height="44" fill="#ffffff" stroke="#e2dfd5"/>
   <rect x="32" y="145" width="13" height="13" fill="#ffffff" stroke="#6a665e"/>
-  <text x="56" y="149" font-family="system-ui,sans-serif" font-size="11" fill="#15130f">criterios_rotos.toml</text>
-  <text x="56" y="164" font-family="system-ui,sans-serif" font-size="9.5" fill="#6a665e">Criterios TOML</text>
+  <text x="56" y="149" font-family="system-ui,sans-serif" font-size="11" fill="#15130f">ligando_roto.smi</text>
+  <text x="56" y="164" font-family="system-ui,sans-serif" font-size="9.5" fill="#6a665e">SMILES</text>
   <circle cx="328" cy="152" r="5" fill="#a0523a"/>
 
   <!-- Row 3: No verificable (gris) -->

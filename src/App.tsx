@@ -92,8 +92,6 @@ export default function App() {
   const [activeToolModal, setActiveToolModal] = useState<ToolDefinition | null>(null);
   const [publicDbOpen, setPublicDbOpen] = useState(false);
   const [campaignModalOpen, setCampaignModalOpen] = useState(false);
-  const [pendingExternalImport, setPendingExternalImport] = useState<{ file: File; parentJobId: string } | null>(null);
-  const [editingReplicatesFile, setEditingReplicatesFile] = useState<WorkspaceFile | null>(null);
 
   const [busyToolId, setBusyToolId] = useState<string | null>(null);
   // Cancelación del cálculo electrónico en curso (GFN2-xTB corre en un worker que se puede terminar).

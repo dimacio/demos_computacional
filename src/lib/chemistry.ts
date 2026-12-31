@@ -25,18 +25,6 @@ const ELEMENT_MR: Record<string, number> = {
   H: 1.06,
 };
 
-const ATOM_ELECTRONEGATIVITY: Record<string, number> = {
-  C: 2.55,
-  N: 3.04,
-  O: 3.44,
-  S: 2.58,
-  F: 3.98,
-  Cl: 3.16,
-  Br: 2.96,
-  I: 2.66,
-  P: 2.19,
-  H: 2.2,
-};
 
 export function extractSmilesFromText(text: string): string {
   const lines = text.split(/\r?\n/);
@@ -396,83 +384,6 @@ export function minimizeGeometry3D(
   };
 }
 
-
-// Compute iterative Gasteiger-like partial charges on the OpenChemLib molecular graph
-export function computeGasteigerCharges(mol: Molecule): number[] {
-  const n = mol.getAllAtoms();
-  const q = new Array<number>(n).fill(0);
-  const chi0 = new Array<number>(n).fill(2.55);
-
-  for (let i = 0; i < n; i++) {
-    const el = mol.getAtomLabel(i);
-    chi0[i] = ATOM_ELECTRONEGATIVITY[el] ?? 2.55;
-  }
-
-  for (let iter = 0; iter < 6; iter++) {
-    const damp = Math.pow(0.5, iter + 1);
-    const dq = new Array<number>(n).fill(0);
-    for (let b = 0; b < mol.getAllBonds(); b++) {
-      const i = mol.getBondAtom(0, b);
-      const j = mol.getBondAtom(1, b);
-      const chiI = chi0[i] + 1.8 * q[i];
-      const chiJ = chi0[j] + 1.8 * q[j];
-      const diff = (chiJ - chiI) / 14.0;
-      dq[i] += diff * damp;
-      dq[j] -= diff * damp;
-    }
-    for (let i = 0; i < n; i++) {
-      q[i] += dq[i];
-    }
-  }
-  return q.map((v) => Number(v.toFixed(3)));
-}
-
-// Symmetric Jacobi eigenvalue solver for Extended-Hückel / GFN2-xTB-inspired frontier orbital energies
-function jacobiEigenvalues(matrix: number[][]): number[] {
-  const n = matrix.length;
-  if (n === 0) return [];
-  const A = matrix.map((row) => [...row]);
-
-  for (let iter = 0; iter < 80 * n; iter++) {
-    let maxVal = 0;
-    let p = 0;
-    let q = 1;
-    for (let i = 0; i < n; i++) {
-      for (let j = i + 1; j < n; j++) {
-        const val = Math.abs(A[i][j]);
-        if (val > maxVal) {
-          maxVal = val;
-          p = i;
-          q = j;
-        }
-      }
-    }
-    if (maxVal < 1e-8) break;
-    const app = A[p][p];
-    const aqq = A[q][q];
-    const apq = A[p][q];
-    const theta = 0.5 * Math.atan2(2 * apq, aqq - app);
-    const c = Math.cos(theta);
-    const s = Math.sin(theta);
-
-    for (let k = 0; k < n; k++) {
-      if (k !== p && k !== q) {
-        const akp = A[k][p];
-        const akq = A[k][q];
-        A[k][p] = c * akp - s * akq;
-        A[p][k] = A[k][p];
-        A[k][q] = s * akp + c * akq;
-        A[q][k] = A[k][q];
-      }
-    }
-    A[p][p] = c * c * app - 2 * s * c * apq + s * s * aqq;
-    A[q][q] = s * s * app + 2 * s * c * apq + c * c * aqq;
-    A[p][q] = 0;
-    A[q][p] = 0;
-  }
-
-  return A.map((row, i) => row[i]).sort((a, b) => a - b);
-}
 
 export interface ElectronicProperties {
   smiles: string;

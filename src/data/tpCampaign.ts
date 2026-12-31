@@ -41,7 +41,7 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     category: 'chemistry',
     executionMode: 'local_browser',
     defaultPrompt:
-      'Generar un confórmero 3D relajado con campo de fuerzas MMFF94 a partir del ligando seleccionado, verificando longitudes de enlace y choques estéricos.',
+      'Generar un confórmero 3D a partir del ligando seleccionado y relajarlo con el campo de fuerzas MMFF94 de OpenChemLib; si la minimización no converge, la herramienta falla en vez de informar la geometría.',
     outputHint: '*_conf3d.mol',
   },
   {

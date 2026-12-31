@@ -67,7 +67,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       {
         type: 'steps',
         items: [
-          'Subí tus archivos (.smi, .mol o .toml) con el botón «Subir», bajalos de PubChem o dibujá el ligando con «Dibujar / pegar SMILES».',
+          'Subí tus archivos (.smi o .mol) con el botón «Subir», bajá un compuesto de PubChem o dibujá el ligando con «Dibujar / pegar SMILES».',
           'Hacé clic sobre el archivo .smi para ver su estructura 2D y sus accesos rápidos.',
           'En el panel derecho corré «Descriptores» para masa, cLogP, TPSA y Lipinski.',
           'Corré «Geometría 3D» y «Minimizar» (MMFF94) y mirá el confórmero en el visor 3D.',
@@ -90,7 +90,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     chapterId: 'archivos',
     chapterTitle: '2. Archivos y fuentes',
     title: 'Subir archivos y usar las casillas de contexto (RAG)',
-    keywords: ['subir', 'archivos', 'sources', 'rag', 'checkbox', 'casilla', 'pdb', 'pubchem', 'contexto'],
+    keywords: ['subir', 'archivos', 'sources', 'rag', 'checkbox', 'casilla', 'pubchem', 'contexto'],
     summary: 'Cada archivo se guarda byte a byte con su hash SHA-256 sin modificar saltos de línea.',
     blocks: [
       {
@@ -100,14 +100,13 @@ export const HELP_TOPICS: HelpTopic[] = [
           ['.smi', 'Cadena SMILES del ligando', 'Estructura 2D y accesos a descriptores / 3D'],
           ['.mol / .sdf', 'Geometría 3D del ligando', 'Visor 3D (3Dmol.js) en sticks por elemento'],
           ['.json', 'Descriptores o propiedades electrónicas', 'Tarjetas de métricas con cita a su línea exacta'],
-          ['.toml', 'Criterios de la campaña', 'Editor con validación y hash SHA-256'],
           ['.html', 'Este manual de ayuda (CHM)', 'Visor de ayuda integrado + descarga offline'],
         ],
       },
       {
         type: 'steps',
         items: [
-          'Usá «Subir» para cargar archivos desde tu computadora, o «PDB / PubChem» para bajar por código (ej. 6LU7).',
+          'Usá «Subir» para cargar archivos desde tu computadora, o «PubChem» para bajar un compuesto por nombre o CID (ej. ibuprofen, 2244).',
           'Tildá la casilla izquierda para incluir el archivo en las respuestas del chat (RAG). Destildala para sacarlo.',
           'Hacé clic en el nombre del archivo para inspeccionarlo. Volvé al chat con «← Volver al chat».',
         ],
@@ -173,22 +172,21 @@ export const HELP_TOPICS: HelpTopic[] = [
     chapterId: 'visor3d',
     chapterTitle: '3. Visor 3D (3Dmol.js)',
     title: 'Controles, estilos y atajos del visor molecular',
-    keywords: ['3d', '3dmol', 'visor', 'stick', 'hidrogenos', 'camara', 'raton', 'conformero'],
+    keywords: ['3d', '3dmol', 'visor', 'stick', 'camara', 'raton', 'conformero'],
     summary: 'Visor molecular nativo con 3Dmol.js sobre los archivos .mol del confórmero.',
     blocks: [
       {
         type: 'table',
         headers: ['Elemento', 'Representación por omisión'],
         rows: [
-          ['Molécula', 'Sticks gruesos coloreados por elemento (CPK)'],
-          ['Hidrógenos', 'Visibles; se ocultan destildando «Hidrógenos»'],
+          ['Molécula', 'Sticks gruesos coloreados por elemento (CPK), con los hidrógenos del confórmero'],
         ],
       },
       {
         type: 'bullets',
         items: [
           'Rotar: arrastrá con botón izquierdo. Zoom: ruedita del mouse. Mover (pan): botón derecho o Ctrl + arrastre.',
-          'Abajo: «Encuadrar molécula», botón de reinicio de cámara y casilla de hidrógenos.',
+          'Abajo: «Encuadrar molécula», que reinicia el encuadre.',
         ],
       },
     ],

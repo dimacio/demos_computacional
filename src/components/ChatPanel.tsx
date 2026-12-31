@@ -205,7 +205,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
                 handleSubmit(e);
               }
             }}
-            placeholder="Preguntá sobre las fuentes marcadas (ej. «¿qué le falta para llegar al brazo 162–167?» o «calculá clogP»)..."
+            placeholder="Preguntá sobre las fuentes marcadas (ej. «¿cumple Lipinski?» o «calculá el clogP»)..."
             className="flex-1 resize-none bg-[#f3f1e8] border border-[#e2dfd5] px-3 py-2 text-xs text-[#15130f] placeholder:text-[#6a665e] focus:outline-none focus:border-[#684d5e]"
           />
           <button

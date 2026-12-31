@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import * as $3DmolModule from '3dmol';
 import type { GLModel, GLViewer } from '3dmol';
 import { Atom3D } from '../types/workspace';
-import { RotateCcw, Maximize2 } from 'lucide-react';
+import { Maximize2 } from 'lucide-react';
 
 const $3Dmol = (($3DmolModule as unknown as { default?: typeof $3DmolModule }).default ??
   $3DmolModule) as typeof $3DmolModule;
@@ -167,7 +167,6 @@ export const Molecular3DViewer: React.FC<Molecular3DViewerProps> = ({ ligand }) 
   const viewerRef = useRef<GLViewer | null>(null);
   const modelRef = useRef<GLModel | null>(null);
   const lastDatasetKeyRef = useRef<string>('');
-  const [showHydrogens, setShowHydrogens] = useState(true);
 
   const hasAtoms = ligand.atoms.length > 0 || Boolean(ligand.rawText);
   const span = useMemo(() => computeSceneSpan(ligand.atoms), [ligand.atoms]);
@@ -273,9 +272,6 @@ export const Molecular3DViewer: React.FC<Molecular3DViewerProps> = ({ ligand }) 
           },
         }
       );
-      if (!showHydrogens) {
-        model.setStyle({ elem: 'H' }, {});
-      }
     } else {
       modelRef.current = null;
     }
@@ -286,7 +282,7 @@ export const Molecular3DViewer: React.FC<Molecular3DViewerProps> = ({ ligand }) 
     } else {
       resetCamera();
     }
-  }, [ligand, span, showHydrogens, resetCamera]);
+  }, [ligand, span, resetCamera]);
 
   return (
     <div className="relative h-full w-full min-h-[360px] bg-[#f3f1e8] overflow-hidden select-none">
@@ -306,27 +302,11 @@ export const Molecular3DViewer: React.FC<Molecular3DViewerProps> = ({ ligand }) 
             type="button"
             onClick={resetCamera}
             className="px-2 py-1 text-[11px] text-[#6a665e] hover:text-[#15130f] hover:bg-[#f3f1e8] transition-colors whitespace-nowrap"
+            title="Reiniciar el encuadre de la molécula"
           >
             <Maximize2 className="inline w-3 h-3 mr-1" />
             Encuadrar molécula
           </button>
-          <button
-            type="button"
-            onClick={resetCamera}
-            className="p-1 text-[#6a665e] hover:text-[#15130f] transition-colors"
-            title="Reiniciar encuadre"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
-          <label className="flex items-center gap-1 cursor-pointer text-[#15130f] text-[11px]">
-            <input
-              type="checkbox"
-              checked={showHydrogens}
-              onChange={(e) => setShowHydrogens(e.target.checked)}
-              className="accent-[#684d5e]"
-            />
-            Hidrógenos
-          </label>
         </div>
       </div>
     </div>

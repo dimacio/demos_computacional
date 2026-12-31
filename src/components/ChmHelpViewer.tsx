@@ -253,7 +253,7 @@ export const ChmHelpViewer: React.FC<ChmHelpViewerProps> = ({ onDownloadHtml }) 
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Ej: 10%, agua, nulo, .dlg..."
+                  placeholder="Ej: SMILES, MMFF94, cLogP, hash..."
                   className="w-full bg-[#f3f1e8] border border-[#e2dfd5] pl-7 pr-2 py-1 text-xs text-[#15130f] placeholder:text-[#6a665e] focus:outline-none focus:border-[#684d5e]"
                   autoFocus
                 />

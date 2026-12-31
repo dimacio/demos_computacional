@@ -11,19 +11,19 @@ interface SmilesBuilder2DProps {
 
 const MEDICINAL_TEMPLATES: Array<{ label: string; smiles: string; note: string }> = [
   {
-    label: 'Quinolina-carboxamida (base TP)',
+    label: 'Quinolina-carboxamida',
     smiles: 'O=C(Nc1ccc(F)cc1)c1ccnc2ccccc12',
-    note: 'Núcleo de partida del TP',
+    note: 'Andamiaje aromático con una amida y un flúor',
   },
   {
-    label: 'Extensión amida-hidroxilo (hacia Glu166)',
+    label: 'Quinolina-carboxamida con extensión hidroxiamida',
     smiles: 'O=C(Nc1ccc(F)c(NC(=O)CCO)c1)c1ccnc2ccccc12',
-    note: 'Dador/aceptor H hacia brazo 162–167',
+    note: 'Suma un dador y un aceptor de puente de hidrógeno',
   },
   {
     label: 'Pirrolidona-peptidomimético',
     smiles: 'O=C1CCNC1CC(NC(=O)c1ccnc2ccccc12)C(=O)NC(C)C',
-    note: 'Análogo tipo inhibidor Mpro',
+    note: 'Cadena peptidomimética con lactama',
   },
   {
     label: 'Bencimidazol-sulfonamida',
