@@ -83,7 +83,7 @@ const CHEMISTRY_TOOLS = [
   {
     type: 'function' as const,
     name: 'run_prepare_pdbqt',
-    description: 'Prepara un archivo PDBQT con cargas Gasteiger declaradas en cabecera y árbol de torsiones.',
+    description: 'Prepara un archivo PDBQT con las cargas parciales que percibe Open Babel (declaradas en cabecera como Gasteiger; son idénticas al modelo Gasteiger de Open Babel en moléculas neutras pero en iones difieren de él, hasta 0,31 e medidos) y árbol de torsiones.',
     parameters: {
       type: 'object',
       properties: {

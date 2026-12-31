@@ -6,14 +6,14 @@ La primera versión la generó el app builder de Google AI Studio a partir de un
 
 ## Estado: qué se puede usar y qué no
 
-**No usar todavía los números de PDBQT ni docking de esta app.** Al leer el código exportado se encontró que cinco herramientas no corrían el método que su etiqueta nombra. Tres ya se reemplazaron; dos siguen así:
+**No usar todavía los números de docking de esta app.** Al leer el código exportado se encontró que cinco herramientas no corrían el método que su etiqueta nombra. Cuatro ya se reemplazaron; una sigue así:
 
 | Herramienta | Lo que decía la exportación | Lo que corre hoy | Dónde |
 |---|---|---|---|
 | Geometría 3D | MMFF94 | **Reemplazado:** confórmero de OpenChemLib minimizado con MMFF94 (`ForceFieldMMFF94`) | `src/engines/ocl3d.ts` |
 | Minimizar | `MMFF94_steepest_descent_140_steps` | **Reemplazado:** MMFF94 de OpenChemLib; si no converge, falla | `src/engines/ocl3d.ts` |
 | Energías electrónicas | «GFN2-xTB proxy local» | **Reemplazado:** GFN2-xTB real (occjs 0.9.7) sobre la geometría MMFF94, con la carga formal de la estructura; si el SCF no converge no informa HOMO ni LUMO | `src/engines/xtb.ts` |
-| Preparar PDBQT | Cargas Gasteiger o Mulliken | Código propio; nada calcula Mulliken | `preparePdbqtFromLigand` en `src/lib/chemistry.ts` |
+| Preparar PDBQT | Cargas Gasteiger o Mulliken | **Reemplazado:** Open Babel (WebAssembly, en su propio worker) sobre la geometría MMFF94; las cargas son las que Open Babel percibe y se etiquetan `Gasteiger` por decisión de la persona responsable del proyecto (31-dic-2026), **con una salvedad para iones**: en moléculas neutras son idénticas al modelo Gasteiger de Open Babel, pero en iones incorporan la carga formal y difieren de la salida de ese modelo (hasta 0,31 e medidos en el anión del ibuprofeno); se contrastaron átomo por átomo contra Open Babel 3.1.0 nativo. La opción Mulliken se quitó: ningún motor de la app la calcula | `src/engines/obabel.ts`, `public/lib/openbabel/` |
 | Docking | «VINA 1.2.3 (Motor compatible en navegador)» | Función de puntaje tipo Vina reescrita en TypeScript | `runLocalDocking` en `src/lib/chemistry.ts` |
 
 Lo que sí funciona como dice y no depende de esos motores: la procedencia con hash, el auditor que contrasta el nombre de un archivo con su contenido, los interlocks, la política de cita por archivo, el visor 3D (3Dmol.js) y el chat con herramientas.
@@ -28,8 +28,13 @@ Cada tarea entra por un pull request. Esta tabla se actualiza cuando un motor qu
 |---|---|
 | Geometría 3D y MMFF94 | reemplazado; contrastado en Node contra RDKit 2026.09.3 (`tests/engines/ocl3d.test.ts`) |
 | GFN2-xTB | reemplazado; contrastado contra tblite 0.8.0 nativo en agua, efavirenz y paracetamol (energía, HOMO, LUMO y dipolo) en Node (`tests/engines/xtb.test.ts`). En Chromium headless, por el worker real y con occjs servido por la app, el agua se contrastó contra la misma referencia en energía, HOMO y LUMO (el dipolo sólo se verifica en Node). La cancelación se probó así: abortar rechaza con un error del motor (`EngineError` de `xtb`) y el motor se recupera con un worker nuevo (`tests/browser/xtb.test.ts`). Sin verificar: cancelación en pleno SCF (el test no distingue si el aborto cayó durante el SCF o durante la carga de occjs), efavirenz y paracetamol en el navegador, falla de carga de occjs (sin conexión), navegador sin `SharedArrayBuffer`, el botón «Cancelar cálculo» de la interfaz y moléculas grandes en el navegador |
-| Preparación de PDBQT | pendiente |
+| Preparación de PDBQT | reemplazado. Etiqueta de cargas `Gasteiger` por decisión de la persona responsable del proyecto, con la salvedad de que en iones difieren del modelo Gasteiger de Open Babel (hasta 0,31 e en el anión del ibuprofeno; medido contra Open Babel 3.1.0 nativo, `gasteigerEquality` en `tests/fixtures/obabel-referencia.json`). Verificado en Chromium headless, por el worker real de Open Babel (WebAssembly): ibuprofeno a pH 7,4 y a pH 2,0 y benceno, con la geometría exacta del fixture, se contrastaron átomo por átomo (tipo AutoDock igual, carga dentro de 0,001 e, cantidad de átomos y TORSDOF iguales) contra Open Babel 3.1.0 nativo, variante «cargas percibidas» de `tests/fixtures/obabel-referencia.json`; además ROOT/ENDROOT/TORSDOF, REMARK del harness conservados, molfile vacío o ilegible → `EngineError` de `obabel`, y cancelar rechaza y el motor se recupera (`tests/browser/obabel.test.ts`). De punta a punta desde el SMILES del ibuprofeno (confórmero propio, sin referencia átomo por átomo) sólo se contrastan TORSDOF, el multiconjunto de tipos AutoDock y la carga total a pH 7,4 contra esa misma referencia. La discrepancia del Interlock #1 (carga implicada por la protonación vs. la de Open Babel) se escribe en el PDBQT como `REMARK PROTONATION_CHARGE_CHECK` y el auditor la lee del contenido; se probó como lógica pura en Node (`tests/engines/protonacion-carga.test.ts`). No verificado: otras moléculas (nitrógeno, azufre, halógenos, sales, metales) y otros pH; falla de carga del `.wasm` (sin conexión); el flujo completo de la interfaz (botón, modal, archivo creado en la campaña) |
 | Docking | pendiente |
+
+### Defectos conocidos en los motores ya reemplazados
+
+- **[#12](https://github.com/dimacio/demos_computacional/issues/12), abierto.** El adaptador de geometría guarda las coordenadas en dos orientaciones giradas 180° entre sí: el `.mol` que escriben «Geometría 3D» y «Minimizar» y el PDBQT de «Preparar PDBQT» no se superponen. Además el SMILES que va a la procedencia puede declarar un enantiómero que la entrada no especificaba. Distancias, energías y quiralidad no cambian.
+- **[#9](https://github.com/dimacio/demos_computacional/issues/9), corregido.** Hasta el 31-dic-2026 el minimizador MMFF94 se informaba como no convergido en toda molécula que necesitara más de 50 iteraciones (ibuprofeno, paracetamol, efavirenz, cafeína, colesterol), y «Geometría 3D», «Minimizar» y «Energías electrónicas» fallaban con ellas.
 
 Después viene un segundo dominio sobre el mismo núcleo: compatibilidad fármaco–excipiente para tecnología farmacéutica.
 

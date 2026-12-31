@@ -277,6 +277,43 @@ export function detectDlgFormatFromText(text: string): 'autodock_gpu' | 'vina' |
   return 'unknown';
 }
 
+function comaDecimal(n: number): string {
+  const t = Math.abs(n).toFixed(3).replace('.', ',').replace(/0+$/, '').replace(/,$/, '');
+  return n < 0 ? `−${t}` : t;
+}
+
+/** Texto de la discrepancia del Interlock #1 (protonación declarada vs. carga de Open Babel). */
+export function mensajeDiscrepanciaProtonacion(ph: number, cargaImplicada: number, cargaOpenBabel: number): string {
+  return (
+    `Discrepancia de protonación (Interlock #1): el estado declarado a pH ${ph.toFixed(1)} implica carga total ${comaDecimal(cargaImplicada)}, ` +
+    `pero Open Babel produjo ${comaDecimal(cargaOpenBabel)} a ese pH. No se corrigió ninguno de los dos valores.`
+  );
+}
+
+/**
+ * Lee `REMARK PROTONATION_CHARGE_CHECK` (lo escribe el Interlock #1 al crear el
+ * PDBQT) para que el resultado del chequeo se derive del contenido y sobreviva a
+ * cualquier re-auditoría.
+ */
+export function extractProtonationChargeCheck(
+  text: string
+):
+  | { estado: 'discrepancia'; ph: number; cargaImplicada: number; cargaOpenBabel: number }
+  | { estado: 'no_comparable'; motivo: string }
+  | undefined {
+  const m = text.match(/^REMARK\s+PROTONATION_CHARGE_CHECK\s*[:=]\s*(.+)$/m);
+  if (!m) return undefined;
+  const linea = m[1].trim();
+  const d = linea.match(/^discrepancia\s+ph=(\S+)\s+carga_implicada=(\S+)\s+carga_openbabel=(\S+)/);
+  if (d) {
+    const [ph, imp, ob] = [Number(d[1]), Number(d[2]), Number(d[3])];
+    if ([ph, imp, ob].every(Number.isFinite)) return { estado: 'discrepancia', ph, cargaImplicada: imp, cargaOpenBabel: ob };
+  }
+  const n = linea.match(/^no_comparable\s+motivo=(.+)$/);
+  if (n) return { estado: 'no_comparable', motivo: n[1] };
+  return undefined;
+}
+
 export function extractChargeModelFromText(text: string): string | undefined {
   const explicit = text.match(/REMARK\s+CHARGE_MODEL\s*[:=]\s*([A-Za-z0-9_-]+)/i);
   if (explicit) return explicit[1];
@@ -440,6 +477,16 @@ export function auditFileContent(
         findings,
         discrepancies,
       };
+    }
+
+    // Interlock #1: carga que implica la protonación declarada vs. la de Open Babel
+    const chequeoCarga = extractProtonationChargeCheck(text);
+    if (chequeoCarga?.estado === 'discrepancia') {
+      discrepancies.push(
+        mensajeDiscrepanciaProtonacion(chequeoCarga.ph, chequeoCarga.cargaImplicada, chequeoCarga.cargaOpenBabel)
+      );
+    } else if (chequeoCarga?.estado === 'no_comparable') {
+      findings.push(`Interlock #1: la carga no se contrastó con la protonación declarada (no se comparó): ${chequeoCarga.motivo}`);
     }
 
     // Interlock #1: Check protonation declaration in PDBQT

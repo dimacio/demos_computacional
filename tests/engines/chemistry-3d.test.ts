@@ -107,3 +107,14 @@ describe('no convergencia', () => {
     }
   });
 });
+
+describe('generate3DConformerMol en moléculas tipo fármaco (#11)', () => {
+  test.each([
+    ['ibuprofeno (CHEMBL521)', 'CC(C)Cc1ccc(C(C)C(=O)O)cc1'],
+    ['paracetamol', 'CC(=O)Nc1ccc(O)cc1'],
+  ])('%s: genera el MOL 3D sin lanzar', (nombre, smiles) => {
+    const r = generate3DConformerMol(smiles, nombre);
+    expect(r.molBlock).toContain('MMFF94_ENERGY_KCAL_MOL');
+    expect(r.atoms.length).toBeGreaterThan(0);
+  });
+});

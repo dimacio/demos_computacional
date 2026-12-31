@@ -26,9 +26,9 @@ export type Mmff94Result = {
   /** kcal/mol, después de minimizar. */
   finalEnergy: number;
   /**
-   * Cota superior de las iteraciones usadas (no el número exacto), con resolución de
-   * `PASO_ITERACIONES`: OpenChemLib no expone el número exacto, sólo el
-   * código de retorno, así que se minimiza por tramos.
+   * Cota superior de las iteraciones usadas, no el número exacto: es el tope
+   * `maxIts` pasado al minimizador (4000 por defecto). OpenChemLib no expone
+   * cuántas iteraciones hizo, sólo el código de retorno.
    */
   iterationsUpperBound: number;
   /** `true` si OpenChemLib devolvió 0 (gradiente y energía bajo tolerancia). */
@@ -36,7 +36,6 @@ export type Mmff94Result = {
 };
 
 const MAX_ITERACIONES = 4000; // el valor por defecto de OpenChemLib
-const PASO_ITERACIONES = 50;
 
 let recursosRegistrados = false;
 let falloRegistro: EngineError | null = null;
@@ -123,10 +122,8 @@ export function generateConformer(smiles: string, seed: number): Geometry3D {
   return aGeometria(conf, canonico);
 }
 
-/** Minimiza con MMFF94 un molfile 3D. */
-export function minimizeMmff94(molfile: string, opts: { maxIterations?: number } = {}): Mmff94Result {
-  const tope = opts.maxIterations ?? MAX_ITERACIONES;
-  exigirRecursos();
+/** Lee y valida un molfile: error de lectura o cero átomos son `EngineError('ocl')`. */
+function leerMolfile(molfile: string): Molecule {
   let mol: Molecule;
   try {
     mol = Molecule.fromMolfile(molfile);
@@ -136,6 +133,24 @@ export function minimizeMmff94(molfile: string, opts: { maxIterations?: number }
   if (mol.getAllAtoms() === 0) {
     throw new EngineError('ocl', 'No se pudo leer una estructura: el molfile no tiene átomos.');
   }
+  return mol;
+}
+
+/**
+ * Lee y valida un molfile 3D tal cual, sin minimizar ni regenerar nada: las
+ * coordenadas de salida son las del molfile. Comparte el lector con
+ * `minimizeMmff94`.
+ */
+export function geometryFromMolfile(molfile: string): Geometry3D {
+  const mol = leerMolfile(molfile);
+  return aGeometria(mol, mol.toIsomericSmiles());
+}
+
+/** Minimiza con MMFF94 un molfile 3D. */
+export function minimizeMmff94(molfile: string, opts: { maxIterations?: number } = {}): Mmff94Result {
+  const tope = opts.maxIterations ?? MAX_ITERACIONES;
+  exigirRecursos();
+  const mol = leerMolfile(molfile);
   const smiles = mol.toIsomericSmiles();
 
   let ff: ForceFieldMMFF94;
@@ -147,13 +162,9 @@ export function minimizeMmff94(molfile: string, opts: { maxIterations?: number }
     throw new EngineError('ocl', causaMmff94(mol, e));
   }
 
-  let iterations = 0;
-  let codigo = 1;
+  let codigo: number;
   try {
-    while (codigo !== 0 && iterations < tope) {
-      codigo = ff.minimise({ maxIts: PASO_ITERACIONES });
-      iterations += PASO_ITERACIONES;
-    }
+    codigo = ff.minimise({ maxIts: tope });
   } catch (e) {
     throw new EngineError('ocl', `MMFF94 falló al minimizar: ${mensaje(e)}`);
   }
@@ -165,7 +176,7 @@ export function minimizeMmff94(molfile: string, opts: { maxIterations?: number }
     geometry: aGeometria(mol, smiles),
     initialEnergy,
     finalEnergy,
-    iterationsUpperBound: iterations,
+    iterationsUpperBound: tope,
     converged: codigo === 0,
   };
 }

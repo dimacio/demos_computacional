@@ -8,6 +8,7 @@ import {
   type Geometry3D,
   type Mmff94Result,
 } from '../engines/ocl3d';
+import { PDBQT_CHARGE_MODEL, ligandToPdbqt } from '../engines/obabel';
 import { gfn2SinglePoint, type Gfn2Result } from '../engines/xtb';
 import {
   Atom3D,
@@ -184,7 +185,7 @@ function exigirConvergencia(res: Mmff94Result): Mmff94Result {
   if (!res.converged) {
     throw new EngineError(
       'ocl',
-      `MMFF94 no convergió en ${res.iterationsUpperBound} pasos como máximo; no se escribe una geometría a medio minimizar.`
+      `MMFF94 no convergió en el tope de ${res.iterationsUpperBound} iteraciones; no se escribe una geometría a medio minimizar.`
     );
   }
   return res;
@@ -585,23 +586,39 @@ function autoDockType(element: string, isAromatic: boolean): string {
   return element;
 }
 
-export function preparePdbqtFromLigand(
+/** Quita la línea «REMARK  Name =» vacía que escribe Open Babel, esté donde esté. */
+export function quitarNombreVacioDeOpenBabel(texto: string): string {
+  return texto.replace(/^REMARK {2}Name = *\r?\n/m, '');
+}
+
+/** pH al que se prepara el PDBQT cuando la protonación no está declarada (archivo marcado incompleto). */
+const PH_PDBQT_SIN_DECLARAR = 7.4;
+
+/**
+ * PDBQT real: confórmero y MMFF94 de OpenChemLib y conversión con Open Babel
+ * (WebAssembly, en su propio worker; ver `engines/obabel.ts`). Las cargas son
+ * las que Open Babel percibe (`PDBQT_CHARGE_MODEL`); aquí no se inventa ni se
+ * reescala ninguna. Si un motor falla tira `EngineError`: nunca cae a otro método.
+ * `parentFormalCharge` es la carga formal de la estructura de entrada (antes de
+ * protonar), para el chequeo del Interlock #1.
+ */
+export async function preparePdbqtFromLigand(
   smiles: string,
   ligandName: string,
-  chargeModel: 'Gasteiger' | 'Mulliken' = 'Gasteiger',
-  protonation?: ProtonationDeclaration
-): { pdbqtText: string; nTorsions: number; totalCharge: number } {
-  const mol = Molecule.fromSmiles(smiles.trim());
-  const props = new MoleculeProperties(mol);
-  const conf = generate3DConformerMol(smiles, ligandName);
-  const baseCharges = computeGasteigerCharges(mol);
-  // Slight deterministic scaling if Mulliken is explicitly requested (e.g. for audit testing)
-  const charges = chargeModel === 'Mulliken' ? baseCharges.map((q) => Number((q * 1.18).toFixed(3))) : baseCharges;
+  protonation?: ProtonationDeclaration,
+  opts: { signal?: AbortSignal } = {}
+): Promise<{ pdbqtText: string; nTorsions: number; totalCharge: number; parentFormalCharge: number }> {
+  await registerOclResources();
+  const inicial = generateConformer(smiles, CONFORMER_SEED);
+  const g = exigirConvergencia(minimizeMmff94(inicial.molfile)).geometry;
+  const ph = protonation?.declared ? protonation.ph : PH_PDBQT_SIN_DECLARAR;
+  const ob = await ligandToPdbqt(g, ph, { signal: opts.signal });
 
   const lines: string[] = [];
   lines.push(`REMARK  Name = ${ligandName}`);
-  lines.push(`REMARK  SMILES = ${mol.toSmiles()}`);
-  lines.push(`REMARK  CHARGE_MODEL: ${chargeModel}`);
+  lines.push(`REMARK  SMILES = ${g.smiles}`);
+  lines.push(`REMARK  CHARGE_MODEL: ${PDBQT_CHARGE_MODEL}`);
+  lines.push(`REMARK  PH_APLICADO: ${ph.toFixed(1)}`);
   if (protonation) {
     if (protonation.declared) {
       lines.push(`REMARK  PH_TRABAJO: ${protonation.ph.toFixed(1)}`);
@@ -618,29 +635,14 @@ export function preparePdbqtFromLigand(
       lines.push(`REMARK  PROTONATION_BYPASS: omitido_por_usuario (archivo incompleto)`);
     }
   }
-  lines.push(`REMARK  ${props.rotatableBondCount} active torsions:`);
-  lines.push('ROOT');
-
-  let totalCharge = 0;
-  for (let i = 0; i < conf.atoms.length; i++) {
-    const a = conf.atoms[i];
-    const q = charges[i] ?? 0;
-    totalCharge += q;
-    const adType = autoDockType(a.element, i < mol.getAllAtoms() ? mol.isAromaticAtom(i) : false);
-    lines.push(
-      `ATOM  ${String(a.serial).padStart(5, ' ')} ${a.name.padEnd(4, ' ')} LIG L   1    ${a.x
-        .toFixed(3)
-        .padStart(8, ' ')}${a.y.toFixed(3).padStart(8, ' ')}${a.z.toFixed(3).padStart(8, ' ')}  1.00  0.00    ${q
-        .toFixed(3)
-        .padStart(6, ' ')} ${adType.padEnd(2, ' ')}`
-    );
-  }
-  lines.push('ENDROOT');
-  lines.push(`TORSDOF ${props.rotatableBondCount}`);
+  // El texto de Open Babel va intacto, salvo su línea «REMARK  Name =» vacía
+  // (el nombre ya está arriba).
+  const cuerpo = quitarNombreVacioDeOpenBabel(ob.pdbqt);
   return {
-    pdbqtText: lines.join('\n') + '\n',
-    nTorsions: props.rotatableBondCount,
-    totalCharge: Number(totalCharge.toFixed(3)),
+    pdbqtText: lines.join('\n') + '\n' + cuerpo + (cuerpo.endsWith('\n') ? '' : '\n'),
+    nTorsions: ob.nTorsions,
+    totalCharge: ob.totalCharge,
+    parentFormalCharge: g.formalCharge,
   };
 }
 
