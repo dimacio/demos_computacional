@@ -1,0 +1,164 @@
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import type { Campaign, FileKind, WorkspaceFile } from '../../src/types/workspace';
+import { computeSha256, textToBytes } from '../../src/lib/provenance';
+import {
+  borrarTodasLasCampanas,
+  exportCampaignToJson,
+  importCampaignFromJson,
+  loadAllCampaigns,
+  normalizarCampanaCargada,
+  saveCampaign,
+} from '../../src/lib/storage';
+
+// Hallazgo C-R1 de la re-revisión: la app filtraba los archivos de tipos
+// retirados al cargar, pero `updateActiveCampaign` autoguarda en cualquier gesto
+// (marcar una casilla, mandar un mensaje, correr una herramienta), así que el
+// filtrado terminaba borrándolos de IndexedDB sin que el usuario lo decidiera.
+//
+// Camino real, en Chromium y con el IndexedDB de verdad: guardar una campaña
+// vieja, abrirla, editarla (lo que dispara el autoguardado) y volver a abrirla.
+// Los archivos retirados tienen que seguir ahí, byte a byte, sin duplicarse.
+
+const KIND_RETIRADO = 'dlg' as FileKind;
+
+async function archivo(name: string, kind: FileKind, texto: string): Promise<WorkspaceFile> {
+  const bytes = textToBytes(texto);
+  return {
+    id: `f_${name}`,
+    name,
+    kind,
+    bytes,
+    byteLength: bytes.byteLength,
+    sha256: await computeSha256(bytes),
+    createdAt: '2026-12-30T10:00:00.000Z',
+    version: 1,
+    origin: { type: 'generated', toolLabel: 'Herramienta de la etapa anterior', parentFileIds: [] },
+    audit: { verdict: 'acepta', findings: ['Almacenado byte a byte.'], discrepancies: [] },
+    selectedForContext: true,
+  };
+}
+
+/** Campaña tal como la dejó la versión anterior: con un archivo de tipo retirado adentro de `files`. */
+async function campanaVieja(id: string, opts: { conManual: boolean }): Promise<Campaign> {
+  const files = [
+    await archivo('ligando.smi', 'smiles', 'CCO\tetanol\n'),
+    await archivo('resultado_viejo.res', KIND_RETIRADO, 'RESULTADO DE LA ETAPA ANTERIOR\nlinea 2\n'),
+  ];
+  if (opts.conManual) files.push(await archivo('manual_ayuda.html', 'help_manual', '<html></html>'));
+  return {
+    id,
+    name: 'Campaña vieja',
+    description: 'Guardada antes del recorte',
+    createdAt: '2026-12-30T10:00:00.000Z',
+    updatedAt: '2026-12-30T10:00:00.000Z',
+    files,
+    messages: [],
+  };
+}
+
+function textoDe(f: WorkspaceFile): string {
+  return new TextDecoder().decode(f.bytes);
+}
+
+beforeEach(async () => {
+  await borrarTodasLasCampanas();
+});
+
+afterEach(async () => {
+  await borrarTodasLasCampanas();
+});
+
+test('el autoguardado de una edición no borra los archivos de tipos retirados', async () => {
+  await saveCampaign(await campanaVieja('camp_vieja_1', { conManual: true }));
+
+  // 1. Apertura: los retirados se apartan, no se muestran entre los archivos.
+  const primera = await loadAllCampaigns();
+  const camp1 = primera.campaigns.find((c) => c.id === 'camp_vieja_1')!;
+  expect(camp1.files.map((f) => f.name)).toEqual(['ligando.smi', 'manual_ayuda.html']);
+  expect(camp1.archivosRetirados?.map((f) => f.name)).toEqual(['resultado_viejo.res']);
+  expect(primera.omittedFiles.map((o) => o.kind)).toEqual([KIND_RETIRADO]);
+
+  // 2. Edición cualquiera: es la forma exacta en que App.tsx rearma la campaña
+  //    antes de autoguardar (spread + files nuevos).
+  const editada: Campaign = {
+    ...camp1,
+    updatedAt: new Date().toISOString(),
+    files: camp1.files.map((f) => ({ ...f, selectedForContext: false })),
+  };
+  await saveCampaign(editada);
+
+  // 3. Segunda apertura: el archivo retirado sigue guardado, byte a byte.
+  const segunda = await loadAllCampaigns();
+  const camp2 = segunda.campaigns.find((c) => c.id === 'camp_vieja_1')!;
+  expect(camp2.archivosRetirados).toHaveLength(1);
+  expect(camp2.archivosRetirados![0].bytes).toBeInstanceOf(Uint8Array);
+  expect(textoDe(camp2.archivosRetirados![0])).toBe('RESULTADO DE LA ETAPA ANTERIOR\nlinea 2\n');
+  expect(camp2.archivosRetirados![0].sha256).toBe(camp1.archivosRetirados![0].sha256);
+  expect(camp2.files.map((f) => f.name)).toEqual(['ligando.smi', 'manual_ayuda.html']);
+});
+
+test('abrir y guardar muchas veces no duplica ni anida los archivos apartados', async () => {
+  await saveCampaign(await campanaVieja('camp_vieja_2', { conManual: true }));
+
+  for (let i = 0; i < 3; i++) {
+    const { campaigns } = await loadAllCampaigns();
+    const c = campaigns.find((x) => x.id === 'camp_vieja_2')!;
+    expect(c.archivosRetirados, `vuelta ${i}`).toHaveLength(1);
+    await saveCampaign({ ...c, updatedAt: new Date().toISOString() });
+  }
+
+  const { campaigns } = await loadAllCampaigns();
+  const final = campaigns.find((x) => x.id === 'camp_vieja_2')!;
+  expect(final.archivosRetirados).toHaveLength(1);
+  expect(final.files.filter((f) => f.name === 'resultado_viejo.res')).toEqual([]);
+});
+
+test('el camino de arranque sin manual de ayuda tampoco los pierde', async () => {
+  await saveCampaign(await campanaVieja('camp_vieja_3', { conManual: false }));
+
+  const { campaigns } = await loadAllCampaigns();
+  const c = campaigns.find((x) => x.id === 'camp_vieja_3')!;
+  expect(c.files.some((f) => f.kind === 'help_manual')).toBe(false);
+
+  // App.tsx agrega el manual y guarda: exactamente este objeto.
+  const hidratada: Campaign = {
+    ...c,
+    files: [...c.files, await archivo('manual_ayuda.html', 'help_manual', '<html></html>')],
+  };
+  await saveCampaign(hidratada);
+
+  const { campaigns: despues } = await loadAllCampaigns();
+  const c2 = despues.find((x) => x.id === 'camp_vieja_3')!;
+  expect(c2.archivosRetirados).toHaveLength(1);
+  expect(textoDe(c2.archivosRetirados![0])).toBe('RESULTADO DE LA ETAPA ANTERIOR\nlinea 2\n');
+});
+
+test('exportar e importar conserva los archivos apartados, sin mostrarlos', async () => {
+  await saveCampaign(await campanaVieja('camp_vieja_4', { conManual: true }));
+  const { campaigns } = await loadAllCampaigns();
+  const c = campaigns.find((x) => x.id === 'camp_vieja_4')!;
+
+  const json = exportCampaignToJson(c);
+  const { campaign: importada, omittedFiles } = await importCampaignFromJson(json);
+
+  expect(importada.files.map((f) => f.name)).toEqual(['ligando.smi', 'manual_ayuda.html']);
+  expect(importada.archivosRetirados).toHaveLength(1);
+  expect(textoDe(importada.archivosRetirados![0])).toBe('RESULTADO DE LA ETAPA ANTERIOR\nlinea 2\n');
+  expect(omittedFiles.map((o) => o.name)).toEqual(['resultado_viejo.res']);
+
+  // Y la vuelta completa: guardar lo importado y reabrirlo.
+  await saveCampaign(importada);
+  const { campaigns: tras } = await loadAllCampaigns();
+  const reabierta = tras.find((x) => x.id === importada.id)!;
+  expect(reabierta.archivosRetirados).toHaveLength(1);
+  expect(textoDe(reabierta.archivosRetirados![0])).toBe('RESULTADO DE LA ETAPA ANTERIOR\nlinea 2\n');
+});
+
+test('normalizarCampanaCargada no vuelve a apartar lo ya apartado', async () => {
+  const c = await campanaVieja('camp_vieja_5', { conManual: true });
+  const unaVez = normalizarCampanaCargada(c);
+  const dosVeces = normalizarCampanaCargada(unaVez.campaign);
+  expect(unaVez.campaign.archivosRetirados).toHaveLength(1);
+  expect(dosVeces.campaign.archivosRetirados).toHaveLength(1);
+  expect(dosVeces.omitidos).toEqual([]); // la segunda pasada no reporta nada nuevo
+});
