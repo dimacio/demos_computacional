@@ -1,0 +1,86 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: Tahoma, Verdana, "DejaVu Sans", system-ui, sans-serif;
+  --font-display: "Silkscreen", ui-monospace, monospace;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-papel: #f3f1e8;
+  --color-panel: #ffffff;
+  --color-tinta: #15130f;
+  --color-tenue: #6a665e;
+  --color-raya: #e2dfd5;
+  --color-suave: #d8d5cc;
+  --color-ciruela: #684d5e;
+  --color-celeste: #63b4db;
+  --color-alerta: #a0523a;
+}
+
+:root {
+  color-scheme: light;
+  --papel: #f3f1e8;
+  --panel: #ffffff;
+  --tinta: #15130f;
+  --tenue: #6a665e;
+  --raya: #e2dfd5;
+  --suave: #d8d5cc;
+  --ciruela: #684d5e;
+  --celeste: #63b4db;
+  --alerta: #a0523a;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--papel);
+  color: var(--tinta);
+  font-family: var(--font-sans);
+}
+
+.font-display {
+  font-family: "Silkscreen", ui-monospace, monospace;
+  letter-spacing: -0.02em;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Warm light paper scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: var(--papel);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--suave);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #b8b4a8;
+}
+
+/* 2D molecule SVG styling on light white panel */
+.mol-svg-light svg {
+  width: 100%;
+  height: 100%;
+  max-height: 260px;
+}
+.mol-svg-light svg rect[fill="#ffffff"],
+.mol-svg-light svg rect[fill="white"],
+.mol-svg-light svg rect[fill="rgb(255,255,255)"] {
+  fill: transparent !important;
+}
+.mol-svg-light svg line,
+.mol-svg-light svg path,
+.mol-svg-light svg polygon {
+  stroke: #15130f;
+}
+.mol-svg-light svg text {
+  font-family: "IBM Plex Mono", monospace !important;
+  font-weight: 600;
+}

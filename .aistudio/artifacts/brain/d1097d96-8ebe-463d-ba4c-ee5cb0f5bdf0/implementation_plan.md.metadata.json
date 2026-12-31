@@ -1,0 +1,6 @@
+{
+  "summary":  "Plan de implementación para el Entorno de Diseño de Ligandos (FFyB-UBA): espacio de trabajo oscuro de tres paneles (árbol unificado con trazabilidad byte a byte y SHA-256, chat coordinador con IA y citas verificables con tres veredictos, y catálogo de herramientas de notebook y química computacional con prompts editables), campaña precargada del trabajo práctico con receptor, ligando y control nulo, visor 3D interactivo estilo Maestro/PyMOL y herramienta «Proponer modificaciones» conectada al mapa de contactos y pose.",
+  "updatedAt":  "2026-12-30T21:17:06.006539922Z",
+  "requestFeedback":  true,
+  "userFacing":  true
+}

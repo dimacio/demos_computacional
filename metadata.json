@@ -1,0 +1,6 @@
+{
+  "name": "Entorno de Diseño de Ligandos",
+  "description": "Espacio de trabajo científico para diseño de ligandos con árbol de archivos trazable, chat con IA verificable y herramientas de química computacional y cuaderno.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

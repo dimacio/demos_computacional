@@ -1,0 +1,6 @@
+{
+  "summary":  "Plan revisado tras repasar toda la conversación: incorpora soporte completo para archivos .dlg reales de AutoDock-GPU (líneas DOCKED:, Estimated Free Energy of Binding, DOCKED: ATOM y RMSD TABLE) con detección de formato por contenido y veredicto explícito «No verificable acá», y aplica los cuatro cambios de simplificación visual estilo NotebookLM para que la trazabilidad esté disponible al hacer clic sin recargar la pantalla.",
+  "updatedAt":  "2026-12-30T21:38:21.378599390Z",
+  "requestFeedback":  true,
+  "userFacing":  true
+}
