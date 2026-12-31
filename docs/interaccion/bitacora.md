@@ -155,6 +155,14 @@ Decisiones de Dimas que cambian qué se construye. No son incidentes; se anotan 
 - **Qué queda inconsistente y hay que decidir.** La campaña de demostración precargada (`src/data/tpCampaign.ts`) sigue llamando al motor falso al cargarse y genera archivos con la etiqueta de Vina. La interfaz y los interlocks siguen siendo los de una campaña de docking.
 - **Qué no está decidido.** El método de solubilidad y los datos contra los que se valida.
 
+### 31-dic-2026, 13:35 — Se quita todo lo de docking, incluidos PDBQT y Open Babel
+
+- **Qué se decidió.** Dimas ordena sacar del código todo lo de docking, no sólo deshabilitarlo: «saca todo lo de docking», incluida la preparación de PDBQT y Open Babel, porque el PDBQT sólo sirve para docking. Issue [#19](https://github.com/dimacio/demos_computacional/issues/19); el producto queda enfocado en solubilidad.
+- **Qué salió.** El motor falso `runLocalDocking` y toda la cadena que colgaba de él: lectura de `.dlg` (clusters, poses, RMSD), interacciones, mapa de contactos, comparación contra el control nulo, ranking de ligandos, cajas, la campaña de demostración precargada (`src/data/tpCampaign.ts` queda sólo con el catálogo de herramientas y los dos archivos precargados), los nueve interlocks de campaña (`src/lib/interlocks.ts`), la vista «Selección para MD», los encargos externos (dinámica molecular y MM-GBSA), «Proponer modificaciones», el motor de Open Babel (`src/engines/obabel.ts`, `public/lib/openbabel/`) y `preparePdbqtFromLigand`. El visor 3D quedó reducido a mostrar una molécula sola (el confórmero `.mol`), que es lo único que sigue corriendo.
+- **Qué quedó.** Conformador y MMFF94 (OpenChemLib), GFN2-xTB (occjs), el árbol de archivos con procedencia y hash, el auditor por contenido, la cita por archivo y línea, el chat con herramientas y las herramientas de cuaderno.
+- **Qué queda inconsistente y hay que decidir.** `criterios_campana.toml` y `src/lib/criteria.ts` siguen declarando umbrales de go/no-go de docking (rmstol, población de cluster, control nulo, ρ de tamaño): hoy no gobiernan ningún control y hay que rehacerlos para solubilidad o sacarlos.
+- **Dónde está lo borrado.** Último commit con docking: `2939505`. Nada se perdió: está en el historial.
+
 ## Mediciones previas a la etapa 0
 
 Hechas el 31-dic-2026 para saber si los tests del plan se podían correr.
