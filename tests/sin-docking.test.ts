@@ -14,8 +14,14 @@ const EXTENSIONES_TEXTO = /\.(ts|tsx|js|jsx|mjs|css|html|json|py|wasm)$/;
 // Mismo criterio que el grep de aceptación: «vina» se busca como subcadena, no
 // como palabra, para que no se cuele «Vina 1.2.3» ni «vina_result». Se suman las
 // cadenas que delatan la maquinaria que colgaba del docking (ronda 1 de
-// correcciones): el formato .dlg, los interlocks de campaña, los umbrales de
-// go/no-go y el receptor, que sólo tenía sentido para acoplar.
+// correcciones): el formato .dlg, los umbrales de go/no-go y el receptor, que
+// sólo tenía sentido para acoplar.
+//
+// «interlock» se prohibía desde la ronda 1 y se sacó de esta lista por el
+// incidente I-019: el mecanismo de interlocks no era de docking sino del harness
+// (diseño 2026-12-31, reglas S1–S3), y volvió. Lo que sí era de docking de
+// aquellos interlocks (cajas, poses, receptor, control nulo, réplicas de MD) se
+// sigue buscando por sus propios términos acá y en IDS_RETIRADOS.
 const PROHIBIDAS = [
   /docking/i,
   /vina/i,
@@ -24,7 +30,6 @@ const PROHIBIDAS = [
   /open ?babel/i,
   /obabel/i,
   /\.dlg/i,
-  /interlock/i,
   /rmstol/i,
   /control_nulo/i,
   /receptor/i,
@@ -75,7 +80,7 @@ describe('sin docking: el código no nombra docking, PDBQT ni Open Babel', () =>
     const texto = aEscanear()
       .map((f) => readFileSync(f, 'latin1'))
       .join('\n');
-    for (const aguja of ['.dlg', 'Interlock', 'rmstol', 'control_nulo', 'Receptor']) {
+    for (const aguja of ['.dlg', 'rmstol', 'control_nulo', 'Receptor']) {
       expect(texto.toLowerCase(), aguja).not.toContain(aguja.toLowerCase());
     }
   });
