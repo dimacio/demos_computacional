@@ -168,6 +168,8 @@ Formato: qué pasó, por qué no se detectó antes, y la regla que lo habría at
 
 **Regla.** Antes de despachar la primera tarea de un plan, el cruce previo busca en `tests/` y en `src/` cada cadena, nombre o supuesto que el plan exige o prohíbe (guardas de fuente, listas exhaustivas, «no puede pasar X») y lo verifica abriendo el código; un supuesto no verificado se escribe en el plan como supuesto. *Estado: de palabra.*
 
+**Revisión final de la rama.** La revisión de toda la rama encontró cuatro defectos más que ninguna revisión por tarea había visto: (F1) el lector aceptaba una comparación con números en un paso bloqueado o no corrido y en experimentos que no son repeticiones; (F2) un paso cuya entrada no salió de ese experimento se grababa «desde la muestra», y repetirlo corría otra cosa o fallaba; (F3) el `.mol` de salida registraba una semilla que el motor no había usado; (F4) una referencia vieja a la campaña podía hacer que la cola de registro perdiera un paso o duplicara un experimento. La nota del coordinador en el registro de la ejecución que daba ese riesgo por descartado («la fusión no borra») era falsa. Se agrega a la regla: una nota del coordinador que descarta un riesgo se escribe con la evidencia que la sostiene (archivo y línea), o se deja como riesgo abierto.
+
 ## Cambios de alcance
 
 Decisiones de Dimas que cambian qué se construye. No son incidentes; se anotan para que el historial explique por qué quedó código sin uso.
