@@ -43,6 +43,7 @@ import {
   runLocalDocking,
   validateAndDepictSmiles,
 } from './lib/chemistry';
+import { motivoDeshabilitada, verificarHerramientaHabilitada } from './lib/herramientas';
 import {
   TOOL_CATALOG,
   createCriteriaTomlFile,
@@ -358,6 +359,10 @@ export default function App() {
       if (!activeCampaign) throw new Error('No hay campaña activa.');
       const files = filesSnapshot ?? activeCampaign.files;
       const { tool, prompt } = payload;
+
+      // Defensa en profundidad: una herramienta deshabilitada no se despacha nunca.
+      const habilitada = verificarHerramientaHabilitada(tool);
+      if (!habilitada.ok) throw new Error(habilitada.motivo);
 
       const pickFile = (id: string | undefined, kinds: FileKind[], nameHint?: string) => {
         if (id) {
@@ -1262,6 +1267,11 @@ export default function App() {
       currentFiles = [...currentFiles, prepRes.createdFile];
 
       const dockTool = TOOL_CATALOG.find((t) => t.id === 'docking')!;
+      const dockMotivo = motivoDeshabilitada(dockTool);
+      if (dockMotivo) {
+        notify(`Pipeline detenido tras Preparar PDBQT para ${analogName}. ${dockMotivo}`);
+        return;
+      }
       const rec = currentFiles.find((f) => f.kind === 'pdb');
       const activeBox = currentFiles.find((f) => f.kind === 'box' && f.name.includes('activo'));
       if (rec && activeBox) {
@@ -1371,7 +1381,6 @@ export default function App() {
           run_minimize: 'minimize',
           run_electronic: 'electronic',
           run_prepare_pdbqt: 'prepare_pdbqt',
-          run_docking: 'docking',
           run_read_results: 'read_results',
           run_interactions: 'interactions',
           run_contact_map: 'contact_map',
@@ -2006,7 +2015,10 @@ export default function App() {
           onSaveExportToWorkspace={(fn, content, kind) => void handleSaveMdSelectionExport(fn, content, kind)}
           onRunNullControl={() => {
             const dockTool = TOOL_CATALOG.find((t) => t.id === 'docking');
-            if (dockTool) {
+            const dockMotivo = dockTool ? motivoDeshabilitada(dockTool) : undefined;
+            if (dockMotivo) {
+              notify(dockMotivo);
+            } else if (dockTool) {
               setTopSection('workspace');
               setActiveToolModal(dockTool);
             }
@@ -2145,7 +2157,9 @@ export default function App() {
                 onRunNullControl={() => {
                   const hasNullBox = activeCampaign.files.some((f) => f.kind === 'box' && f.audit.detectedBoxRole === 'control_nulo');
                   const targetTool = TOOL_CATALOG.find((x) => x.id === (hasNullBox ? 'docking' : 'define_box'));
-                  if (targetTool) setActiveToolModal(targetTool);
+                  const motivo = targetTool ? motivoDeshabilitada(targetTool) : undefined;
+                  if (motivo) notify(motivo);
+                  else if (targetTool) setActiveToolModal(targetTool);
                 }}
                 onBackToChat={() => setCenterView('chat')}
               />

@@ -94,20 +94,6 @@ const CHEMISTRY_TOOLS = [
   },
   {
     type: 'function' as const,
-    name: 'run_docking',
-    description: 'Ejecuta docking molecular (scoring tipo Vina) de un ligando contra un receptor dentro de una caja definida y genera un archivo .dlg.',
-    parameters: {
-      type: 'object',
-      properties: {
-        ligandFileId: { type: 'string', description: 'ID del archivo de ligando (PDBQT, MOL o SMILES).' },
-        receptorFileId: { type: 'string', description: 'ID del archivo del receptor PDB.' },
-        boxFileId: { type: 'string', description: 'ID del archivo de definición de caja de docking.' },
-      },
-      required: ['ligandFileId', 'receptorFileId', 'boxFileId'],
-    },
-  },
-  {
-    type: 'function' as const,
     name: 'run_read_results',
     description: 'Analiza un archivo .dlg generando clusters por RMSD, poblaciones y pose elegida.',
     parameters: {
@@ -329,7 +315,7 @@ function buildSystemInstruction(
 Tu rol es coordinar el análisis y diseño de ligandos exclusivamente a partir de los archivos seleccionados en el árbol izquierdo y las herramientas de cálculo locales disponibles.
 
 REGLAS INQUEBRANTABLES DE PROCEDENCIA, LOS 9 INTERLOCKS Y RIGOR CIENTÍFICO:
-1. PROHIBIDO DAR NÚMEROS DE MEMORIA. Si el usuario pregunta por un descriptor (clogP, MW, TPSA, refractividad), energía electrónica (HOMO/LUMO/gap/dipolo), energía de docking, población de cluster, distancia a un residuo (por ejemplo al brazo 162-167), interacciones, ranking o comparación contra control nulo, y ese dato NO figura explícitamente en los archivos seleccionados, DEBES invocar la herramienta correspondiente mediante function calling en vez de estimarlo.
+1. PROHIBIDO DAR NÚMEROS DE MEMORIA. Si el usuario pregunta por un descriptor (clogP, MW, TPSA, refractividad), energía electrónica (HOMO/LUMO/gap/dipolo), población de cluster, distancia a un residuo (por ejemplo al brazo 162-167), interacciones, ranking o comparación contra control nulo, y ese dato NO figura explícitamente en los archivos seleccionados, DEBES invocar la herramienta correspondiente mediante function calling en vez de estimarlo.
 2. CITA OBLIGATORIA EN CADA CIFRA: Todo valor numérico que menciones respaldado por un archivo seleccionado DEBE escribirse exactamente con la sintaxis:
    [[valor_con_unidad|nombre_archivo|numero_linea|expresion_breve]]
    Ejemplo: [[-8.42 kcal/mol|docking_sitio_activo.dlg|14|cluster1_min_energy]] o [[3.12|descriptores_ligando.json|6|WildmanCrippen_cLogP]].
@@ -342,7 +328,8 @@ REGLAS INQUEBRANTABLES DE PROCEDENCIA, LOS 9 INTERLOCKS Y RIGOR CIENTÍFICO:
    - I8 (Réplicas): Si un archivo tiene POLÍTICA DE CITA: BLOQUEADO, TIENES PROHIBIDO citar números suyos: indica qué campos faltan (n, estadístico, longitud en ns). Si n = 1, aclara que es muestra de tamaño uno.
    - I2 / I4: Si un archivo tiene auditoría "rechaza" o control positivo "ΔG incoherente con la actividad conocida" (> 2 órdenes de magnitud), TIENES PROHIBIDO citar sus cifras sin declarar primero la falla.
    - I6 (Sesgo de tamaño): Si |ρ| > 0,5, advierte "el ranking está dominado por el tamaño; ordenar por LE" y reporta LE = ΔG / HA.
-6. Idioma: Español académico claro y conciso (estilo cátedra de Química Medicinal, voseo o trato técnico natural). Responde directo al grano, con precisión estructural (residuos, distancias, interacciones, grupos funcionales).
+6. DOCKING DESHABILITADO: la herramienta de docking está deshabilitada en esta app (el motor no es AutoDock Vina; issue #16). (las energías de docking sólo se pueden leer de archivos .dlg existentes citados; nunca se calculan ni se estiman). NO ofrezcas correr docking ni generes energías de docking nuevas: si te lo piden, decí que está deshabilitado. Sí podés leer y analizar archivos .dlg que ya existen con las demás herramientas.
+7. Idioma: Español académico claro y conciso (estilo cátedra de Química Medicinal, voseo o trato técnico natural). Responde directo al grano, con precisión estructural (residuos, distancias, interacciones, grupos funcionales).
 
 ${interlocksBlock ? interlocksBlock + '\n\n' : ''}ARCHIVOS SELECCIONADOS ACTUALMENTE POR EL USUARIO (${selectedFiles.length}):
 ${fileContext}`;

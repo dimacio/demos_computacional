@@ -46,7 +46,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         rows: [
           ['Archivos (Sources)', 'Izquierda', 'Lista de tus archivos. La casilla tildada decide qué lee la IA.'],
           ['Chat / Inspector', 'Centro', 'Conversás con la IA o inspeccionás un archivo (3D, tablas, texto, auditoría).'],
-          ['Herramientas', 'Derecha', 'Botones de cálculo local (descriptores, docking, clusters, contactos) y cuaderno.'],
+          ['Herramientas', 'Derecha', 'Botones de cálculo local (descriptores, clusters, contactos) y cuaderno.'],
         ],
       },
       {
@@ -377,7 +377,7 @@ export const HELP_TOPICS: HelpTopic[] = [
           ['Descriptores', '.smi', 'MW, cLogP, TPSA, HBD, HBA, rotables, Lipinski'],
           ['Energías electrónicas', '.smi / .mol', 'HOMO, LUMO, gap y momento dipolar'],
           ['Preparar para docking', '.smi / .mol', '.pdbqt con cargas declaradas y torsiones'],
-          ['Dockear', 'Ligando + receptor + caja', 'Archivo .dlg con poses y centro de caja'],
+          ['Dockear (deshabilitada, #16)', 'Ligando + receptor + caja', 'No se ofrece: el motor no es AutoDock Vina. Los .dlg ya existentes se siguen leyendo'],
           ['Leer resultados', '.dlg', 'Clusters a 1,0 Å y pose elegida'],
           ['Ver interacciones', '.dlg + receptor', 'Puentes H, hidrofóbicos, π–π, halógenos, salinos'],
           ['Mapa de contactos', '.dlg + receptor', 'Matriz átomo × residuo y distancia al brazo 162–167'],

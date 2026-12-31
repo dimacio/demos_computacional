@@ -10,6 +10,8 @@
 
 **Spec:** `claude/diseno-entorno-excipientes.md` (proyecto «química medicinal»), secciones 0, 5.4 y 7. Este plan cubre **sólo el paso 0** del orden de trabajo de §7. Los pasos siguientes —separar núcleo y dominio, capa 1, capa 2 y capa 3 de excipientes— van cada uno en su propio plan, porque cada uno entrega software que funciona y se prueba solo.
 
+> **Cambio de alcance, 31-dic-2026 (decisión de Dimas):** se descarta la función de docking y el foco pasa a la solubilidad. Las **tareas 4 y 5 quedan canceladas** (issues #3 y #4, cerrados como no planificados) y la herramienta de docking se deshabilita sin borrar código (#16). Las tareas 0 a 3 están hechas y en `main`. Las tareas 6 y 7 hay que replantearlas sin docking. El texto de las tareas 4 y 5 se conserva abajo como registro de lo que se había planeado.
+
 ## Global Constraints
 
 - **Ninguna etiqueta de método puede nombrar un método que no es el que corre.** Cadenas prohibidas en `src/` y `server.ts` al terminar: `proxy local`, `Motor compatible`, `MMFF94_steepest_descent_140_steps`, `LigandoLab3D`.
@@ -151,7 +153,7 @@ LICENCIAS.md
 - [ ] **Step 4: La opción «Mulliken» se quita** de la interfaz y de la herramienta: Open Babel escribe cargas de Gasteiger y ningún motor de la app calcula Mulliken para un PDBQT. Si la declaración de protonación del interlock I1 implica una carga total distinta de la que dio Open Babel a ese pH, el archivo se crea con esa discrepancia en `audit.discrepancies`; no se corrige ninguna de las dos en silencio.
 - [ ] **Step 5:** Correr; esperado: pasa. Commit.
 
-### Task 4: Docking real (Webina)
+### Task 4: Docking real (Webina) — CANCELADA (31-dic-2026)
 
 **Files:**
 - Create: `src/engines/vina.ts`, `tests/browser/vina.test.ts`, `public/lib/Webina/*`, `tests/fixtures/2B6A_receptor.pdbqt`, `tests/fixtures/T50_ligando.pdbqt`
@@ -177,7 +179,7 @@ LICENCIAS.md
 - [ ] **Step 6:** `App.tsx:675`: la semilla es un campo de la herramienta, por defecto 42, y queda en la procedencia.
 - [ ] **Step 7:** Correr; esperado: pasa. Commit.
 
-### Task 5: Receptor de PDB a PDBQT
+### Task 5: Receptor de PDB a PDBQT — CANCELADA (31-dic-2026)
 
 **Files:**
 - Modify: `src/engines/obabel.ts`, `src/App.tsx:675-713`, `tests/browser/obabel.test.ts`
