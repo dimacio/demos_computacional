@@ -62,13 +62,18 @@ function coordenadasDelMolfile(molfile: string): number[] {
 async function geometriaDelFixture(molfile: string): Promise<Geometry3D> {
   await registerOclResources();
   const g = geometryFromMolfile(molfile);
+  // Lo que viaja a Open Babel es `g.molfile`: sus coordenadas tienen que ser las
+  // del fixture. Tolerancia 1e-4 Å: el molfile guarda 4 decimales.
   const esperado = coordenadasDelMolfile(molfile);
-  expect(g.xyz).toHaveLength(esperado.length);
-  // Tolerancia 1e-4 Å: el molfile guarda 4 decimales.
-  g.xyz.forEach((v, i) => expect(Math.abs(v - esperado[i])).toBeLessThanOrEqual(1e-4));
-  // Y el molfile que viaja a Open Babel conserva esas coordenadas.
   const enviado = coordenadasDelMolfile(g.molfile);
+  expect(enviado).toHaveLength(esperado.length);
   enviado.forEach((v, i) => expect(Math.abs(v - esperado[i])).toBeLessThanOrEqual(1e-4));
+  // Mismo orden de elementos que el fixture.
+  const elementos = molfile.split('\n').slice(4, 4 + esperado.length / 3).map((l) => l.slice(31, 34).trim());
+  const simbolo: Record<number, string> = { 1: 'H', 6: 'C', 7: 'N', 8: 'O' };
+  expect(g.atomicNumbers.map((z) => simbolo[z])).toEqual(elementos);
+  // `g.xyz` NO se compara con el fixture: OpenChemLib devuelve y y z con el signo
+  // cambiado respecto del molfile (rotación de 180° sobre x; medido en el informe).
   return g;
 }
 

@@ -71,6 +71,7 @@ import { MdSelectionView } from './components/MdSelectionView';
 import {
   analyzeReceptorCoCrystalDistance,
   buildRankingInterlockReport,
+  agregarRemarkCargaProtonacion,
   compararProtonacionConCarga,
   detectIonizableGroups,
   evaluateCampaignInterlocks,
@@ -551,29 +552,27 @@ export default function App() {
           const prep = await preparePdbqtFromLigand(smiles, base, resolvedProtonation);
           // El nombre no declara el método de cargas: eso lo dice el contenido (REMARK CHARGE_MODEL).
           const outName = `${base}.pdbqt`;
+          // Interlock #1: la carga que implica la protonación declarada contra la que dio Open Babel.
+          // Si difieren, el archivo se crea igual con la discrepancia escrita en su propio contenido
+          // (REMARK PROTONATION_CHARGE_CHECK): el auditor la lee de ahí y sobrevive a re-auditar.
+          // Ningún valor se corrige.
+          const pdbqtText = resolvedProtonation.declared
+            ? agregarRemarkCargaProtonacion(
+                prep.pdbqtText,
+                compararProtonacionConCarga(resolvedProtonation, prep.totalCharge, prep.parentFormalCharge),
+                resolvedProtonation.ph,
+                prep.totalCharge
+              )
+            : prep.pdbqtText;
           const wf = await createWorkspaceFile(
             outName,
             'pdbqt',
-            textToBytes(prep.pdbqtText),
+            textToBytes(pdbqtText),
             { type: 'generated', toolId: tool.id, toolLabel: tool.name, parentFileIds: [lig.id], promptUsed: prompt },
             files,
             true
           );
           wf.interlockMetadata = { protonation: resolvedProtonation };
-          // Interlock #1: la carga que implica la protonación declarada contra la que dio Open Babel.
-          // Si difieren, el archivo se crea igual con la discrepancia registrada; ningún valor se corrige.
-          if (resolvedProtonation.declared) {
-            const cmp = compararProtonacionConCarga(resolvedProtonation, prep.totalCharge, prep.parentFormalCharge);
-            if (cmp.estado === 'discrepa') {
-              wf.audit = {
-                ...wf.audit,
-                verdict: 'rechaza',
-                discrepancies: [...wf.audit.discrepancies, cmp.mensaje],
-              };
-            } else if (cmp.estado === 'no_comparable') {
-              wf.audit = { ...wf.audit, findings: [...wf.audit.findings, `Interlock #1: carga no contrastada con la protonación. ${cmp.motivo}`] };
-            }
-          }
           wf.lineageNotes = [
             resolvedProtonation.declared
               ? `Interlock #1: protonación declarada a pH ${resolvedProtonation.ph.toFixed(1)} (${

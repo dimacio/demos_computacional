@@ -14,7 +14,7 @@ import {
   StericClashCheck,
   WorkspaceFile,
 } from '../types/workspace';
-import { bytesToText, euclideanDistance } from './provenance';
+import { bytesToText, euclideanDistance, mensajeDiscrepanciaProtonacion } from './provenance';
 import {
   SOLVENT_AND_ION_RESNAMES,
   checkPoseStericClashes,
@@ -88,10 +88,6 @@ export type ComparacionProtonacionCarga =
 
 const TOLERANCIA_CARGA_ENTERA = 0.5;
 
-function coma(n: number): string {
-  return n.toFixed(3).replace('.', ',').replace(/0+$/, '').replace(/,$/, '');
-}
-
 /**
  * Interlock #1: contrasta la carga total que implica la protonación declarada
  * con la que dio Open Babel a ese pH. No corrige ninguna de las dos: si
@@ -117,14 +113,36 @@ export function compararProtonacionConCarga(
   if (Math.abs(cargaOpenBabel - implicada) <= TOLERANCIA_CARGA_ENTERA) {
     return { estado: 'coincide', cargaImplicada: implicada };
   }
-  const signo = (n: number) => (n < 0 ? `−${coma(Math.abs(n))}` : coma(n));
   return {
     estado: 'discrepa',
     cargaImplicada: implicada,
-    mensaje:
-      `Discrepancia de protonación (Interlock #1): el estado declarado a pH ${decl.ph.toFixed(1)} implica carga total ${signo(implicada)}, ` +
-      `pero Open Babel produjo ${signo(cargaOpenBabel)} a ese pH. No se corrigió ninguno de los dos valores.`,
+    mensaje: mensajeDiscrepanciaProtonacion(decl.ph, implicada, cargaOpenBabel),
   };
+}
+
+/**
+ * Escribe el resultado del chequeo de carga en el propio PDBQT
+ * (`REMARK  PROTONATION_CHARGE_CHECK`), para que el auditor lo derive del
+ * contenido y no se pierda al re-auditar. Si coincide, devuelve el texto igual.
+ * No colisiona con los REMARK que lee el harness (SMILES, CHARGE_MODEL, PH_TRABAJO,
+ * PROTONATION_STATE, ...): tiene nombre propio. Va antes de la primera línea ROOT.
+ */
+export function agregarRemarkCargaProtonacion(
+  pdbqt: string,
+  cmp: ComparacionProtonacionCarga,
+  ph: number,
+  cargaOpenBabel: number
+): string {
+  let linea: string;
+  if (cmp.estado === 'discrepa') {
+    linea = `REMARK  PROTONATION_CHARGE_CHECK: discrepancia ph=${ph.toFixed(1)} carga_implicada=${cmp.cargaImplicada} carga_openbabel=${cargaOpenBabel}`;
+  } else if (cmp.estado === 'no_comparable') {
+    linea = `REMARK  PROTONATION_CHARGE_CHECK: no_comparable motivo=${cmp.motivo.replace(/\s+/g, ' ')}`;
+  } else {
+    return pdbqt;
+  }
+  const i = pdbqt.search(/^ROOT\s*$/m);
+  return i < 0 ? pdbqt + linea + '\n' : pdbqt.slice(0, i) + linea + '\n' + pdbqt.slice(i);
 }
 
 export function detectIonizableGroups(

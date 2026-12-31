@@ -586,6 +586,11 @@ function autoDockType(element: string, isAromatic: boolean): string {
   return element;
 }
 
+/** Quita la línea «REMARK  Name =» vacía que escribe Open Babel, esté donde esté. */
+export function quitarNombreVacioDeOpenBabel(texto: string): string {
+  return texto.replace(/^REMARK {2}Name = *\r?\n/m, '');
+}
+
 /** pH al que se prepara el PDBQT cuando la protonación no está declarada (archivo marcado incompleto). */
 const PH_PDBQT_SIN_DECLARAR = 7.4;
 
@@ -632,7 +637,7 @@ export async function preparePdbqtFromLigand(
   }
   // El texto de Open Babel va intacto, salvo su línea «REMARK  Name =» vacía
   // (el nombre ya está arriba).
-  const cuerpo = ob.pdbqt.replace(/^REMARK {2}Name = *\r?\n/, '');
+  const cuerpo = quitarNombreVacioDeOpenBabel(ob.pdbqt);
   return {
     pdbqtText: lines.join('\n') + '\n' + cuerpo + (cuerpo.endsWith('\n') ? '' : '\n'),
     nTorsions: ob.nTorsions,

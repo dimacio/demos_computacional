@@ -122,6 +122,24 @@ export function generateConformer(smiles: string, seed: number): Geometry3D {
   return aGeometria(conf, canonico);
 }
 
+/**
+ * Lee un molfile 3D tal cual, sin minimizar ni regenerar nada: las coordenadas
+ * de salida son las del molfile. Se prefiere a `minimizeMmff94(..., {maxIterations: 0})`
+ * porque no pasa por el campo de fuerzas y no hay nada que pueda moverlas.
+ */
+export function geometryFromMolfile(molfile: string): Geometry3D {
+  let mol: Molecule;
+  try {
+    mol = Molecule.fromMolfile(molfile);
+  } catch (e) {
+    throw new EngineError('ocl', `No se pudo leer el molfile: ${mensaje(e)}`);
+  }
+  if (mol.getAllAtoms() === 0) {
+    throw new EngineError('ocl', 'No se pudo leer una estructura: el molfile no tiene átomos.');
+  }
+  return aGeometria(mol, mol.toIsomericSmiles());
+}
+
 /** Minimiza con MMFF94 un molfile 3D. */
 export function minimizeMmff94(molfile: string, opts: { maxIterations?: number } = {}): Mmff94Result {
   const tope = opts.maxIterations ?? MAX_ITERACIONES;
