@@ -13,18 +13,19 @@ import { EngineError } from './errors';
 import type { Geometry3D } from './ocl3d';
 
 /**
- * Etiqueta de cargas de los PDBQT. Una sola palabra porque
- * `provenance.ts` la lee con `[A-Za-z0-9_-]+`. No es «Gasteiger» a secas: ver
- * `PDBQT_CHARGE_MODEL_DESCRIPCION` y `gasteigerEquality` en
- * tests/fixtures/obabel-referencia.json.
+ * Etiqueta de cargas de los PDBQT: una sola palabra porque `provenance.ts` la lee
+ * con `[A-Za-z0-9_-]+`. Etiqueta elegida por la persona responsable del proyecto el
+ * 31-dic-2026; el token anterior era `OpenBabel-percibidas`. La etiqueta NO viaja sin
+ * `PDBQT_CHARGE_MODEL_DESCRIPCION` (ver `gasteigerEquality` en
+ * tests/fixtures/obabel-referencia.json).
  */
-export const PDBQT_CHARGE_MODEL = 'OpenBabel-percibidas' as const;
+export const PDBQT_CHARGE_MODEL = 'Gasteiger' as const;
 
-/** Qué significa la etiqueta, en lo que se midió y nada más. */
+/** Advertencia que acompaña a la etiqueta, en lo que se midió y nada más. */
 export const PDBQT_CHARGE_MODEL_DESCRIPCION =
-  'Cargas parciales tal como las percibe Open Babel (compilación WebAssembly que viaja con la app) al escribir el PDBQT. ' +
-  'En moléculas neutras coinciden con el modelo Gasteiger de Open Babel; en iones incorporan la carga formal y difieren de ' +
-  'la salida de ese modelo. Se contrastaron átomo por átomo contra Open Babel 3.1.0 nativo.';
+  'Son las cargas parciales que Open Babel (compilación WebAssembly que viaja con la app) percibe al escribir el PDBQT. ' +
+  'En moléculas neutras son idénticas al modelo Gasteiger de Open Babel; en iones incorporan la carga formal y difieren de la ' +
+  'salida de ese modelo (hasta 0,31 e medidos en el anión del ibuprofeno). Se contrastaron átomo por átomo contra Open Babel 3.1.0 nativo.';
 
 export type PdbqtResult = {
   /** Texto PDBQT tal como lo devuelve Open Babel (sin los REMARK del harness). */

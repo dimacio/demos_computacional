@@ -651,7 +651,8 @@ export async function createPreloadedTpCampaign(): Promise<Campaign> {
     true
   );
 
-  // Ejemplo del auditor (§5): el nombre dice Gasteiger y la cabecera declara Mulliken.
+  // Ejemplo del auditor (§5): el nombre dice Gasteiger y la cabecera declara Mulliken (la cabecera real
+  // del archivo base dice Gasteiger, con la salvedad de iones de `PDBQT_CHARGE_MODEL_DESCRIPCION`).
   // DATO DE DEMOSTRACIÓN con la etiqueta deliberadamente MAL puesta: se parte del PDBQT
   // real del ligando base y sólo se reescribe la línea REMARK CHARGE_MODEL. Las cargas
   // del cuerpo NO son Mulliken; el archivo existe para mostrar que el auditor lee el

@@ -588,7 +588,7 @@ export default function App() {
           return {
             createdFile: wf,
             summary: resolvedProtonation.declared
-              ? `PDBQT listo (pH ${resolvedProtonation.ph.toFixed(1)}, cargas ${PDBQT_CHARGE_MODEL}, ${prep.nTorsions} torsiones)`
+              ? `PDBQT listo (pH ${resolvedProtonation.ph.toFixed(1)}, carga: ${PDBQT_CHARGE_MODEL} según Open Babel, que en iones difiere del modelo de ese nombre; ${prep.nTorsions} torsiones)`
               : `PDBQT generado INCOMPLETO (sin protonación declarada · Interlock #1)`,
           };
         }

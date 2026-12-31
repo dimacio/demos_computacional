@@ -12,7 +12,7 @@ const PROHIBIDAS = [
   'MMFF94_steepest_descent_140_steps',
   'LigandoLab3D',
   'CC(=O)Nc1ccc(O)cc1', // paracetamol usado como molécula de relleno
-  'cargas Gasteiger', // el PDBQT lleva cargas de Open Babel («OpenBabel-percibidas»), no el modelo Gasteiger a secas
+  'cargas Gasteiger', // la afirmación pelada: la etiqueta Gasteiger va siempre con su advertencia de iones
 ];
 // Límite del filtro: sólo se leen estas extensiones (hoy `src/` tiene .ts, .tsx
 // y .css). Un archivo futuro con otra extensión (.svg, .mjs, ...) quedaría
