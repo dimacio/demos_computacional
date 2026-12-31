@@ -25,15 +25,21 @@ const esEstructura = (f: WorkspaceFile): boolean => f.kind === 'smiles' || f.kin
  * padre, o cuyo padre ya no está o no es una estructura, es su propia muestra.
  */
 export function muestraDe(archivo: WorkspaceFile, files: WorkspaceFile[]): WorkspaceFile {
-  let actual = archivo;
+  const cadena = ascendencia(archivo, files);
+  return cadena[cadena.length - 1];
+}
+
+/** El archivo y sus ancestros, por la misma regla que `muestraDe`: `[archivo, padre, …, raíz]`. */
+function ascendencia(archivo: WorkspaceFile, files: WorkspaceFile[]): WorkspaceFile[] {
+  const cadena = [archivo];
   const vistos = new Set<string>([archivo.id]);
   for (;;) {
-    const idPadre = actual.origin.parentFileIds[0];
-    if (!idPadre || vistos.has(idPadre)) return actual;
+    const idPadre = cadena[cadena.length - 1].origin.parentFileIds[0];
+    if (!idPadre || vistos.has(idPadre)) return cadena;
     const padre = files.find((f) => f.id === idPadre);
-    if (!padre || !esEstructura(padre)) return actual;
+    if (!padre || !esEstructura(padre)) return cadena;
     vistos.add(padre.id);
-    actual = padre;
+    cadena.push(padre);
   }
 }
 
@@ -100,14 +106,37 @@ function ubicarExperimento(
   }
 }
 
-/** De dónde tomó su entrada el paso: la muestra, o el último paso `ok` cuya salida es ese archivo. */
-function entradaDelPaso(entrada: WorkspaceFile, muestra: WorkspaceFile, previos: PasoRegistrado[]): EntradaPaso {
-  if (entrada.id === muestra.id) return { tipo: 'muestra' };
-  for (let i = previos.length - 1; i >= 0; i--) {
-    if (previos[i].estado === 'ok' && previos[i].salida?.sha256 === entrada.sha256) return { tipo: 'paso', numero: i + 1 };
+/** Número del último paso `ok` de `pasos` cuya salida es ese archivo (por SHA-256), o null. */
+function pasoQueProdujo(entrada: WorkspaceFile, pasos: PasoRegistrado[]): number | null {
+  for (let i = pasos.length - 1; i >= 0; i--) {
+    if (pasos[i].estado === 'ok' && pasos[i].salida?.sha256 === entrada.sha256) return i + 1;
   }
-  // Ningún paso produjo ese archivo: sale de la muestra, y `entradaArchivo` del registro dice de qué archivo real.
-  return { tipo: 'muestra' };
+  return null;
+}
+
+type Ubicado = ReturnType<typeof ubicarExperimento>;
+
+/**
+ * Dónde se graba un paso y de dónde tomó su entrada. Si la entrada es la salida de
+ * un paso `ok` del experimento suelto de uno de sus ancestros (se busca desde la raíz,
+ * por SHA-256), el paso sigue en ese experimento y su entrada es ese paso. Si no
+ * (la entrada es la raíz, o ningún paso grabado la produjo: la salida de una
+ * repetición o de un método, o un archivo anterior a este registro), la entrada
+ * misma es la muestra: el paso va a su propio experimento suelto. Así el registro
+ * nunca dice «desde la muestra» de un paso que corrió sobre otro archivo.
+ */
+function ubicarPaso(
+  campana: CampanaRegistro,
+  entrada: WorkspaceFile
+): { muestra: WorkspaceFile; ubicado: Ubicado; desde: EntradaPaso } {
+  const ancestros = ascendencia(entrada, campana.files).slice(1).reverse();
+  for (const a of ancestros) {
+    const ubicado = ubicarExperimento(campana, a);
+    if (!('experimento' in ubicado)) continue;
+    const numero = pasoQueProdujo(entrada, ubicado.experimento.pasos);
+    if (numero !== null) return { muestra: a, ubicado, desde: { tipo: 'paso', numero } };
+  }
+  return { muestra: entrada, ubicado: ubicarExperimento(campana, entrada), desde: { tipo: 'muestra' } };
 }
 
 /**
@@ -123,15 +152,14 @@ export async function registrarPaso(
   registro: PasoRegistrado,
   ahora: string
 ): Promise<CampanaRegistro> {
-  const muestra = muestraDe(entrada, campana.files);
-  if (muestra.kind !== 'smiles' && muestra.kind !== 'mol3d') {
-    throw new Error(`No se puede registrar el paso: la muestra «${muestra.name}» no es una estructura (tipo ${muestra.kind}).`);
+  if (!esEstructura(entrada)) {
+    throw new Error(`No se puede registrar el paso: la entrada «${entrada.name}» no es una estructura (tipo ${entrada.kind}).`);
   }
-  const tipo: TipoMuestra = muestra.kind;
-  const ubicado = ubicarExperimento(campana, muestra);
+  const { muestra, ubicado, desde } = ubicarPaso(campana, entrada);
+  const tipo = muestra.kind as TipoMuestra;
   const previo = 'experimento' in ubicado ? ubicado.experimento : null;
   const pasos = previo?.pasos ?? [];
-  const paso: PasoRegistrado = { ...registro, entrada: entradaDelPaso(entrada, muestra, pasos) };
+  const paso: PasoRegistrado = { ...registro, entrada: desde };
   const experimento: Experimento = previo
     ? { ...previo, pasos: [...pasos, paso] }
     : {

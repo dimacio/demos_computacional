@@ -203,11 +203,13 @@ describe('registrarPaso', () => {
     await expect(registrarPaso(camp([smi]), smi, malo, AHORA)).rejects.toThrow(/ionizacion/);
   });
 
-  test('entrada que no es la muestra ni la salida de un paso ok: entrada muestra, con el archivo real nombrado', async () => {
+  test('entrada que no es la muestra ni la salida de un paso ok: es la muestra de su propio experimento, con el archivo real nombrado', async () => {
     const mol = derivado('f_otro', 'otro_conf3d.mol', 'mol3d', 'otro\n', smi);
     const c = await registrarPaso(camp([smi, mol]), mol, pasoOk('minimize', mol, min), AHORA);
     const exp = experimentos(c.files)[0];
+    expect(experimentos(c.files).map((f) => f.name)).toEqual(['otro_conf3d.experimento.toml']);
     const e = leerExperimento(textoDe(exp), exp.name);
+    expect(e.muestra).toEqual({ nombre: 'otro_conf3d.mol', sha256: sha(mol.bytes), tipo: 'mol3d' });
     expect(e.pasos[0].entrada).toEqual({ tipo: 'muestra' });
     expect(e.pasos[0].entradaArchivo).toEqual({ nombre: 'otro_conf3d.mol', sha256: sha(mol.bytes) });
   });
@@ -215,9 +217,14 @@ describe('registrarPaso', () => {
   test('el paso bloqueado no cuenta como origen de una entrada: sólo los pasos ok', async () => {
     let c = await registrarPaso(camp([smi, conf]), smi, pasoBloqueado(smi), AHORA);
     c = await registrarPaso(c, conf, pasoOk('minimize', conf, min), AHORA);
-    const exp = experimentos(c.files)[0];
-    const e = leerExperimento(textoDe(exp), exp.name);
-    expect(e.pasos[1].entrada).toEqual({ tipo: 'muestra' });
+    // Ningún paso ok produjo conf: es la muestra de su propio experimento (revisión final, F2).
+    expect(experimentos(c.files).map((f) => f.name).sort()).toEqual(['etanol.experimento.toml', 'etanol_conf3d.experimento.toml']);
+    const raiz = experimentos(c.files).find((f) => f.name === 'etanol.experimento.toml')!;
+    expect(leerExperimento(textoDe(raiz), raiz.name).pasos.map((p) => p.estado)).toEqual(['bloqueado']);
+    const propio = experimentos(c.files).find((f) => f.name === 'etanol_conf3d.experimento.toml')!;
+    const e = leerExperimento(textoDe(propio), propio.name);
+    expect(e.muestra).toEqual({ nombre: 'etanol_conf3d.mol', sha256: sha(conf.bytes), tipo: 'mol3d' });
+    expect(e.pasos[0].entrada).toEqual({ tipo: 'muestra' });
   });
 
   test('experimento suelto ilegible: no se modifica (mismo sha256) y se crea el -2, donde se sigue', async () => {
@@ -254,7 +261,9 @@ describe('registrarPaso', () => {
     const original = experimentos(base.files)[0];
     const editado = { ...original, bytes: textToBytes(textoDe(original).replace('42', '43')) };
     editado.sha256 = sha(editado.bytes);
-    const c = await registrarPaso(camp([smi, conf, editado], base.experimentosEscritos), conf, pasoOk('minimize', conf, min), AHORA);
+    // El segundo paso parte de la muestra (con F2, uno sobre conf iría al experimento propio de conf: el editado no avala que conf salió de él).
+    const desc = derivado('f_desc2', 'etanol_descriptores.json', 'descriptors', '{}\n', smi);
+    const c = await registrarPaso(camp([smi, conf, editado], base.experimentosEscritos), smi, pasoOk('descriptors', smi, desc), AHORA);
     expect(c.files.find((f) => f.id === editado.id)).toBe(editado);
     expect(c.files.some((f) => f.name === 'etanol.experimento-2.toml')).toBe(true);
     expect(c.experimentosEscritos).not.toContain(editado.sha256);
