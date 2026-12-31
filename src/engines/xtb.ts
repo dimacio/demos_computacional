@@ -8,9 +8,10 @@
 import { EngineError } from './errors';
 import type { Geometry3D } from './ocl3d';
 import { calcularGfn2 } from './xtb-core';
+import { MOTORES } from './versiones';
 
 /** Única definición de la etiqueta: el resto del código la importa de acá. */
-export const XTB_METHOD = 'GFN2-xTB (occjs 0.9.7)' as const;
+export const XTB_METHOD = `GFN2-xTB (occjs ${MOTORES.occjs.version})`;
 
 export type Gfn2Result = {
   /** Energía total, Eh. */

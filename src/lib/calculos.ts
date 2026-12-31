@@ -1,10 +1,14 @@
 import { EngineError } from '../engines/errors';
+import { parametrosEfectivos, type ParametrosPaso } from '../engines/parametros';
+import { MOTORES, type MotorRegistrado } from '../engines/versiones';
 import type { ProtonationDeclaration, WorkspaceFile } from '../types/workspace';
 import {
+  computeDescriptorsFromSmiles,
   computeElectronicProperties,
   extractSmilesFromText,
   generate3DConformerMol,
   minimizeGeometry3D,
+  type ComputedDescriptors,
   type ElectronicProperties,
 } from './chemistry';
 import { resolveCampaignCriteria, type ResolvedCampaignCriteria } from './criteria';
@@ -40,6 +44,8 @@ export interface ContextoCalculo {
   /** Declaración de ionización (S1) para esta estructura. */
   declaracion?: ProtonationDeclaration;
   ahora?: string;
+  /** Parámetros pedidos para el motor; los que faltan toman el valor por defecto. */
+  parametros?: Partial<ParametrosPaso>;
 }
 
 export interface SalidaGobernada {
@@ -47,6 +53,10 @@ export interface SalidaGobernada {
   ionizacion: RegistroIonizacion;
   /** Carga total que recibió el motor. */
   cargaUsada: number;
+  /** Librerías y versiones que corrieron el cálculo. */
+  motores: MotorRegistrado[];
+  /** Parámetros efectivos que recibió el motor. */
+  parametros: ParametrosPaso;
 }
 
 /** Declaración de ionización de un archivo: la que hizo el usuario o la que viaja en su contenido (.mol de salida). */
@@ -140,12 +150,25 @@ function exigirCarga(obtenida: number, registro: RegistroIonizacion, criterios: 
   }
 }
 
-function bloque(criterios: ResolvedCampaignCriteria, registro: RegistroIonizacion, veredictos: VeredictoInterlock[]): BloqueHarness {
+function bloque(
+  criterios: ResolvedCampaignCriteria,
+  registro: RegistroIonizacion,
+  veredictos: VeredictoInterlock[],
+  motores: MotorRegistrado[],
+  parametros: ParametrosPaso
+): BloqueHarness {
   return {
     criterios: { archivo: criterios.fileName ?? '', sha256: criterios.sha256 ?? '' },
     ionizacion: registro,
     veredictos,
+    motores,
+    parametros,
   };
+}
+
+/** Descriptores moleculares (OpenChemLib). No aplica ningún interlock; sólo registra el motor. */
+export function calcularDescriptores(smiles: string, _ctx: ContextoCalculo): ComputedDescriptors & { motores: MotorRegistrado[] } {
+  return { ...computeDescriptorsFromSmiles(smiles), motores: [MOTORES.openchemlib] };
 }
 
 /** Confórmero 3D + MMFF94, gobernado por S1 y S3. */
@@ -154,10 +177,12 @@ export function calcularGeometria3D(
   title: string,
   ctx: ContextoCalculo
 ): ReturnType<typeof generate3DConformerMol> & SalidaGobernada {
+  const parametros = parametrosEfectivos(ctx.parametros);
+  const motores = [MOTORES.openchemlib];
   const { criterios, v1, registro } = gobernarS1(estructuraParaIonizacion({ smiles }), ctx);
   let conf: ReturnType<typeof generate3DConformerMol>;
   try {
-    conf = generate3DConformerMol(smiles, title);
+    conf = generate3DConformerMol(smiles, title, parametros);
   } catch (e) {
     throw comoS3(e, criterios, ctx.ahora);
   }
@@ -166,10 +191,12 @@ export function calcularGeometria3D(
   const veredictos = [v1, v3];
   return {
     ...conf,
-    molBlock: agregarPropiedadesMol(conf.molBlock, propiedadesMolDelHarness(bloque(criterios, registro, veredictos))),
+    molBlock: agregarPropiedadesMol(conf.molBlock, propiedadesMolDelHarness(bloque(criterios, registro, veredictos, motores, parametros))),
     veredictos,
     ionizacion: registro,
     cargaUsada: registro.cargaUsada,
+    motores,
+    parametros,
   };
 }
 
@@ -181,6 +208,8 @@ export function minimizarGeometria(
   sourceName: string,
   ctx: ContextoCalculo
 ): ReturnType<typeof minimizeGeometry3D> & SalidaGobernada {
+  const parametros = parametrosEfectivos(ctx.parametros);
+  const motores = [MOTORES.openchemlib];
   let estructura: { smiles: string; cargaFormal: number; atomosConCarga?: number; fragmentos?: number };
   let declaracion = ctx.declaracion;
   if (fileKind === 'mol3d') {
@@ -195,7 +224,7 @@ export function minimizarGeometria(
   const { criterios, v1, registro } = gobernarS1(estructura, { ...ctx, declaracion });
   let min: ReturnType<typeof minimizeGeometry3D>;
   try {
-    min = minimizeGeometry3D(inputText, fileKind, title, sourceName);
+    min = minimizeGeometry3D(inputText, fileKind, title, sourceName, parametros);
   } catch (e) {
     throw comoS3(e, criterios, ctx.ahora);
   }
@@ -204,10 +233,12 @@ export function minimizarGeometria(
   const veredictos = [v1, v3];
   return {
     ...min,
-    molBlock: agregarPropiedadesMol(min.molBlock, propiedadesMolDelHarness(bloque(criterios, registro, veredictos))),
+    molBlock: agregarPropiedadesMol(min.molBlock, propiedadesMolDelHarness(bloque(criterios, registro, veredictos, motores, parametros))),
     veredictos,
     ionizacion: registro,
     cargaUsada: registro.cargaUsada,
+    motores,
+    parametros,
   };
 }
 
@@ -221,10 +252,12 @@ export async function calcularElectronica(
   smiles: string,
   ctx: ContextoCalculo & { signal?: AbortSignal }
 ): Promise<ElectronicaGobernada> {
+  const parametros = parametrosEfectivos(ctx.parametros);
+  const motores = [MOTORES.openchemlib, MOTORES.occjs];
   const { criterios, v1, registro } = gobernarS1(estructuraParaIonizacion({ smiles }), ctx);
   let el: ElectronicProperties;
   try {
-    el = await computeElectronicProperties(smiles, { signal: ctx.signal });
+    el = await computeElectronicProperties(smiles, { signal: ctx.signal }, parametros);
   } catch (e) {
     throw comoS3(e, criterios, ctx.ahora);
   }
@@ -235,5 +268,5 @@ export async function calcularElectronica(
   }
   exigirCarga(el.charge, registro, criterios, ctx.ahora);
   const v3 = veredicto('S3', 'pasa', 'S3: MMFF94 y el SCF de GFN2-xTB convergieron.', criterios, ctx.ahora);
-  return { ...el, harness: bloque(criterios, registro, [v1, v3]) };
+  return { ...el, harness: bloque(criterios, registro, [v1, v3], motores, parametros) };
 }
