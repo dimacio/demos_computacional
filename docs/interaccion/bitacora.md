@@ -94,6 +94,24 @@ Formato: qué pasó, por qué no se detectó antes, y la regla que lo habría at
 
 **Regla.** La IA no escribe en `main`: sube una rama y abre un pull request. El pull request que valida un motor actualiza la tabla de estado del README en el mismo cambio. *Estado: propuesta; pendiente de que Dimas confirme si el merge de `5cdf0e9` estuvo autorizado.*
 
+### I-011 — Un conteo de electrones escrito de memoria en un test estaba mal (31-dic-2026)
+
+**Qué pasó.** En el test del acetato de la tarea 2, el comentario decía que la molécula neutra tiene 32 electrones y 33 con carga −1. Son 31 y 32: C₂H₃O₂ da 6·2 + 1·3 + 8·2 = 31. La aserción pasaba igual, pero la razón escrita era falsa. Lo encontró la revisión independiente, no el implementador.
+
+**Regla.** Un número químico en un comentario de test se escribe como la cuenta explícita que lo produce, y el test afirma esa cuenta. *Estado: en un test (`tests/engines/xtb.test.ts`, suma de números atómicos del acetato).*
+
+### I-012 — Se declaró «no verificado» algo que se podía verificar (31-dic-2026)
+
+**Qué pasó.** El implementador de la tarea 2 dejó todo el camino del navegador (worker, carga de occjs, cancelación) como «no verificado» porque no corrió Playwright. El controlador probó `npm run test:browser`: fallaba porque faltaba `chromium_headless_shell-1260`; `npx playwright install chromium-headless-shell` lo instaló y los tests de navegador corrieron. El test en Chromium se agregó en una ronda aparte.
+
+**Regla.** Antes de declarar algo «no verificado» se intenta correrlo, y se anota el comando y el error exacto. «No lo corrí» no es una razón. *Estado: propuesta.*
+
+### I-013 — La tabla de estado afirmaba más de lo que el test ejercita (31-dic-2026)
+
+**Qué pasó.** Tras agregar el test de navegador, el README decía que se verificó «la cancelación (termina el worker y el motor sigue andando)». El test aborta a los 50 ms y no puede distinguir si el aborto cayó durante el SCF o durante la carga de occjs. También decía «el agua contra la misma referencia» cuando en el navegador sólo se contrasta energía, HOMO y LUMO, no el dipolo. Lo encontró la segunda revisión.
+
+**Regla.** Cada afirmación de «verificado» en el README nombra la magnitud y el test que la ejercita; lo que el test no puede distinguir va a la lista de «sin verificar». *Estado: propuesta; hoy depende de la revisión.*
+
 ## Mediciones previas a la etapa 0
 
 Hechas el 31-dic-2026 para saber si los tests del plan se podían correr.
