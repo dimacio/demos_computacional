@@ -40,6 +40,19 @@ import type { VeredictoInterlock } from './lib/harnessContenido';
 import { DeclaracionIonizacionModal, type PedidoDeclaracionIonizacion } from './components/InterlockModals';
 import { armarArchivoParaModelo } from './lib/contextoArchivos';
 import { verificarHerramientaHabilitada } from './lib/herramientas';
+import { despacharPropuestaDelModelo, trazaDePropuesta, type Propuesta } from './lib/propuestas';
+import {
+  aceptarDesdePanel,
+  confirmarDesdeVentana,
+  contarPendientes,
+  guardarDeclaracion,
+  notaS1,
+  prepararRevisionIonizacion,
+  rechazarDesdePanel,
+  aplicarDecisionACampana,
+  type PedidoDePropuesta,
+} from './lib/propuestasUi';
+import { PropuestasPanel } from './components/PropuestasPanel';
 import { TOOL_CATALOG, createHelpManualFile } from './data/herramientas-catalogo';
 import {
   apartarArchivosRetirados,
@@ -97,10 +110,16 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   /** Archivos de campañas viejas que la app ya no sabe mostrar (issue #19). */
   const [filesOmitted, setFilesOmitted] = useState<ArchivoOmitido[]>([]);
+  // Propuestas de la IA mal formadas que se descartaron al abrir o importar (mismo aviso que los archivos apartados).
+  const [propuestasDescartadas, setPropuestasDescartadas] = useState(0);
   /** Interlock S1: cálculo en espera de la declaración de ionización. */
   const [pedidoS1, setPedidoS1] = useState<
     (PedidoDeclaracionIonizacion & { payload: ToolRunPayload; fileId: string }) | null
   >(null);
+
+  // Propuestas de la IA (issue #23): el panel y la ventana de S1 abierta desde una propuesta.
+  const [propuestasOpen, setPropuestasOpen] = useState(false);
+  const [pedidoPropuesta, setPedidoPropuesta] = useState<PedidoDePropuesta | null>(null);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -113,8 +132,9 @@ export default function App() {
   useEffect(() => {
     let active = true;
     (async () => {
-      const { campaigns: existing, omittedFiles } = await loadAllCampaigns();
+      const { campaigns: existing, omittedFiles, propuestasDescartadas: malas } = await loadAllCampaigns();
       if (!active) return;
+      if (malas > 0) setPropuestasDescartadas(malas);
       if (omittedFiles.length > 0) {
         setFilesOmitted(omittedFiles);
       }
@@ -591,18 +611,7 @@ export default function App() {
       if (!activeCampaign || !pedidoS1) return;
       const { payload, fileId, criteriosArchivo, criteriosSha256 } = pedidoS1;
       setPedidoS1(null);
-      const nota = decl.cargaConfirmada !== undefined
-        ? `S1: sin grupos detectados; carga confirmada por el usuario (carga total ${decl.cargaConfirmada > 0 ? '+' : ''}${decl.cargaConfirmada}) a pH ${decl.ph} · criterios ${criteriosArchivo} (SHA-256 ${criteriosSha256?.slice(0, 12) ?? 'ausente'}) · ${decl.declaredAt}.`
-        : decl.declared
-        ? `S1: ionización declarada a pH ${decl.ph} (${Object.entries(decl.decisions)
-            .map(([t, d]) => `${t}=${d}`)
-            .join(', ')}) · criterios ${criteriosArchivo} (SHA-256 ${criteriosSha256?.slice(0, 12) ?? 'ausente'}) · ${decl.declaredAt}.`
-        : `S1: declaración omitida a pH ${decl.ph} (motivo: «${decl.bypassReason}») · ${decl.declaredAt}.`;
-      const files = activeCampaign.files.map((f) =>
-        f.id !== fileId
-          ? f
-          : { ...f, declaracionIonizacion: decl, lineageNotes: [...(f.lineageNotes ?? []), nota] }
-      );
+      const files = guardarDeclaracion(activeCampaign.files, fileId, decl, notaS1(decl, criteriosArchivo, criteriosSha256));
       updateActiveCampaign((c) => ({
         ...c,
         files: c.files.map((f) => (f.id === fileId ? files.find((g) => g.id === fileId) ?? f : f)),
@@ -633,6 +642,124 @@ export default function App() {
       }
     },
     [activeCampaign, updateActiveCampaign, notify]
+  );
+
+  /**
+   * Guarda el resultado de una decisión del usuario sobre una propuesta: los
+   * archivos y la propuesta van juntos, en una sola actualización. La promesa
+   * dice si se guardó, resuelta desde el actualizador (gana la primera
+   * invocación; con StrictMode la segunda da lo mismo porque
+   * `aplicarDecisionACampana` es pura). Todo aviso de «se guardó» sale de acá.
+   */
+  const guardarDecision = useCallback(
+    (base: WorkspaceFile[], r: { files: WorkspaceFile[]; propuesta: Propuesta }): Promise<{ guardado: boolean; motivo?: string }> =>
+      new Promise((resolve) => {
+        let resuelta = false;
+        const fin = (x: { guardado: boolean; motivo?: string }) => {
+          if (resuelta) return;
+          resuelta = true;
+          resolve(x);
+        };
+        updateActiveCampaign((c) => {
+          const x = aplicarDecisionACampana(c, base, r);
+          fin({ guardado: x.guardado, motivo: x.motivo });
+          return x.campaign;
+        });
+        // Si no hay campaña activa, el actualizador no corre.
+        window.setTimeout(() => fin({ guardado: false, motivo: 'no hay campaña activa donde guardarla.' }), 5000);
+      }),
+    [updateActiveCampaign]
+  );
+
+  const handleRevisarPropuesta = useCallback(
+    async (p: Propuesta) => {
+      if (!activeCampaign || p.tipo !== 'ionizacion' || p.estado !== 'pendiente') return;
+      const base = activeCampaign.files;
+      const r = prepararRevisionIonizacion(p, base, new Date().toISOString());
+      if (!r.ok) {
+        const g = await guardarDecision(base, { files: base, propuesta: r.propuesta });
+        notify(
+          g.guardado
+            ? `Propuesta inválida, quedó registrada así: ${r.motivo}`
+            : `La propuesta no se pudo revisar (${r.motivo}) y no se guardó nada: ${g.motivo}`
+        );
+        return;
+      }
+      setPedidoPropuesta(r.pedido);
+    },
+    [activeCampaign, guardarDecision, notify]
+  );
+
+  const handleConfirmarPropuesta = useCallback(
+    async (decl: ProtonationDeclaration, nota?: string) => {
+      const pedido = pedidoPropuesta;
+      setPedidoPropuesta(null);
+      if (!activeCampaign || !pedido) return;
+      const p = (activeCampaign.propuestas ?? []).find((x) => x.id === pedido.propuestaId);
+      if (!p || p.tipo !== 'ionizacion' || p.estado !== 'pendiente') {
+        notify('No se guardó nada: la propuesta ya no está pendiente.');
+        return;
+      }
+      const omision = !decl.declared || Boolean(decl.bypassed);
+      const base = activeCampaign.files;
+      const r = confirmarDesdeVentana(p, base, decl, nota ?? '', new Date().toISOString());
+      if (r.motivo) {
+        notify(`No se guardó la declaración y la propuesta sigue pendiente: ${r.motivo}`);
+        return;
+      }
+      const g = await guardarDecision(base, r);
+      if (!g.guardado) {
+        notify(`No se guardó nada: ${g.motivo}`);
+        return;
+      }
+      notify(
+        r.propuesta.estado === 'aceptada'
+          ? `Declaración guardada en ${p.fileName}; la propuesta quedó aceptada${r.propuesta.modificadaPorUsuario ? ' con tus cambios' : ''}. No corrió ningún cálculo.`
+          : r.propuesta.estado === 'rechazada'
+          ? `Omitiste la declaración: quedó la constancia en ${p.fileName} y la propuesta quedó rechazada.`
+          : omision
+          ? `No se guardó la omisión; la propuesta quedó inválida: ${r.propuesta.notaResolucion}`
+          : `No se guardó la declaración; la propuesta quedó inválida: ${r.propuesta.notaResolucion}`
+      );
+    },
+    [activeCampaign, pedidoPropuesta, guardarDecision, notify]
+  );
+
+  const handleAceptarPropuesta = useCallback(
+    async (p: Propuesta, nota: string) => {
+      if (!activeCampaign || p.estado !== 'pendiente' || p.tipo === 'ionizacion') return;
+      const base = activeCampaign.files;
+      try {
+        const r = await aceptarDesdePanel(p, base, nota, new Date().toISOString());
+        const g = await guardarDecision(base, r);
+        if (!g.guardado) {
+          notify(`No se guardó nada: ${g.motivo}`);
+          return;
+        }
+        notify(
+          r.propuesta.estado !== 'aceptada'
+            ? `Propuesta inválida, no se aplicó: ${r.propuesta.notaResolucion}`
+            : r.propuesta.tipo === 'criterio'
+            ? `Archivo de criterios cambiado: ${r.propuesta.clave} = ${r.propuesta.valorPropuesto} (SHA-256 ${r.propuesta.sha256Despues?.slice(0, 12)}…).`
+            : 'Propuesta de regla tomada como pedido de desarrollo; no cambia ningún control.'
+        );
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'No se pudo resolver la propuesta.');
+      }
+    },
+    [activeCampaign, guardarDecision, notify]
+  );
+
+  const handleRechazarPropuesta = useCallback(
+    async (p: Propuesta, nota: string): Promise<string | null> => {
+      if (!activeCampaign || p.estado !== 'pendiente') return 'La propuesta ya está resuelta.';
+      const r = rechazarDesdePanel(p, nota, new Date().toISOString());
+      if (!r.ok) return r.error;
+      const g = await guardarDecision(activeCampaign.files, { files: activeCampaign.files, propuesta: r.propuesta });
+      notify(g.guardado ? 'Propuesta rechazada; quedó en el registro con tu nota.' : `No se guardó el rechazo: ${g.motivo}`);
+      return null;
+    },
+    [activeCampaign, guardarDecision, notify]
   );
 
   // Chat coordinator with client-in-the-loop local chemistry function calling!
@@ -697,6 +824,25 @@ export default function App() {
           const resultSteps: unknown[] = [];
 
           for (const call of data.calls as Array<{ id: string; name: string; arguments?: Record<string, unknown> }>) {
+            // Las funciones de propuesta sólo REGISTRAN: la propuesta queda pendiente en la campaña
+            // y la respuesta vuelve al modelo. No pasan por executeToolAction ni tocan los archivos.
+            const despacho = despacharPropuestaDelModelo(
+              { name: call.name, args: call.arguments ?? {} },
+              workingFiles,
+              new Date().toISOString()
+            );
+            if (despacho) {
+              updateActiveCampaign((c) => ({ ...c, propuestas: [...(c.propuestas ?? []), despacho.propuesta] }));
+              toolTraces.push(trazaDePropuesta(call.name, despacho));
+              resultSteps.push({
+                type: 'function_result',
+                call_id: call.id,
+                name: call.name,
+                result: JSON.stringify({ status: despacho.propuesta.estado, summary: despacho.respuestaAlModelo }),
+              });
+              continue;
+            }
+
             const mappedToolId = fnToToolId[call.name];
             const toolDef = TOOL_CATALOG.find((t) => t.id === mappedToolId);
             if (!toolDef) {
@@ -851,6 +997,7 @@ export default function App() {
       const text = await file.text();
       const importada = await importCampaignFromJson(text);
       const { verifiedCount, mismatchCount, omittedFiles } = importada;
+      if (importada.propuestasDescartadas > 0) setPropuestasDescartadas(importada.propuestasDescartadas);
       // Una campaña exportada antes del harness recibe el archivo de criterios (I-019).
       const { campaign } = await asegurarArchivosBase(importada.campaign);
       if (omittedFiles.length > 0) setFilesOmitted(omittedFiles);
@@ -866,6 +1013,10 @@ export default function App() {
         }${
           omittedFiles.length > 0
             ? `; ${omittedFiles.length} archivo(s) quedaron apartados (tipo retirado) y se conservan sin mostrarse`
+            : ''
+        }${
+          importada.propuestasDescartadas > 0
+            ? `; ${importada.propuestasDescartadas} propuesta(s) de la IA mal formadas se descartaron`
             : ''
         }.`
       );
@@ -883,6 +1034,11 @@ export default function App() {
   }
 
   const activeFile = activeCampaign.files.find((f) => f.id === inspectorTarget?.fileId) ?? null;
+  // Sólo se muestra la ventana de una propuesta que sigue pendiente en la campaña activa.
+  const propuestaEnRevision = (() => {
+    const p = pedidoPropuesta ? activeCampaign.propuestas?.find((x) => x.id === pedidoPropuesta.propuestaId) : undefined;
+    return p?.tipo === 'ionizacion' && p.estado === 'pendiente' ? p : undefined;
+  })();
 
   return (
     <div className="h-screen w-screen flex flex-col bg-[#f3f1e8] text-[#15130f] overflow-hidden">
@@ -965,8 +1121,19 @@ export default function App() {
           </button>
         </nav>
 
-        {/* Zone 3: 1 primary action */}
-        <div className="shrink-0">
+        {/* Zone 3: propuestas de la IA y campañas */}
+        <div className="shrink-0 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setPropuestasOpen(true)}
+            aria-label={`Propuestas de la IA: ${contarPendientes(activeCampaign.propuestas)} pendientes`}
+            className="px-3 py-1.5 text-xs font-medium border border-[#684d5e] text-[#684d5e] hover:bg-[#f3f1e8] transition-colors whitespace-nowrap shrink-0"
+          >
+            Propuestas{' '}
+            <span className="ml-1 inline-block min-w-[1.25rem] px-1 bg-[#684d5e] text-white tabular-nums" data-testid="contador-propuestas">
+              {contarPendientes(activeCampaign.propuestas)}
+            </span>
+          </button>
           <button
             type="button"
             onClick={() => setCampaignModalOpen(true)}
@@ -1151,6 +1318,27 @@ export default function App() {
         onDeclarar={(decl) => void handleDeclararIonizacion(decl)}
       />
 
+      <PropuestasPanel
+        open={propuestasOpen}
+        propuestas={activeCampaign.propuestas ?? []}
+        files={activeCampaign.files}
+        onClose={() => setPropuestasOpen(false)}
+        onRevisar={handleRevisarPropuesta}
+        onAceptar={handleAceptarPropuesta}
+        onRechazar={handleRechazarPropuesta}
+      />
+
+      {/* Ventana de S1 abierta desde una propuesta: confirmar sólo guarda la declaración. */}
+      <DeclaracionIonizacionModal
+        pedido={propuestaEnRevision ? pedidoPropuesta : null}
+        propuesta={propuestaEnRevision}
+        onClose={() => {
+          setPedidoPropuesta(null);
+          notify('La propuesta queda pendiente; no se declaró nada.');
+        }}
+        onDeclarar={(decl, nota) => void handleConfirmarPropuesta(decl, nota)}
+      />
+
       <PublicDbModal
         open={publicDbOpen}
         onClose={() => setPublicDbOpen(false)}
@@ -1174,15 +1362,26 @@ export default function App() {
       />
 
       {/* Aviso: archivos de campañas viejas que esta versión no muestra (issue #19) */}
-      {filesOmitted.length > 0 && (
+      {(filesOmitted.length > 0 || propuestasDescartadas > 0) && (
         <div className="fixed bottom-4 left-4 z-50 max-w-md bg-[#ffffff] border border-[#a0523a] px-3.5 py-2.5 text-xs text-[#15130f] shadow-md space-y-1">
           <div className="flex items-start gap-2">
             <ShieldCheck className="w-4 h-4 text-[#a0523a] shrink-0 mt-0.5" />
             <div className="space-y-1">
+              {propuestasDescartadas > 0 && (
+                <p className="text-[11px] text-[#6a665e] leading-snug">
+                  <span className="font-semibold text-[#a0523a]">
+                    {propuestasDescartadas} propuesta(s) de la IA se descartaron:
+                  </span>{' '}
+                  venían mal formadas (campos de otro tipo, estado o tipo desconocido, o repetidas) y no se
+                  pueden mostrar. Las demás se conservan tal cual.
+                </p>
+              )}
+              {filesOmitted.length > 0 && (
               <div className="font-semibold text-[#a0523a]">
                 {filesOmitted.length} archivo(s) apartados:{' '}
                 {Array.from(new Set(filesOmitted.map((o) => o.kind))).join(', ')}
               </div>
+              )}
               {filesOmitted.some((o) => o.motivo === 'tipo_retirado') && (
                 <p className="text-[11px] text-[#6a665e] leading-snug">
                   Los de tipo {Array.from(new Set(filesOmitted.filter((o) => o.motivo === 'tipo_retirado').map((o) => o.kind))).join(', ')}{' '}
@@ -1197,10 +1396,13 @@ export default function App() {
                   criterios que gobiernan esta campaña están en criterios.toml.
                 </p>
               )}
+              {filesOmitted.length > 0 && (
               <p className="text-[11px] text-[#6a665e] leading-snug">
                 Siguen guardados en este navegador y en lo que exportes desde acá, pero no aparecen en
                 Fuentes, no van al chat y ninguna herramienta los lee.
               </p>
+              )}
+              {filesOmitted.length > 0 && (
               <ul className="text-[11px] font-mono text-[#6a665e] max-h-24 overflow-y-auto">
                 {filesOmitted.map((o, i) => (
                   <li key={`${o.name}_${i}`}>
@@ -1208,9 +1410,13 @@ export default function App() {
                   </li>
                 ))}
               </ul>
+              )}
               <button
                 type="button"
-                onClick={() => setFilesOmitted([])}
+                onClick={() => {
+                  setFilesOmitted([]);
+                  setPropuestasDescartadas(0);
+                }}
                 className="text-[11px] text-[#684d5e] hover:underline"
               >
                 Entendido
@@ -1222,7 +1428,7 @@ export default function App() {
 
       {/* Non-intrusive completion toast */}
       {toast && (
-        <div className="fixed bottom-4 right-4 z-50 flex items-center gap-2 bg-[#ffffff] border border-[#684d5e] px-3.5 py-2 text-xs text-[#15130f] shadow-md max-w-md">
+        <div data-testid="aviso" className="fixed bottom-4 right-4 z-50 flex items-center gap-2 bg-[#ffffff] border border-[#684d5e] px-3.5 py-2 text-xs text-[#15130f] shadow-md max-w-md">
           <ShieldCheck className="w-4 h-4 text-[#684d5e] shrink-0" />
           <span>{toast}</span>
         </div>

@@ -1,3 +1,5 @@
+import type { Propuesta } from '../lib/propuestas';
+
 export type Verdict = 'acepta' | 'rechaza' | 'no_verificable';
 
 export type FileKind =
@@ -177,6 +179,12 @@ export interface Campaign {
    * los usa: no entran al chat, al auditor ni a ninguna herramienta.
    */
   archivosRetirados?: WorkspaceFile[];
+  /**
+   * Propuestas de la IA (ionización, criterio, regla) con su estado final.
+   * Es un registro de la campaña: se guarda y se exporta con ella. Una campaña
+   * vieja que no lo trae carga con la lista vacía.
+   */
+  propuestas?: Propuesta[];
   messages: ChatMessage[];
 }
 

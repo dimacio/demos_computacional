@@ -2,6 +2,14 @@
 
 Espacio de trabajo de química computacional asistido por IA, que corre en el navegador. Cada archivo lleva su procedencia (hash SHA-256, de qué herramienta salió y a partir de qué) y cada número que cita el asistente apunta al archivo y la línea de donde salió.
 
+## Qué es
+
+Combina dos diseños que ya probaron funcionar, más una parte propia (descripción acordada con Dimas el 31-dic-2026).
+
+- **De NotebookLM:** el chat trabaja sobre las fuentes de la campaña. El prompt le exige citar archivo y línea de cada cifra, y la interfaz convierte esas citas en enlaces. Lo que el auditor rechaza o no puede respaldar llega al modelo con sus discrepancias, y el prompt le exige declararlas antes de citar; esto es una regla impuesta al modelo, no un bloqueo en código.
+- **De GitHub:** cada archivo tiene hash, versión y linaje. La IA propone cambios y el usuario los acepta o rechaza con una nota; queda el historial completo, incluido lo rechazado. El archivo de criterios no se borra y nada lo cambia sin confirmación del usuario.
+- **Lo propio:** controles que bloquean el cálculo. Si la ionización no está declarada ni omitida con constancia, o el cálculo no converge, no hay número.
+
 La primera versión la generó el app builder de Google AI Studio a partir de una especificación. El primer commit de este repositorio es esa exportación, sin tocar.
 
 ## Foco del proyecto: solubilidad
@@ -28,6 +36,16 @@ Reglas embebidas en el código que bloquean un cálculo si no se cumplen, para q
 | S4–S9 | Ranking sólo entre solventes comparables, estadístico sobre confórmeros, caso de referencia con correlación mínima, dominio validado, procedencia de datos experimentales, solvente por SMILES | **Especificadas** en el diseño; entran con la herramienta de solvatación. No figuran en el archivo de criterios ni en la interfaz hasta que exista el control que las aplique |
 
 Los pKa aproximados del catálogo de grupos ionizables son heredados del commit `2939505`, sin fuente verificada: sólo sugieren el estado en la ventana de declaración; no deciden nada.
+
+## Propuestas de la IA: la IA propone, el usuario decide
+
+Diseño: [`docs/superpowers/specs/2026-12-31-ia-propone-design.md`](docs/superpowers/specs/2026-12-31-ia-propone-design.md) (issue [#23](https://github.com/dimacio/demos_computacional/issues/23)). El chat tiene tres funciones que sólo **registran** una propuesta en la campaña (`src/lib/propuestas.ts`); la IA no aplica ninguna. Cada propuesta queda pendiente hasta que el usuario la acepta o la rechaza desde **Propuestas**, en la barra superior, que muestra cuántas hay pendientes (`src/components/PropuestasPanel.tsx`, manejadores en `src/lib/propuestasUi.ts`).
+
+- **`proponer_ionizacion`**: un estado por cada grupo ionizable detectado, con motivo. «Revisar» abre la ventana de S1 de siempre, completada con lo propuesto y marcada «Propuesta por la IA»; confirmar guarda la declaración en el archivo (no corre ningún cálculo) y el linaje dice quién propuso, quién confirmó y si se cambió algo. Cerrar la ventana la deja pendiente; si el usuario usa «Omitir dejando constancia», la propuesta queda rechazada. Si los grupos que mostraría la ventana no son los que cubre la propuesta (por ejemplo un `.mol` cuyo molfile no coincide con su SMILES), pasa a inválida y la ventana no se abre.
+- **`proponer_criterio`**: valor nuevo para una clave que ya existe en `criterios.toml`. El usuario ve clave, valor al proponer, valor propuesto y motivo; aceptar cambia el archivo (versión y SHA-256 nuevos, con la propuesta en el linaje). Si el archivo cambió desde que se propuso, no se aplica y la propuesta pasa a inválida.
+- **`proponer_regla`**: qué controlar, por qué y qué error evitaría. No cambia ningún comportamiento: «aceptar» la toma como **pedido de desarrollo** en el registro.
+
+Rechazar exige una nota; aceptar no. La IA no puede proponer omitir una declaración (un campo con ese sentido invalida la propuesta), ni claves nuevas de criterios, ni destrabar una sal que S1 bloquea; los campos de texto tienen un tope de 4000 caracteres. Toda propuesta —pendiente, aceptada, rechazada o inválida, con su motivo— queda en la campaña y se exporta con ella. La lista es historial: lo aplicado se lee de los archivos.
 
 ## Estado: qué se puede usar y qué no
 

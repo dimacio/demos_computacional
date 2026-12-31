@@ -8,6 +8,7 @@ import {
   type ArchivoParaModelo,
 } from './src/lib/contextoArchivos';
 import { INTERLOCKS_ACTIVOS } from './src/lib/reglasActivas';
+import { FUNCIONES_PROPUESTA } from './src/lib/funcionesPropuesta';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -85,6 +86,7 @@ const CHEMISTRY_TOOLS = [
       required: ['fileId'],
     },
   },
+  ...FUNCIONES_PROPUESTA,
 ];
 
 function buildSystemInstruction(selectedFiles: ArchivoParaModelo[]): string {
@@ -110,7 +112,8 @@ REGLAS INQUEBRANTABLES DE PROCEDENCIA Y RIGOR CIENTÍFICO:
 6. REGLAS ACTIVAS DEL HARNESS (las mismas que corre la app):
 ${INTERLOCKS_ACTIVOS.map((r) => `   - ${r.regla}: ${r.titulo}. ${r.siNoSeCumple}`).join('\n')}
    Si una herramienta devuelve un bloqueo S1 o S3, transmití el motivo tal cual: pedile al usuario que declare la ionización, o que confirme la carga cuando la estructura tiene carga formal y ningún grupo detectado, desde el panel de herramientas (vos no declarás ni confirmás nada) y no des ningún número en su lugar.
-7. Idioma: Español académico claro y conciso (estilo cátedra de Química Medicinal, voseo o trato técnico natural). Responde directo al grano, con precisión estructural (grupos funcionales, geometría, propiedades fisicoquímicas).
+7. PROPUESTAS: podés registrar propuestas con proponer_ionizacion (un estado por cada grupo ionizable detectado), proponer_criterio (nuevo valor numérico para una clave que ya existe en el archivo de criterios) y proponer_regla (qué controlar y qué error evitaría). Una propuesta sólo queda registrada y pendiente de confirmación del usuario: no modifica ningún archivo ni nada de lo ya registrado, y no existe forma de proponer omitir el control de ionización. Sólo el usuario la confirma o la rechaza, desde «Propuestas» en la barra superior de la app; vos no confirmás nada y, hasta que el usuario decida, la propuesta no tiene ningún efecto. Una propuesta de regla, aunque el usuario la confirme, queda sólo como pedido de desarrollo: no agrega ningún control. No inventes valores de pKa ni de pH: proponé únicamente lo que sostienen los archivos seleccionados y explicá el motivo. Si la respuesta de la función dice que la propuesta es inválida, transmití ese motivo tal cual.
+8. Idioma: Español académico claro y conciso (estilo cátedra de Química Medicinal, voseo o trato técnico natural). Responde directo al grano, con precisión estructural (grupos funcionales, geometría, propiedades fisicoquímicas).
 
 ARCHIVOS SELECCIONADOS ACTUALMENTE POR EL USUARIO (${selectedFiles.length}):
 ${fileContext}`;

@@ -150,6 +150,12 @@ Formato: qué pasó, por qué no se detectó antes, y la regla que lo habría at
 
 **Regla.** Antes de borrar un dominio se separa por escrito mecanismo de contenido: el contenido propio del dominio se quita; el mecanismo de control (criterios con hash, interlocks, declaraciones, auditoría, procedencia, control de cambios) no se quita sin una orden que lo nombre. Una delegación abierta («seguí como te parezca») no alcanza para borrar un control. Si un control queda sin reglas vigentes, se lo deja armado y se lleva al dueño la pregunta de qué reglas van. *Estado: en código y en test. El harness volvió en la rama `quitar-docking` con las reglas S1–S3 del diseño aprobado (`docs/superpowers/specs/2026-12-31-harness-solubilidad-design.md`); `tests/harness.test.ts` falla si una campaña nueva no trae el archivo de criterios o si un veredicto no registra su hash.*
 
+### I-020 — La descripción del producto prometía controles que no corren (31-dic-2026)
+
+**Qué pasó.** Claude escribió en el README una sección «Qué es» (commit `3eca648`) y se la mostró a Dimas, que la aprobó. Decía que lo que el auditor rechaza «no se cita», que el chat «cita de dónde sale cada número» y que sin ionización declarada «no hay número». Las dos primeras son reglas del prompt que la interfaz acompaña, no bloqueos en código; la tercera omitía que una omisión con constancia sí deja calcular. La revisión independiente de la rama `ia-propone` lo marcó como hallazgo importante: es la primera regla del proyecto (ninguna etiqueta nombra algo que no corre), violada en el texto que describe el proyecto.
+
+**Regla.** Un texto que describe qué hace el producto (README, manual, descripción de un PR) se contrasta contra el código antes de mostrárselo al dueño, y distingue «lo impone el código» de «se lo exige el prompt al modelo». La aprobación del dueño sobre un texto no reemplaza ese contraste: él aprueba la idea, no verifica el código. *Estado: en un test (`tests/propuestas-correccion.test.ts`, «no dice que lo rechazado «no se cita» sin la salvedad de que es una regla impuesta al modelo»).*
+
 ## Cambios de alcance
 
 Decisiones de Dimas que cambian qué se construye. No son incidentes; se anotan para que el historial explique por qué quedó código sin uso.
@@ -188,6 +194,13 @@ Decisiones de Dimas que cambian qué se construye. No son incidentes; se anotan 
 - **Qué se decidió.** (a) Una estructura con carga formal y sin grupo ionizable detectado (piridinio, amonio cuaternario, N-óxido) también pide constancia antes de calcular (issue #21). (b) Fosfatos con dos cargas, grupos iguales en estados distintos, betaínas y sales con contraión **siguen bloqueados**: «por ahora que no entren»; no se rehace la declaración grupo por grupo con carga propia.
 - **Por qué.** Dimas prevé cambiar más adelante a un motor que maneje mejor las cargas; hasta entonces el control falla del lado seguro.
 - **Qué queda sin poder calcularse.** Los casos de (b). El catálogo heredado tampoco detecta piridinas, imidazoles ni anilinas neutras: se calculan sin ventana.
+
+### 31-dic-2026, 15:52 — La IA puede proponer; nunca aplica (issue #23)
+
+- **Qué se decidió.** Dimas decide que la IA del chat puede proponer declaraciones de ionización, cambios de criterios y reglas nuevas («Las dos», 15:52; «La IA puede proponer reglas»). La IA nunca aplica: cada propuesta queda pendiente hasta que el usuario la acepta o la rechaza. Todo queda registrado —pendiente, aceptada, rechazada o inválida, con motivo— porque el proyecto está en etapa de depuración («Así está bien. Estamos en una etapa de debugging así que mejor que todo quede registrado», 15:54). Diseño: `docs/superpowers/specs/2026-12-31-ia-propone-design.md`.
+- **Qué se construyó.** El registro de propuestas en la campaña (`src/lib/propuestas.ts`), las tres funciones del modelo que sólo registran (`proponer_ionizacion`, `proponer_criterio`, `proponer_regla`) y el panel «Propuestas» de la barra superior, con el contador de pendientes, desde donde el usuario revisa, acepta o rechaza (`src/components/PropuestasPanel.tsx`, `src/lib/propuestasUi.ts`). La propuesta de ionización se revisa en la ventana de S1 de siempre, marcada «Propuesta por la IA»; la de criterio cambia `criterios.toml` sólo si el usuario acepta y el archivo no cambió desde que se propuso; la de regla, aceptada, queda como pedido de desarrollo y no cambia ningún comportamiento.
+- **Qué no puede la IA.** Proponer omitir una declaración (un campo con ese sentido invalida la propuesta), proponer claves nuevas de criterios ni destrabar lo que S1 bloquea por diseño (sales y mezclas con especies cargadas).
+- **Qué queda abierto.** Las reglas propuestas son pedidos: ninguna corre hasta que se programe y se pruebe como S1–S3.
 
 ## Mediciones previas a la etapa 0
 
