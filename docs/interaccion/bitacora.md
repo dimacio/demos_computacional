@@ -142,7 +142,7 @@ Formato: qué pasó, por qué no se detectó antes, y la regla que lo habría at
 
 **Qué pasó.** Al generar la referencia de la tarea 3 con Open Babel 3.1.0 nativo y la secuencia de llamadas de ChEtool, la columna de cargas del PDBQT salió toda en cero: el escritor no calcula cargas, escribe las que el objeto ya tenga percibidas. La compilación WebAssembly sí las escribe. Además, las cargas percibidas coinciden con el modelo `gasteiger` de Open Babel en moléculas neutras y difieren de él hasta en 0,31 e en el anión, así que la etiqueta «Gasteiger» que pedía el plan afirmaba más de lo medido.
 
-**Regla.** Una etiqueta de método se respalda con una medición contra otra implementación en al menos un caso neutro y uno iónico. Si no coincide en todos, la etiqueta dice lo que se midió. *Estado: en un test (`tests/browser/obabel.test.ts`) y en la constante `PDBQT_CHARGE_MODEL`.*
+**Regla.** Una etiqueta de método se respalda con una medición contra otra implementación en al menos un caso neutro y uno iónico. Si no coincide en todos, la etiqueta dice lo que se midió. *Estado: en un test (`tests/browser/obabel.test.ts`). El 31-dic-2026 Dimas decidió que la etiqueta sea «Gasteiger» por ahora; lo medido para los iones viaja al lado, en `PDBQT_CHARGE_MODEL_DESCRIPCION`, y un test impide que la etiqueta aparezca sin esa salvedad en las descripciones.*
 
 ## Mediciones previas a la etapa 0
 
