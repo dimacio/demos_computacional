@@ -1,11 +1,11 @@
 import type { Campaign, IonizableGroupType, ProtonationDeclaration, WorkspaceFile } from '../types/workspace';
-import { discrepanciaDeDeclaracion } from './interlocks';
 import type { PedidoDeclaracionIonizacion } from '../components/InterlockModals';
 import { contextoDeclaracion } from './calculos';
 import {
   aceptarPropuestaIonizacion,
   aceptarPropuestaRegla,
   aplicarPropuestaCriterio,
+  discrepanciaEnLecturas,
   invalidar,
   notaDeLinaje,
   rechazar,
@@ -186,11 +186,9 @@ export function confirmarDesdeVentana(
   // S1 bloquearía en alguna de las lecturas no se guarda y la propuesta no se
   // resuelve; se devuelve el motivo.
   if (decl.declared && !decl.bypassed) {
-    for (const { nombre, ctx } of revision.lecturas) {
-      const d = discrepanciaDeDeclaracion({ grupos: ctx.grupos, cargaEstructura: ctx.cargaEstructura, declaracion: decl });
-      if (d !== null) {
-        return { files, propuesta: p, motivo: `la declaración no coincide con lo dibujado (lectura de ${nombre}): ${d}` };
-      }
+    const d = discrepanciaEnLecturas(revision.lecturas, decl);
+    if (d !== null) {
+      return { files, propuesta: p, motivo: `la declaración no coincide con lo dibujado (lectura de ${d.nombre}): ${d.motivo}` };
     }
   }
 

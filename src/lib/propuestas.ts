@@ -1,5 +1,6 @@
 import type {
   ChatToolTrace,
+  IonizableGroupHit,
   IonizableGroupType,
   ProtonationDeclaration,
   ProtonationStateChoice,
@@ -9,6 +10,7 @@ import {
   CATALOGO_GRUPOS,
   TIPOS_BASE,
   detectIonizableGroups,
+  discrepanciaDeDeclaracion,
   esSalOMezclaCargada,
   estructuraParaIonizacion,
 } from './interlocks';
@@ -19,7 +21,7 @@ import {
   updateTomlKeyPreservingComments,
 } from './criteria';
 import { reemplazarArchivoCriterios } from './campanaBase';
-import { smilesDeArchivo } from './calculos';
+import { contextoDeclaracion, smilesDeArchivo } from './calculos';
 import { textToBytes } from './provenance';
 
 /**
@@ -133,6 +135,24 @@ type EvaluacionIonizacion =
   | { ok: true; ph: number; fileName: string; decisions: PropuestaIonizacion['decisions'] }
   | { ok: false; motivo: string; fileName: string };
 
+/**
+ * Compara una declaración con lo dibujado en cada lectura de la estructura,
+ * con el criterio de S1 (`discrepanciaDeDeclaracion`). Devuelve la primera
+ * lectura que no coincide y el motivo, o null. La usan la evaluación de una
+ * propuesta (al proponer y al revalidar) y la ventana de S1 al confirmar: hay
+ * una sola implementación.
+ */
+export function discrepanciaEnLecturas(
+  lecturas: Array<{ nombre: string; ctx: { grupos: IonizableGroupHit[]; cargaEstructura: number } }>,
+  decl: ProtonationDeclaration
+): { nombre: string; motivo: string } | null {
+  for (const { nombre, ctx } of lecturas) {
+    const motivo = discrepanciaDeDeclaracion({ grupos: ctx.grupos, cargaEstructura: ctx.cargaEstructura, declaracion: decl });
+    if (motivo !== null) return { nombre, motivo };
+  }
+  return null;
+}
+
 function evaluarIonizacion(files: WorkspaceFile[], fileId: unknown, decisions: unknown): EvaluacionIonizacion {
   const lista = Array.isArray(files) ? files : [];
   const file = lista.find((f) => f.id === fileId);
@@ -189,6 +209,31 @@ function evaluarIonizacion(files: WorkspaceFile[], fileId: unknown, decisions: u
 
   const validas: PropuestaIonizacion['decisions'] = {};
   for (const g of grupos) validas[g.type] = crudas[g.type] as ProtonationStateChoice;
+
+  // El estado propuesto tiene que ser el de la especie dibujada: si S1 lo
+  // bloquearía, la propuesta es inválida desde ahora. geometry_3d lee el SMILES;
+  // la minimización de un .mol lee el molfile: se comparan las dos lecturas.
+  const lecturas: Array<{ toolId: string; nombre: string }> = [{ toolId: 'geometry_3d', nombre: 'geometría 3D y energías electrónicas' }];
+  if (file.kind === 'mol3d') lecturas.push({ toolId: 'minimize', nombre: 'minimización (lee el molfile)' });
+  const leidas: Array<{ nombre: string; ctx: ReturnType<typeof contextoDeclaracion> }> = [];
+  for (const l of lecturas) {
+    try {
+      leidas.push({ nombre: l.nombre, ctx: contextoDeclaracion(file, l.toolId, lista) });
+    } catch (e) {
+      return fail(`no se pudo leer la estructura de «${file.name}» para ${l.nombre}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  const propuesta: ProtonationDeclaration = {
+    ph: ion.pH,
+    groupsDetected: grupos,
+    decisions: validas,
+    declared: true,
+    declaredAt: '',
+  };
+  for (const { nombre, ctx } of leidas) {
+    const d = discrepanciaEnLecturas([{ nombre, ctx }], { ...propuesta, groupsDetected: ctx.grupos });
+    if (d) return fail(`la ionización propuesta no coincide con la estructura dibujada (lectura de ${d.nombre}): ${d.motivo}`);
+  }
   return { ok: true, ph: ion.pH, fileName: file.name, decisions: validas };
 }
 
