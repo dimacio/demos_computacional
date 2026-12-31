@@ -141,3 +141,17 @@ Dos tests de control existentes se modificaron con autorización del coordinador
 10. **Un archivo que ningún paso grabado produjo es la muestra de su propio experimento.** Si la entrada de un paso no es la muestra raíz y ningún paso `ok` del experimento suelto de alguno de sus ancestros la produjo (por SHA-256), el paso se graba en el experimento suelto de ese archivo, con él como muestra. Motivo: antes se grababa «desde la muestra» del `.smi` y repetir corría otra cosa o el experimento dejaba de poder repetirse.
 11. **El bloque del harness de cada salida lleva sólo los parámetros que el motor usó con esa entrada.** Es la misma regla que el registro del paso, en un solo lugar (`src/engines/parametros.ts`). Motivo: un `.mol` minimizado decía `semilla = 42` y su experimento no, y los dos no pueden contradecirse sobre lo que corrió.
 12. **El JSON de descriptores registra su motor.** Motivo: el objetivo 7 de este diseño dice que toda salida nueva guarda su motor, y era la única que no lo hacía.
+
+## Límites conocidos al cerrar la implementación (31-dic-2026)
+
+Los dejó anotados la revisión final de toda la rama. Ninguno da un número sin registro ni saltea un control; son casos donde el registro queda incompleto o incómodo.
+
+- **Paso no grabado sin aviso, en una coincidencia de milisegundos.** Si un paso termina en el mismo instante en que el usuario borra su experimento y la copia interna de la campaña está un momento atrasada, ese paso no queda en ningún experimento y no aparece aviso. El archivo de salida queda en el árbol con su propio registro (criterios, ionización, motores, parámetros).
+- **Repetir o aplicar un método a milisegundos de grabarse un paso** puede partir de la versión anterior del experimento. El experimento nuevo dice con su huella qué versión usó.
+- **La nota de una repetición cancelada** puede perderse si en ese mismo instante se graba un paso en ese experimento.
+- **Dos operaciones simultáneas** (dos aplicaciones de método, o dos pasos de la misma herramienta desde la muestra en una repetición) pueden dar archivos con el mismo nombre; las huellas los distinguen.
+- **`max_iteraciones` no tiene tope superior**: un método armado a propósito puede hacer que una minimización que no converge corra muchísimo tiempo. No se fijó un tope porque exige justificar el número.
+- **Una campaña importada entera** trae su propia lista de huellas: sus experimentos cuentan como escritos por la app. Es la consecuencia de que la marca no sea una firma.
+- **No se puede cancelar** una repetición ni una aplicación de método en curso.
+- **Un conflicto de registro** (la cola encuentra el experimento cambiado respecto de donde partió) no sobrescribe: se niega a grabar y deja un aviso.
+- La causa de fondo de los dos primeros puntos está en cómo la pantalla principal mantiene su copia de la campaña; la cola de registro dejó de depender de ella, pero la copia sigue pudiendo atrasarse.
