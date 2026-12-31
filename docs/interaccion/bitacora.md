@@ -112,6 +112,38 @@ Formato: qué pasó, por qué no se detectó antes, y la regla que lo habría at
 
 **Regla.** Cada afirmación de «verificado» en el README nombra la magnitud y el test que la ejercita; lo que el test no puede distinguir va a la lista de «sin verificar». *Estado: propuesta; hoy depende de la revisión.*
 
+### I-014 — Un motor «validado» fallaba con casi cualquier fármaco y entró a `main` dos veces (31-dic-2026)
+
+**Qué pasó.** `minimizeMmff94` minimizaba en tramos de 50 iteraciones. Medido: las llamadas sucesivas a OpenChemLib no acumulan, la energía final es la de las primeras 50 iteraciones y el código de retorno queda en 1. Toda molécula que necesite más de 50 iteraciones se informaba como no convergida y las herramientas fallaban: ibuprofeno, paracetamol, efavirenz, cafeína, clorpromazina, colesterol, adamantano. Una sola llamada con el tope entero devuelve código 0 en todas. El defecto entró con la tarea 1 y siguió latente al mergear la tarea 2 (pull request #8), que el controlador había verificado.
+
+**Por qué no se detectó.** Los tests de la tarea 1 usaban benceno, etano y acetato, que convergen en menos de 50 iteraciones: justo los casos donde el defecto no se manifiesta. Los de la tarea 2 contrastaban xTB sobre geometrías de archivo y probaban la herramienta completa sólo con acetato. Nadie corrió una herramienta de punta a punta con una molécula tipo fármaco.
+
+**Regla.** Cada motor tiene al menos un test que corre la función de la herramienta de punta a punta, desde el SMILES, con una molécula tipo fármaco. *Estado: en un test para geometría y energías electrónicas (`tests/engines/chemistry-3d.test.ts`, `tests/engines/electronica.test.ts`) y para PDBQT (`tests/browser/obabel.test.ts`); falta «Minimizar».*
+
+### I-015 — La IA no leyó los issues abiertos y abrió un duplicado (31-dic-2026)
+
+**Qué pasó.** Una sesión auditora abrió los issues #9 (el defecto de I-014) y #10 a las 11:19 y 11:20. El controlador encontró el mismo defecto por su cuenta y abrió el #11 a las 11:34, sin haber mirado la lista. Dimas lo señaló.
+
+**Regla.** Antes de empezar una tarea y antes de abrir un issue se lee la lista de issues abiertos. *Estado: propuesta.*
+
+### I-016 — Una energía que deja de bajar se tomó por el mínimo (31-dic-2026)
+
+**Qué pasó.** El issue #9 diagnosticó que OpenChemLib «nunca devuelve 0 aunque la energía esté en su mínimo» y propuso aceptar la geometría cuando la energía deja de bajar. Medido sobre las siete moléculas del issue: la energía estancada queda entre 0,0004 y 1,27 kcal/mol por encima de la que el mismo motor alcanza en una sola llamada. El test propuesto fijaba como valor esperado `67,8015`, que es la energía a medio minimizar de la clorpromazina, tomada de la salida del propio módulo.
+
+**Regla.** Que un valor no cambie entre corridas no prueba que sea el correcto: un mínimo se da por tal cuando lo confirma otra ruta de cálculo (otra forma de llamar al motor, u otra implementación). *Estado: propuesta.*
+
+### I-017 — El plan justificaba un test con un pKa citado de memoria (31-dic-2026)
+
+**Qué pasó.** El plan de la tarea 3 justificaba la carga −1 del ibuprofeno a pH 7,4 con «pKa 4,4», sin fuente. Es el mismo error que I-005, esta vez dentro del plan aprobado.
+
+**Regla.** La de I-005, aplicada también al plan. En la tarea 3 la justificación pasó a ser la carga formal que asigna Open Babel 3.1.0 nativo a cada pH. *Estado: en un test (`tests/browser/obabel.test.ts`).*
+
+### I-018 — La secuencia de llamadas «validada» escribía cargas en cero en otra compilación del mismo programa (31-dic-2026)
+
+**Qué pasó.** Al generar la referencia de la tarea 3 con Open Babel 3.1.0 nativo y la secuencia de llamadas de ChEtool, la columna de cargas del PDBQT salió toda en cero: el escritor no calcula cargas, escribe las que el objeto ya tenga percibidas. La compilación WebAssembly sí las escribe. Además, las cargas percibidas coinciden con el modelo `gasteiger` de Open Babel en moléculas neutras y difieren de él hasta en 0,31 e en el anión, así que la etiqueta «Gasteiger» que pedía el plan afirmaba más de lo medido.
+
+**Regla.** Una etiqueta de método se respalda con una medición contra otra implementación en al menos un caso neutro y uno iónico. Si no coincide en todos, la etiqueta dice lo que se midió. *Estado: en un test (`tests/browser/obabel.test.ts`) y en la constante `PDBQT_CHARGE_MODEL`.*
+
 ## Mediciones previas a la etapa 0
 
 Hechas el 31-dic-2026 para saber si los tests del plan se podían correr.
