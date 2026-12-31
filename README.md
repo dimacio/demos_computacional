@@ -1,20 +1,54 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# Entorno de Diseño de Ligandos
 
-# Run and deploy your AI Studio app
+Espacio de trabajo de química computacional asistido por IA, que corre en el navegador. Cada archivo lleva su procedencia (hash SHA-256, de qué herramienta salió y a partir de qué), cada número que cita el asistente apunta al archivo y la línea de donde salió, y una serie de controles («interlocks») bloquea los errores típicos de una campaña de docking en el punto donde se cometen.
 
-This contains everything you need to run your app locally.
+La primera versión la generó el app builder de Google AI Studio a partir de una especificación. El primer commit de este repositorio es esa exportación, sin tocar.
 
-View your app in AI Studio: https://ai.studio/apps/eec16b30-bf0b-4ea8-abb0-323445034322
+## Estado: qué se puede usar y qué no
 
-## Run Locally
+**No usar todavía los números de cálculo de esta app.** Al leer el código exportado se encontró que cinco herramientas no corren el método que su etiqueta nombra:
 
-**Prerequisites:**  Node.js
+| Herramienta | Lo que dice | Lo que corre hoy | Dónde |
+|---|---|---|---|
+| Geometría 3D | MMFF94 | Coordenadas 2D levantadas a 3D con senos y cosenos | `src/lib/chemistry.ts:174` |
+| Minimizar | `MMFF94_steepest_descent_140_steps` | Un resorte por enlace, con la misma constante para todos, más una repulsión | `src/lib/chemistry.ts:283` |
+| Energías electrónicas | «GFN2-xTB proxy local» | Hückel con parámetros fijos, cortado en 42 átomos | `src/lib/chemistry.ts:608` |
+| Preparar PDBQT | Cargas Gasteiger o Mulliken | Código propio; nada calcula Mulliken | `src/lib/chemistry.ts:682` |
+| Docking | «VINA 1.2.3 (Motor compatible en navegador)» | Función de puntaje tipo Vina reescrita en TypeScript | `src/lib/chemistry.ts:882` |
 
+Lo que sí funciona como dice y no depende de esos motores: la procedencia con hash, el auditor que contrasta el nombre de un archivo con su contenido, los interlocks, la política de cita por archivo, el visor 3D (3Dmol.js) y el chat con herramientas.
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+## Qué se está haciendo
+
+Reemplazar esos cinco motores por los reales —OpenChemLib (MMFF94), GFN2-xTB (occjs), Open Babel y AutoDock Vina (Webina), los mismos que usa y validó [ChEtool](https://github.com/dimacio/modelado_online)— con desarrollo guiado por tests. Cada motor se valida contra una referencia externa: un binario nativo, un dato experimental o la validación ya publicada de ChEtool. Ningún valor esperado sale de la salida del propio módulo.
+
+Cada tarea entra por un pull request. Esta tabla se actualiza cuando un motor queda validado.
+
+| Motor | Estado |
+|---|---|
+| Geometría 3D y MMFF94 | pendiente |
+| GFN2-xTB | pendiente |
+| Preparación de PDBQT | pendiente |
+| Docking | pendiente |
+
+Después viene un segundo dominio sobre el mismo núcleo: compatibilidad fármaco–excipiente para tecnología farmacéutica.
+
+## Cómo correrla
+
+Hace falta Node.js y una clave de la API de Gemini.
+
+```
+npm install --legacy-peer-deps
+cp .env.example .env.local     # y poner GEMINI_API_KEY
+npm run dev
+```
+
+`--legacy-peer-deps` hace falta porque las versiones de `vite` y `esbuild` que dejó el app builder no coinciden entre sí.
+
+## Cómo se trabaja en este repositorio
+
+En `docs/interaccion/bitacora.md` se registra cómo se reparte el trabajo entre la persona y la IA, qué salió mal y qué regla nueva deja cada error. De ahí salen los interlocks nuevos.
+
+## Licencia
+
+Todavía sin definir. Hasta que haya un archivo de licencia, el código se puede leer pero no reutilizar.
