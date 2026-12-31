@@ -185,7 +185,7 @@ function exigirConvergencia(res: Mmff94Result): Mmff94Result {
   if (!res.converged) {
     throw new EngineError(
       'ocl',
-      `MMFF94 no convergió en ${res.iterationsUpperBound} pasos como máximo; no se escribe una geometría a medio minimizar.`
+      `MMFF94 no convergió en el tope de ${res.iterationsUpperBound} iteraciones; no se escribe una geometría a medio minimizar.`
     );
   }
   return res;

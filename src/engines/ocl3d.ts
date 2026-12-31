@@ -26,9 +26,9 @@ export type Mmff94Result = {
   /** kcal/mol, después de minimizar. */
   finalEnergy: number;
   /**
-   * Cota superior de las iteraciones usadas (no el número exacto), con resolución de
-   * `PASO_ITERACIONES`: OpenChemLib no expone el número exacto, sólo el
-   * código de retorno, así que se minimiza por tramos.
+   * Cota superior de las iteraciones usadas, no el número exacto: es el tope
+   * `maxIts` pasado al minimizador (4000 por defecto). OpenChemLib no expone
+   * cuántas iteraciones hizo, sólo el código de retorno.
    */
   iterationsUpperBound: number;
   /** `true` si OpenChemLib devolvió 0 (gradiente y energía bajo tolerancia). */
@@ -36,7 +36,6 @@ export type Mmff94Result = {
 };
 
 const MAX_ITERACIONES = 4000; // el valor por defecto de OpenChemLib
-const PASO_ITERACIONES = 50;
 
 let recursosRegistrados = false;
 let falloRegistro: EngineError | null = null;
@@ -147,13 +146,9 @@ export function minimizeMmff94(molfile: string, opts: { maxIterations?: number }
     throw new EngineError('ocl', causaMmff94(mol, e));
   }
 
-  let iterations = 0;
-  let codigo = 1;
+  let codigo: number;
   try {
-    while (codigo !== 0 && iterations < tope) {
-      codigo = ff.minimise({ maxIts: PASO_ITERACIONES });
-      iterations += PASO_ITERACIONES;
-    }
+    codigo = ff.minimise({ maxIts: tope });
   } catch (e) {
     throw new EngineError('ocl', `MMFF94 falló al minimizar: ${mensaje(e)}`);
   }
@@ -165,7 +160,7 @@ export function minimizeMmff94(molfile: string, opts: { maxIterations?: number }
     geometry: aGeometria(mol, smiles),
     initialEnergy,
     finalEnergy,
-    iterationsUpperBound: iterations,
+    iterationsUpperBound: tope,
     converged: codigo === 0,
   };
 }
