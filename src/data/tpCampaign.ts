@@ -748,7 +748,7 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     category: 'chemistry',
     executionMode: 'local_browser',
     defaultPrompt:
-      'Optimizar la geometría 3D del ligando seleccionado mediante descenso de gradiente MMFF94 (140 pasos) y registrar energía inicial, final, ΔE y desplazamiento RMSD.',
+      'Optimizar la geometría 3D del ligando seleccionado con MMFF94 (OpenChemLib) y registrar energía inicial, final, ΔE y desplazamiento RMSD.',
     outputHint: '*_minimizado.mol',
   },
   {

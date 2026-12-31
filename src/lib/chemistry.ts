@@ -1,4 +1,6 @@
 import { Molecule, MoleculeProperties } from 'openchemlib';
+import { EngineError } from '../engines/errors';
+import { generateConformer, minimizeMmff94, OCL_METHOD, type Geometry3D, type Mmff94Result } from '../engines/ocl3d';
 import {
   Atom3D,
   ContactCell,
@@ -167,223 +169,95 @@ export function computeDescriptorsFromSmiles(smiles: string): ComputedDescriptor
   };
 }
 
+const CONFORMER_SEED = 42;
+
+/** Una minimización que no convergió no produce un archivo: falla con la causa. */
+function exigirConvergencia(res: Mmff94Result): Mmff94Result {
+  if (!res.converged) {
+    throw new EngineError(
+      'ocl',
+      `MMFF94 no convergió en ${res.iterationsUpperBound} pasos como máximo; no se escribe una geometría a medio minimizar.`
+    );
+  }
+  return res;
+}
+
+function coordsOf(mol: Molecule): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < mol.getAllAtoms(); i++) out.push(mol.getAtomX(i), mol.getAtomY(i), mol.getAtomZ(i));
+  return out;
+}
+
+/** Pasa una geometría de OpenChemLib al bloque MOL V2000 de la app (con cargas formales). */
+function geometryToMolBlock(
+  title: string,
+  geometry: Geometry3D,
+  metadata: Record<string, string>
+): { molBlock: string; atoms: Atom3D[]; bonds: Array<[number, number, number]> } {
+  const mol = Molecule.fromMolfile(geometry.molfile);
+  const atoms: Atom3D[] = [];
+  const formalCharges: number[] = [];
+  for (let i = 0; i < mol.getAllAtoms(); i++) {
+    const el = mol.getAtomLabel(i);
+    atoms.push({
+      serial: i + 1,
+      name: `${el}${i + 1}`,
+      element: el,
+      resName: 'LIG',
+      chain: 'L',
+      resSeq: 1,
+      x: Number(geometry.xyz[3 * i].toFixed(4)),
+      y: Number(geometry.xyz[3 * i + 1].toFixed(4)),
+      z: Number(geometry.xyz[3 * i + 2].toFixed(4)),
+      isHet: true,
+    });
+    formalCharges.push(mol.getAtomCharge(i));
+  }
+  const bonds: Array<[number, number, number]> = [];
+  for (let b = 0; b < mol.getAllBonds(); b++) {
+    bonds.push([mol.getBondAtom(0, b), mol.getBondAtom(1, b), mol.getBondOrder(b)]);
+  }
+  return { molBlock: serializeV2000Mol(title, atoms, bonds, metadata, formalCharges), atoms, bonds };
+}
+
 /**
- * Generates a 3D conformer in V2000 MOL format from a SMILES string using
- * OpenChemLib 2D connectivity + deterministic 3D torsional/tetrahedral lifting + MMFF-style relaxation.
+ * Confórmero 3D en formato MOL V2000 a partir de un SMILES: confórmero de
+ * OpenChemLib (semilla fija) minimizado con MMFF94. Devuelve todos los átomos,
+ * hidrógenos incluidos (los pesados primero, en el orden del SMILES). Un SMILES
+ * vacío o ilegible, o un elemento que MMFF94 no parametriza, tira EngineError.
  */
 export function generate3DConformerMol(smiles: string, title = 'Ligando_3D'): {
   molBlock: string;
   atoms: Atom3D[];
   bonds: Array<[number, number, number]>;
-  strainEnergy: number;
+  mmff94Energy: number;
 } {
-  const mol = Molecule.fromSmiles(smiles.trim());
-  const n = mol.getAllAtoms();
-  const nBonds = mol.getAllBonds();
-
-  // Extract 2D coords scaled to ~1.48 Å average bond length and lift into 3D
-  const coords: Array<[number, number, number]> = [];
-  const elements: string[] = [];
-  const isAromatic: boolean[] = [];
-
-  for (let i = 0; i < n; i++) {
-    elements.push(mol.getAtomLabel(i));
-    isAromatic.push(mol.isAromaticAtom(i));
-    const x2 = mol.getAtomX(i);
-    const y2 = mol.getAtomY(i);
-    // Lift non-aromatic sp3 atoms into realistic tetrahedral puckering
-    const z3 = mol.isAromaticAtom(i)
-      ? 0.08 * Math.sin(i * 1.1)
-      : (i % 2 === 0 ? 0.58 : -0.58) * Math.cos(i * 0.7);
-    coords.push([x2, y2, z3]);
-  }
-
-  const bonds: Array<[number, number, number]> = [];
-  for (let b = 0; b < nBonds; b++) {
-    bonds.push([mol.getBondAtom(0, b), mol.getBondAtom(1, b), mol.getBondOrder(b)]);
-  }
-
-  // Normalize average bond length to ~1.46 Å and center at origin
-  if (bonds.length > 0) {
-    let sumLen = 0;
-    for (const [a, b] of bonds) {
-      sumLen += euclideanDistance(coords[a], coords[b]);
-    }
-    const avgLen = sumLen / bonds.length;
-    const scale = avgLen > 0.01 ? 1.46 / avgLen : 1.0;
-    let cx = 0,
-      cy = 0,
-      cz = 0;
-    for (let i = 0; i < n; i++) {
-      coords[i][0] *= scale;
-      coords[i][1] *= scale;
-      coords[i][2] *= scale;
-      cx += coords[i][0];
-      cy += coords[i][1];
-      cz += coords[i][2];
-    }
-    cx /= n;
-    cy /= n;
-    cz /= n;
-    for (let i = 0; i < n; i++) {
-      coords[i][0] -= cx;
-      coords[i][1] -= cy;
-      coords[i][2] -= cz;
-    }
-  }
-
-  // Run 45 steps of MMFF94-style bond + nonbonded steric relaxation
-  const relaxed = relaxCoordinatesMMFF(coords, elements, bonds, isAromatic, 45);
-
-  const atoms: Atom3D[] = relaxed.coords.map((c, idx) => ({
-    serial: idx + 1,
-    name: `${elements[idx]}${idx + 1}`,
-    element: elements[idx],
-    resName: 'LIG',
-    chain: 'L',
-    resSeq: 1,
-    x: Number(c[0].toFixed(4)),
-    y: Number(c[1].toFixed(4)),
-    z: Number(c[2].toFixed(4)),
-    isHet: true,
-  }));
-
-  const molBlock = serializeV2000Mol(title, atoms, bonds, {
-    SMILES: mol.toSmiles(),
-    METHOD: 'MMFF94_conformer_3D',
-    STRAIN_ENERGY_KCAL_MOL: relaxed.finalEnergy.toFixed(2),
+  const inicial = generateConformer(smiles, CONFORMER_SEED);
+  const res = exigirConvergencia(minimizeMmff94(inicial.molfile));
+  const out = geometryToMolBlock(title, res.geometry, {
+    SMILES: res.geometry.smiles,
+    METHOD: OCL_METHOD,
+    MMFF94_ENERGY_KCAL_MOL: res.finalEnergy.toFixed(2),
   });
-
   return {
-    molBlock,
-    atoms,
-    bonds,
-    strainEnergy: Number(relaxed.finalEnergy.toFixed(2)),
+    molBlock: out.molBlock,
+    atoms: out.atoms,
+    bonds: out.bonds,
+    mmff94Energy: Number(res.finalEnergy.toFixed(2)),
   };
-}
-
-function idealBondLength(elA: string, elB: string, order: number): number {
-  const pair = [elA, elB].sort().join('-');
-  if (order >= 3) return 1.2;
-  if (order === 2) {
-    if (pair === 'C-O') return 1.23;
-    if (pair === 'C-N') return 1.29;
-    return 1.34;
-  }
-  if (pair === 'C-C') return 1.52;
-  if (pair === 'C-N') return 1.46;
-  if (pair === 'C-O') return 1.43;
-  if (pair === 'C-S') return 1.81;
-  if (pair === 'C-F') return 1.35;
-  if (pair === 'C-Cl') return 1.77;
-  if (pair === 'C-Br') return 1.94;
-  return 1.48;
-}
-
-function relaxCoordinatesMMFF(
-  initCoords: Array<[number, number, number]>,
-  elements: string[],
-  bonds: Array<[number, number, number]>,
-  isAromatic: boolean[],
-  steps: number
-): {
-  coords: Array<[number, number, number]>;
-  initialEnergy: number;
-  finalEnergy: number;
-  rmsdShift: number;
-} {
-  const n = initCoords.length;
-  const coords: Array<[number, number, number]> = initCoords.map((c) => [c[0], c[1], c[2]]);
-  const bondedSet = new Set<string>();
-  for (const [a, b] of bonds) {
-    bondedSet.add(`${Math.min(a, b)}-${Math.max(a, b)}`);
-  }
-
-  const computeEnergyAndForces = () => {
-    let energy = 0;
-    const forces: Array<[number, number, number]> = Array.from({ length: n }, () => [0, 0, 0]);
-
-    // 1. Harmonic bond stretching
-    for (const [a, b, order] of bonds) {
-      const r0 = isAromatic[a] && isAromatic[b] ? 1.395 : idealBondLength(elements[a], elements[b], order);
-      const dx = coords[b][0] - coords[a][0];
-      const dy = coords[b][1] - coords[a][1];
-      const dz = coords[b][2] - coords[a][2];
-      const d = Math.max(0.2, Math.sqrt(dx * dx + dy * dy + dz * dz));
-      const diff = d - r0;
-      const k = 140.0;
-      energy += 0.5 * k * diff * diff;
-      const fMag = (k * diff) / d;
-      forces[a][0] += fMag * dx;
-      forces[a][1] += fMag * dy;
-      forces[a][2] += fMag * dz;
-      forces[b][0] -= fMag * dx;
-      forces[b][1] -= fMag * dy;
-      forces[b][2] -= fMag * dz;
-    }
-
-    // 2. Non-bonded steric clash repulsion
-    for (let i = 0; i < n; i++) {
-      for (let j = i + 1; j < n; j++) {
-        if (bondedSet.has(`${i}-${j}`)) continue;
-        const dx = coords[j][0] - coords[i][0];
-        const dy = coords[j][1] - coords[i][1];
-        const dz = coords[j][2] - coords[i][2];
-        const d = Math.max(0.35, Math.sqrt(dx * dx + dy * dy + dz * dz));
-        const rMin = 2.45;
-        if (d < rMin) {
-          const overlap = rMin - d;
-          const kRep = 18.0;
-          energy += 0.5 * kRep * overlap * overlap;
-          const fMag = (kRep * overlap) / d;
-          forces[i][0] -= fMag * dx;
-          forces[i][1] -= fMag * dy;
-          forces[i][2] -= fMag * dz;
-          forces[j][0] += fMag * dx;
-          forces[j][1] += fMag * dy;
-          forces[j][2] += fMag * dz;
-        }
-      }
-    }
-
-    return { energy, forces };
-  };
-
-  const initialEnergy = computeEnergyAndForces().energy;
-  let finalEnergy = initialEnergy;
-  const stepSize = 0.0022;
-
-  for (let s = 0; s < steps; s++) {
-    const { energy, forces } = computeEnergyAndForces();
-    finalEnergy = energy;
-    for (let i = 0; i < n; i++) {
-      coords[i][0] += Math.max(-0.08, Math.min(0.08, forces[i][0] * stepSize));
-      coords[i][1] += Math.max(-0.08, Math.min(0.08, forces[i][1] * stepSize));
-      coords[i][2] += Math.max(-0.08, Math.min(0.08, forces[i][2] * stepSize));
-    }
-  }
-  finalEnergy = computeEnergyAndForces().energy;
-
-  let sqSum = 0;
-  for (let i = 0; i < n; i++) {
-    const d = euclideanDistance(initCoords[i], coords[i]);
-    sqSum += d * d;
-  }
-  const rmsdShift = n > 0 ? Math.sqrt(sqSum / n) : 0;
-
-  return { coords, initialEnergy, finalEnergy, rmsdShift };
 }
 
 export function serializeV2000Mol(
   title: string,
   atoms: Atom3D[],
   bonds: Array<[number, number, number]>,
-  metadata: Record<string, string>
+  metadata: Record<string, string>,
+  formalCharges?: number[]
 ): string {
   const lines: string[] = [];
   lines.push(title);
-  lines.push('  LigandoLab3D  MMFF94');
-  lines.push(`  Generado localmente en navegador (${new Date().toISOString()})`);
+  lines.push('  OpenChemLib 3D');
+  lines.push(`  Generado con OpenChemLib (${new Date().toISOString()})`);
   lines.push(
     `${String(atoms.length).padStart(3, ' ')}${String(bonds.length).padStart(3, ' ')}  0  0  0  0  0  0  0  0999 V2000`
   );
@@ -397,6 +271,15 @@ export function serializeV2000Mol(
   for (const [u, v, order] of bonds) {
     lines.push(
       `${String(u + 1).padStart(3, ' ')}${String(v + 1).padStart(3, ' ')}${String(order).padStart(3, ' ')}  0  0  0  0`
+    );
+  }
+  // Cargas formales (M  CHG), de a 8 átomos por línea como pide el formato V2000.
+  const cargados = (formalCharges ?? []).flatMap((q, i) => (q !== 0 ? [[i + 1, q]] : []));
+  for (let k = 0; k < cargados.length; k += 8) {
+    const tramo = cargados.slice(k, k + 8);
+    lines.push(
+      `M  CHG${String(tramo.length).padStart(3, ' ')}` +
+        tramo.map(([i, q]) => `${String(i).padStart(4, ' ')}${String(q).padStart(4, ' ')}`).join('')
     );
   }
   lines.push('M  END');
@@ -458,63 +341,75 @@ export function parseV2000Mol(text: string): {
   return { atoms, bonds, smiles };
 }
 
-export function minimizeGeometry3D(inputText: string, fileKind: string, title = 'Ligando_minimizado'): {
+/**
+ * Minimiza con MMFF94 (OpenChemLib) la geometría de un ligando. Si el archivo
+ * es un .mol 3D se minimiza tal cual; si trae un SMILES se genera primero un
+ * confórmero. Un archivo sin estructura legible falla: nunca se reemplaza por
+ * otra molécula.
+ */
+export function minimizeGeometry3D(
+  inputText: string,
+  fileKind: string,
+  title = 'Ligando_minimizado',
+  sourceName = title
+): {
   molBlock: string;
   initialEnergy: number;
   finalEnergy: number;
   deltaEnergy: number;
   rmsdShift: number;
-  iterations: number;
+  iterationsUpperBound: number;
 } {
-  let atoms: Atom3D[] = [];
-  let bonds: Array<[number, number, number]> = [];
+  const sinEstructura = () => new Error(`No se pudo leer una estructura de ${sourceName}`);
+  let molfile: string;
   let smiles = '';
 
   if (fileKind === 'mol3d') {
-    const parsed = parseV2000Mol(inputText);
-    atoms = parsed.atoms;
-    bonds = parsed.bonds;
-    smiles = parsed.smiles ?? '';
+    if (!inputText.includes('V2000')) throw sinEstructura();
+    molfile = inputText;
+    smiles = parseV2000Mol(inputText).smiles ?? '';
+  } else {
+    smiles = extractSmilesFromText(inputText);
+    if (!smiles) throw sinEstructura();
+    molfile = generateConformer(smiles, CONFORMER_SEED).molfile;
   }
 
-  if (atoms.length === 0) {
-    smiles = extractSmilesFromText(inputText) || 'CC(=O)Nc1ccc(O)cc1';
-    const conf = generate3DConformerMol(smiles, title);
-    atoms = conf.atoms;
-    bonds = conf.bonds;
+  const entrada = Molecule.fromMolfile(molfile);
+  for (let i = 0; i < entrada.getAllAtoms(); i++) {
+    if (entrada.getImplicitHydrogens(i) > 0) {
+      throw new EngineError(
+        'ocl',
+        `${sourceName} no tiene hidrógenos explícitos; MMFF94 necesita la molécula completa. Generá de nuevo el confórmero 3D.`
+      );
+    }
   }
+  const inicial = coordsOf(entrada);
+  const res = exigirConvergencia(minimizeMmff94(molfile));
+  const final = res.geometry.xyz;
+  let sq = 0;
+  for (let i = 0; i < inicial.length; i++) sq += (final[i] - inicial[i]) ** 2;
+  const rmsdShift = Math.sqrt(sq / (inicial.length / 3));
+  const deltaEnergy = res.finalEnergy - res.initialEnergy;
 
-  const initCoords: Array<[number, number, number]> = atoms.map((a) => [a.x, a.y, a.z]);
-  const elements = atoms.map((a) => a.element);
-  const isAromatic = atoms.map(() => false);
-  const relaxed = relaxCoordinatesMMFF(initCoords, elements, bonds, isAromatic, 140);
-
-  const optimizedAtoms: Atom3D[] = atoms.map((a, idx) => ({
-    ...a,
-    x: Number(relaxed.coords[idx][0].toFixed(4)),
-    y: Number(relaxed.coords[idx][1].toFixed(4)),
-    z: Number(relaxed.coords[idx][2].toFixed(4)),
-  }));
-
-  const deltaEnergy = relaxed.finalEnergy - relaxed.initialEnergy;
-  const molBlock = serializeV2000Mol(title, optimizedAtoms, bonds, {
-    SMILES: smiles,
-    METHOD: 'MMFF94_steepest_descent_140_steps',
-    INITIAL_ENERGY_KCAL_MOL: relaxed.initialEnergy.toFixed(3),
-    FINAL_ENERGY_KCAL_MOL: relaxed.finalEnergy.toFixed(3),
+  const molBlock = geometryToMolBlock(title, res.geometry, {
+    SMILES: smiles || res.geometry.smiles,
+    METHOD: OCL_METHOD,
+    INITIAL_ENERGY_KCAL_MOL: res.initialEnergy.toFixed(3),
+    FINAL_ENERGY_KCAL_MOL: res.finalEnergy.toFixed(3),
     DELTA_ENERGY_KCAL_MOL: deltaEnergy.toFixed(3),
-    RMSD_SHIFT_ANGSTROM: relaxed.rmsdShift.toFixed(3),
-  });
+    RMSD_SHIFT_ANGSTROM: rmsdShift.toFixed(3),
+  }).molBlock;
 
   return {
     molBlock,
-    initialEnergy: Number(relaxed.initialEnergy.toFixed(3)),
-    finalEnergy: Number(relaxed.finalEnergy.toFixed(3)),
+    initialEnergy: Number(res.initialEnergy.toFixed(3)),
+    finalEnergy: Number(res.finalEnergy.toFixed(3)),
     deltaEnergy: Number(deltaEnergy.toFixed(3)),
-    rmsdShift: Number(relaxed.rmsdShift.toFixed(3)),
-    iterations: 140,
+    rmsdShift: Number(rmsdShift.toFixed(3)),
+    iterationsUpperBound: res.iterationsUpperBound,
   };
 }
+
 
 // Compute iterative Gasteiger-like partial charges on the OpenChemLib molecular graph
 export function computeGasteigerCharges(mol: Molecule): number[] {
