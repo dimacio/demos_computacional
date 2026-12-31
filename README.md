@@ -6,15 +6,15 @@ La primera versión la generó el app builder de Google AI Studio a partir de un
 
 ## Estado: qué se puede usar y qué no
 
-**No usar todavía los números de cálculo de esta app.** Al leer el código exportado se encontró que cinco herramientas no corren el método que su etiqueta nombra:
+**No usar todavía los números de energías electrónicas, PDBQT ni docking de esta app.** Al leer el código exportado se encontró que cinco herramientas no corrían el método que su etiqueta nombra. Dos ya se reemplazaron; tres siguen así:
 
-| Herramienta | Lo que dice | Lo que corre hoy | Dónde |
+| Herramienta | Lo que decía la exportación | Lo que corre hoy | Dónde |
 |---|---|---|---|
-| Geometría 3D | MMFF94 | Coordenadas 2D levantadas a 3D con senos y cosenos | `src/lib/chemistry.ts:174` |
-| Minimizar | `MMFF94_steepest_descent_140_steps` | Un resorte por enlace, con la misma constante para todos, más una repulsión | `src/lib/chemistry.ts:283` |
-| Energías electrónicas | «GFN2-xTB proxy local» | Hückel con parámetros fijos, cortado en 42 átomos | `src/lib/chemistry.ts:608` |
-| Preparar PDBQT | Cargas Gasteiger o Mulliken | Código propio; nada calcula Mulliken | `src/lib/chemistry.ts:682` |
-| Docking | «VINA 1.2.3 (Motor compatible en navegador)» | Función de puntaje tipo Vina reescrita en TypeScript | `src/lib/chemistry.ts:882` |
+| Geometría 3D | MMFF94 | **Reemplazado:** confórmero de OpenChemLib minimizado con MMFF94 (`ForceFieldMMFF94`) | `src/engines/ocl3d.ts` |
+| Minimizar | `MMFF94_steepest_descent_140_steps` | **Reemplazado:** MMFF94 de OpenChemLib; si no converge, falla | `src/engines/ocl3d.ts` |
+| Energías electrónicas | «GFN2-xTB proxy local» | Hückel con parámetros fijos, cortado en 42 átomos | `computeElectronicProperties` en `src/lib/chemistry.ts` |
+| Preparar PDBQT | Cargas Gasteiger o Mulliken | Código propio; nada calcula Mulliken | `preparePdbqtFromLigand` en `src/lib/chemistry.ts` |
+| Docking | «VINA 1.2.3 (Motor compatible en navegador)» | Función de puntaje tipo Vina reescrita en TypeScript | `runLocalDocking` en `src/lib/chemistry.ts` |
 
 Lo que sí funciona como dice y no depende de esos motores: la procedencia con hash, el auditor que contrasta el nombre de un archivo con su contenido, los interlocks, la política de cita por archivo, el visor 3D (3Dmol.js) y el chat con herramientas.
 
@@ -26,7 +26,7 @@ Cada tarea entra por un pull request. Esta tabla se actualiza cuando un motor qu
 
 | Motor | Estado |
 |---|---|
-| Geometría 3D y MMFF94 | pendiente |
+| Geometría 3D y MMFF94 | reemplazado; contrastado en Node contra RDKit 2026.09.3 (`tests/engines/ocl3d.test.ts`) |
 | GFN2-xTB | pendiente |
 | Preparación de PDBQT | pendiente |
 | Docking | pendiente |
