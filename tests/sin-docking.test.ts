@@ -11,7 +11,24 @@ import { herramientasOfrecidas, verificarHerramientaHabilitada } from '../src/li
 // del de acá abajo.
 const RAIZ = join(import.meta.dirname, '..');
 const EXTENSIONES_TEXTO = /\.(ts|tsx|js|jsx|mjs|css|html|json|py|wasm)$/;
-const PROHIBIDAS = [/docking/i, /\bvina\b/i, /pdbqt/i, /webina/i, /open ?babel/i, /obabel/i];
+// Mismo criterio que el grep de aceptación: «vina» se busca como subcadena, no
+// como palabra, para que no se cuele «Vina 1.2.3» ni «vina_result». Se suman las
+// cadenas que delatan la maquinaria que colgaba del docking (ronda 1 de
+// correcciones): el formato .dlg, los interlocks de campaña, los umbrales de
+// go/no-go y el receptor, que sólo tenía sentido para acoplar.
+const PROHIBIDAS = [
+  /docking/i,
+  /vina/i,
+  /pdbqt/i,
+  /webina/i,
+  /open ?babel/i,
+  /obabel/i,
+  /\.dlg/i,
+  /interlock/i,
+  /rmstol/i,
+  /control_nulo/i,
+  /receptor/i,
+];
 
 function archivos(ruta: string): string[] {
   if (!existsSync(ruta)) return [];
@@ -50,6 +67,17 @@ describe('sin docking: el código no nombra docking, PDBQT ni Open Babel', () =>
 
   test('ningún archivo de src/, public/ ni server.ts nombra docking, PDBQT ni Open Babel', () => {
     expect(hallazgos(), 'Menciones de docking/PDBQT/Open Babel encontradas').toEqual([]);
+  });
+
+  test('tampoco queda la maquinaria que colgaba del docking', () => {
+    // Redundante con el barrido de arriba, pero deja dicho qué se busca: si
+    // alguien repone una de estas piezas, el mensaje del test lo nombra.
+    const texto = aEscanear()
+      .map((f) => readFileSync(f, 'latin1'))
+      .join('\n');
+    for (const aguja of ['.dlg', 'Interlock', 'rmstol', 'control_nulo', 'Receptor']) {
+      expect(texto.toLowerCase(), aguja).not.toContain(aguja.toLowerCase());
+    }
   });
 
   test('no queda el directorio de Open Babel en public/lib', () => {
