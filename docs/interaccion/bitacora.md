@@ -150,6 +150,12 @@ Formato: qué pasó, por qué no se detectó antes, y la regla que lo habría at
 
 **Regla.** Antes de borrar un dominio se separa por escrito mecanismo de contenido: el contenido propio del dominio se quita; el mecanismo de control (criterios con hash, interlocks, declaraciones, auditoría, procedencia, control de cambios) no se quita sin una orden que lo nombre. Una delegación abierta («seguí como te parezca») no alcanza para borrar un control. Si un control queda sin reglas vigentes, se lo deja armado y se lleva al dueño la pregunta de qué reglas van. *Estado: en código y en test. El harness volvió en la rama `quitar-docking` con las reglas S1–S3 del diseño aprobado (`docs/superpowers/specs/2026-12-31-harness-solubilidad-design.md`); `tests/harness.test.ts` falla si una campaña nueva no trae el archivo de criterios o si un veredicto no registra su hash.*
 
+### I-020 — La descripción del producto prometía controles que no corren (31-dic-2026)
+
+**Qué pasó.** Claude escribió en el README una sección «Qué es» (commit `3eca648`) y se la mostró a Dimas, que la aprobó. Decía que lo que el auditor rechaza «no se cita», que el chat «cita de dónde sale cada número» y que sin ionización declarada «no hay número». Las dos primeras son reglas del prompt que la interfaz acompaña, no bloqueos en código; la tercera omitía que una omisión con constancia sí deja calcular. La revisión independiente de la rama `ia-propone` lo marcó como hallazgo importante: es la primera regla del proyecto (ninguna etiqueta nombra algo que no corre), violada en el texto que describe el proyecto.
+
+**Regla.** Un texto que describe qué hace el producto (README, manual, descripción de un PR) se contrasta contra el código antes de mostrárselo al dueño, y distingue «lo impone el código» de «se lo exige el prompt al modelo». La aprobación del dueño sobre un texto no reemplaza ese contraste: él aprueba la idea, no verifica el código. *Estado: en un test (`tests/` — el que verifica la sección «Qué es» del README falla si vuelve a decir «no se cita» sin la salvedad).*
+
 ## Cambios de alcance
 
 Decisiones de Dimas que cambian qué se construye. No son incidentes; se anotan para que el historial explique por qué quedó código sin uso.
