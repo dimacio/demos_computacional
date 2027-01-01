@@ -25,6 +25,7 @@ import {
   type VeredictoInterlock,
 } from './harnessContenido';
 import {
+  cargaImplicadaPorProtonacion,
   detectIonizableGroups,
   estructuraParaIonizacion,
   evaluarIonizacion,
@@ -414,6 +415,19 @@ export async function calcularSolvatacion(
   exigirNeutraDeUnFragmento('soluto', `«${soluto.smiles}»`, eSoluto, criterios, ctx.ahora);
   const eSolvente = estructuraParaIonizacion({ smiles: solvente.smiles });
   exigirNeutraDeUnFragmento('solvente', `«${solvente.nombre}» («${solvente.smiles}»)`, eSolvente, criterios, ctx.ahora);
+  // Un estado ionizado DECLARADO tampoco se calcula: la especie que se pide es cargada, aunque esté dibujada neutra.
+  const implicada = ctx.declaracion ? cargaImplicadaPorProtonacion(ctx.declaracion) : null;
+  if (implicada !== null && implicada !== 0) {
+    throw new InterlockError(
+      veredicto(
+        'S1',
+        'bloquea',
+        `S1: la ionización declarada para el soluto implica carga ${implicada}; openCOSMO-RS se calcula sólo con especies neutras de un solo fragmento. No se calculó.`,
+        criterios,
+        ctx.ahora
+      )
+    );
+  }
   const { v1, registro } = gobernarS1(eSoluto, ctx);
   exigirCarga(0, registro, criterios, ctx.ahora);
 

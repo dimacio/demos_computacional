@@ -26,6 +26,7 @@ import {
   correrSolventeDelPanel,
   crearColaDeSolvatacion,
   ordenarDesdeElPanel,
+  pedirConVentana,
   preguntarUnaVezPorTanda,
   type ColaDeSolvatacion,
   type EntornoDelPanel,
@@ -690,25 +691,11 @@ export default function App() {
         campaignsRef.current = campaignsRef.current.map((c) => (c.id === id ? enCampana(c) : c));
         updateActiveCampaign(enCampana);
       },
-      // La ventana de S1 de siempre; cancelar la tanda la cierra.
-      pedirDeclaracionS1: (pedido, fileId, signal) =>
-        new Promise((responder) => {
-          const alCancelar = () => {
-            setPedidoS1(null);
-            responder(null);
-          };
-          signal.addEventListener('abort', alCancelar, { once: true });
-          setPedidoS1({
-            ...pedido,
-            fileId,
-            solvatacion: {
-              responder: (d) => {
-                signal.removeEventListener('abort', alCancelar);
-                responder(d);
-              },
-            },
-          });
-        }),
+      // La ventana de S1 de siempre; cancelar la tanda la cierra (`pedirConVentana`).
+      pedirDeclaracionS1: pedirConVentana(
+        (pedido, responder, fileId) => setPedidoS1({ ...pedido, fileId, solvatacion: { responder } }),
+        () => setPedidoS1(null)
+      ),
       registro: colaRegistro,
       avisar: notify,
     }),

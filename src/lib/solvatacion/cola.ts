@@ -228,6 +228,39 @@ function ventanaS1Aplica(soluto: WorkspaceFile, files: WorkspaceFile[], causa: I
 }
 
 /**
+ * `pedirDeclaracionS1` sobre una ventana: `abrir` la muestra con una función para
+ * responder (la declaración o null); si la tanda se cancela (`signal`) antes de la
+ * respuesta, se llama a `cerrar` y se responde null. Lo usa App.tsx con la ventana
+ * de S1 de siempre.
+ */
+export function pedirConVentana(
+  abrir: (pedido: PedidoDeclaracionIonizacion, responder: (d: ProtonationDeclaration | null) => void, fileId: string) => void,
+  cerrar: () => void
+): EntornoDelPanel['pedirDeclaracionS1'] {
+  return (pedido, fileId, signal) =>
+    new Promise((resolver) => {
+      let respondida = false;
+      const responder = (d: ProtonationDeclaration | null) => {
+        if (respondida) return;
+        respondida = true;
+        signal.removeEventListener('abort', alCancelar);
+        resolver(d);
+      };
+      const alCancelar = () => {
+        if (respondida) return;
+        cerrar();
+        responder(null);
+      };
+      if (signal.aborted) {
+        resolver(null);
+        return;
+      }
+      signal.addEventListener('abort', alCancelar, { once: true });
+      abrir(pedido, responder, fileId);
+    });
+}
+
+/**
  * Envuelve `pedirDeclaracionS1` para una tanda: si el usuario cerró la ventana una
  * vez, en esa tanda no se vuelve a abrir (los solventes siguientes quedan
  * bloqueados con su motivo, sin preguntar de nuevo).
@@ -304,7 +337,17 @@ async function correrUnaVez(
           soluto.id,
           o.signal
         );
-        if (decl && !o.signal.aborted) {
+        // Se canceló la tanda con la ventana abierta: ese solvente termina cancelado (el intento bloqueado ya grabado queda).
+        if (o.signal.aborted) {
+          const cancelado: PasoRegistrado = { ...e.registro, estado: 'cancelado', veredictos: [] };
+          try {
+            await u.registro.grabar(o.campaignId, soluto, cancelado, undefined, (aplicar) => u.aplicar(aplicar));
+          } catch (err) {
+            u.avisar(`AVISO: la cancelación en ${o.solvente.nombre} NO quedó grabada en el experimento: ${mensajeDe(err)}`);
+          }
+          return { estado: 'cancelado' };
+        }
+        if (decl) {
           const nota = notaS1(decl, ctx.criteriosArchivo, ctx.criteriosSha256);
           u.actualizarArchivo(o.campaignId, soluto.id, (f) => guardarDeclaracion([f], f.id, decl, nota)[0]);
           // Una sola ventana por intento: si vuelve a bloquear, queda bloqueado.
@@ -349,8 +392,10 @@ export async function ordenarDesdeElPanel(u: EntornoDelPanel, o: { campaignId: s
     : { numeros: [], fuera: [] };
   const afuera = sel.fuera.length > 0 ? ` Quedaron afuera: ${sel.fuera.map((f) => `paso ${f.paso} (${f.solvente}): ${f.motivo}`).join('; ')}.` : '';
   const numeros = sel.numeros;
-  if (!ubicado || numeros.length < 2) {
-    return `S4: un ordenamiento compara al menos dos solventes distintos con resultado, y en el experimento de ${soluto.name}, a ${o.temperaturaK} K y con el motor y la configuración instalados, hay ${numeros.length} paso(s) ok. No se ordenó (no se grabó ningún paso).${afuera}`;
+  // Comprobación previa del panel (no es el código de S4 del ordenamiento): cuenta solventes DISTINTOS por SMILES canónico.
+  const distintos = new Set(numeros.map((n) => ubicado!.experimento.pasos[n - 1].solvente?.smiles)).size;
+  if (!ubicado || distintos < 2) {
+    return `Comprobación previa del panel (regla S4): un ordenamiento compara al menos dos solventes distintos con resultado; en el experimento de ${soluto.name}, a ${o.temperaturaK} K y con el motor y la configuración instalados, hay ${distintos} solventes distintos en ${numeros.length} pasos ok. No se corrió el ordenamiento y no se grabó ningún paso en el experimento.${afuera}`;
   }
   try {
     const paso = await ejecutarPaso('solvent_order', soluto, { tipo: 'pasos', numeros }, { files: camp.files, experimento: ubicado.experimento });
