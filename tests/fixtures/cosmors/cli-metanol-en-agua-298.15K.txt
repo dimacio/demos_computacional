@@ -1,0 +1,172 @@
+# comando (desde la raíz del repo): node node_modules/@peterspackman/occjs/dist/occ-cli.mjs cosmo-rs tests/fixtures/cosmors/metanol.xyz --solvent-geometry tests/fixtures/agua.xyz --rings 0 --temperature 298.15
+# occjs 0.9.7; salida cruda de stdout+stderr debajo de la línea ---
+---
+occ 0.9.7 (c9803d157)
+DFT method string: b3lyp
+Functionals:
+Loaded 40 DFT method definitions from //methods/dft_methods.json
+    hyb_gga_xc_b3lyp
+finished calculating atom grids (60752 points)
+Computing core hamiltonian
+Initial guess: soad
+starting restricted scf iterations
+   #         E (Hartrees)       |dE|/E max|FDS-SDF|     T (s)
+   1    -115.562810689414  5.12156e-01  8.48119e-02  4.00e-01
+   2    -115.559032754366  2.42362e-05  1.04216e-01  2.26e-01
+   3    -115.630042673702  4.55334e-04  9.72597e-03  2.17e-01
+   4    -115.630870666425  5.30928e-06  9.03281e-03  2.38e-01
+   5    -115.631210004220  2.17591e-06  1.19400e-03  2.10e-01
+   6    -115.631219847551  6.31176e-08  7.46262e-05  2.13e-01
+   7    -115.631219902496  3.52323e-10  1.50673e-05  2.14e-01
+   8    -115.631219904410  1.22741e-11  1.55957e-06  2.12e-01
+restricted spinorbital SCF energy converged after 1.93042 seconds
+
+Component                            Energy (Hartree)
+
+nuclear  ---------------------------------------------------------------
+nuclear.repulsion                     40.321072371186
+electronic  ------------------------------------------------------------
+electronic.kinetic                   114.625774841009
+electronic.nuclear                  -351.573153600743
+electronic.1e                       -236.947378759732
+electronic                          -155.952292275597
+electronic.2e                         80.995086484135
+electronic.dft_xc                    -12.551966340544
+
+
+total                               -115.631219904410
+
+DFT method string: b3lyp
+Functionals:
+Loaded 40 DFT method definitions from //methods/dft_methods.json
+    hyb_gga_xc_b3lyp
+finished calculating atom grids (60752 points)
+solvent surface: total area =     68.710 Angstroms^2, 1333 finite elements, f(eps) = 1.00000000
+Computing core hamiltonian
+Initial guess: soad
+starting restricted scf iterations
+   #         E (Hartrees)       |dE|/E max|FDS-SDF|     T (s)
+   1    -115.575257190849  5.11985e-01  8.50727e-02  5.37e-01
+   2    -115.572545437860  5.58769e-04  9.31202e-02  4.21e-01
+   3    -115.637985378627  8.86077e-05  1.43569e-02  3.92e-01
+   4    -115.637165778896  3.19514e-05  2.01568e-02  3.93e-01
+   5    -115.638884980983  2.90875e-05  2.11699e-03  3.93e-01
+   6    -115.638906789017  6.40494e-07  8.04118e-05  3.88e-01
+   7    -115.638906826021  4.12048e-08  8.57177e-06  4.08e-01
+restricted spinorbital SCF energy converged after 2.93256 seconds
+
+Component                            Energy (Hartree)
+
+nuclear  ---------------------------------------------------------------
+nuclear.repulsion                     40.321072371186
+electronic  ------------------------------------------------------------
+electronic.kinetic                   114.610340102729
+electronic.nuclear                  -351.640910503830
+electronic.1e                       -237.081185929168
+electronic                          -156.001940126395
+electronic.2e                         81.079245802773
+electronic.dft_xc                    -12.555395021566
+solvation  -------------------------------------------------------------
+solvation.electronic                  -0.050615528069
+solvation.nuclear                      0.033306330307
+solvation.surface                      0.008654598880
+solvation.CDS                          0.000000000000
+
+
+total                               -115.638906826021
+
+conductor COSMO: 1333 segments, area 68.71 A^2, volume 48.52 A^3, screening charge +0.0000 e (solute +0.0 e)
+DFT method string: b3lyp
+Functionals:
+Loaded 40 DFT method definitions from //methods/dft_methods.json
+    hyb_gga_xc_b3lyp
+finished calculating atom grids (30172 points)
+Computing core hamiltonian
+Initial guess: soad
+starting restricted scf iterations
+   #         E (Hartrees)       |dE|/E max|FDS-SDF|     T (s)
+   1     -76.340012906348  4.41085e-01  6.12065e-02  4.91e-02
+   2     -76.354123230524  1.64938e-04  2.50810e-02  6.98e-02
+   3     -76.352983333195  1.33247e-05  3.51307e-02  4.28e-02
+   4     -76.358080571855  5.95799e-05  3.23352e-03  3.63e-02
+   5     -76.358120382865  4.65337e-07  1.17523e-04  3.85e-02
+   6     -76.358120429239  5.42046e-10  5.00534e-06  3.78e-02
+restricted spinorbital SCF energy converged after 0.27426 seconds
+
+Component                            Energy (Hartree)
+
+nuclear  ---------------------------------------------------------------
+nuclear.repulsion                      9.194964850161
+electronic  ------------------------------------------------------------
+electronic.kinetic                    75.862189790122
+electronic.nuclear                  -198.984703355084
+electronic.1e                       -123.122513564962
+electronic                           -85.553085279400
+electronic.2e                         37.569428285562
+electronic.dft_xc                     -7.568948025163
+
+
+total                                -76.358120429239
+
+DFT method string: b3lyp
+Functionals:
+Loaded 40 DFT method definitions from //methods/dft_methods.json
+    hyb_gga_xc_b3lyp
+finished calculating atom grids (30172 points)
+solvent surface: total area =     42.828 Angstroms^2, 888 finite elements, f(eps) = 1.00000000
+Computing core hamiltonian
+Initial guess: soad
+starting restricted scf iterations
+   #         E (Hartrees)       |dE|/E max|FDS-SDF|     T (s)
+   1     -76.357236498396  4.39804e-01  5.17716e-02  8.17e-02
+   2     -76.367264555969  6.76169e-05  1.76938e-02  8.20e-02
+   3     -76.367353199971  6.44877e-05  1.83764e-02  8.00e-02
+   4     -76.368653033385  3.33431e-05  4.09655e-03  7.98e-02
+   5     -76.368718659851  8.77652e-06  7.47811e-05  8.63e-02
+   6     -76.368718678173  2.77643e-08  2.51479e-06  9.67e-02
+restricted spinorbital SCF energy converged after 0.50639 seconds
+
+Component                            Energy (Hartree)
+
+nuclear  ---------------------------------------------------------------
+nuclear.repulsion                      9.194964850161
+electronic  ------------------------------------------------------------
+electronic.kinetic                    75.836691558535
+electronic.nuclear                  -199.025969901187
+electronic.1e                       -123.246152803607
+electronic                           -85.608678795206
+electronic.2e                         37.637474008402
+electronic.dft_xc                     -7.571917553208
+solvation  -------------------------------------------------------------
+solvation.electronic                  -0.056874460955
+solvation.nuclear                      0.033116072787
+solvation.surface                      0.011879194084
+solvation.CDS                          0.000000000000
+
+
+total                                -76.368718678173
+
+conductor COSMO: 888 segments, area 42.83 A^2, volume 25.32 A^3, screening charge -0.0000 e (solute +0.0 e)
+cavity area              68.71014 Angstrom^2
+cavity volume            48.52074 Angstrom^3
+openCOSMO-RS 24a solvation free energy in 'H2O' at 298.15 K (0 ring(s), kJ/mol)
+  dielectric          -20.182   gas -> ideal conductor
+  residual              7.908   RT ln(gamma_res)
+  combinatorial        -0.316   RT ln(gamma_comb)
+  van der Waals        -5.954   -sum_a tau_a A_a
+  ring                 -0.000   -omega_ring n_ring
+  reference state       0.000   -RT ln(v_gas/v_liquid)
+  eta                  18.613   fitted intercept
+  total                 0.069
+Wall clock time by category (s)
+4-centre 2-electron integrals      1.310432
+3-centre 2-electron integrals      1.253142
+file input/output                  0.127032
+Initial guess                      0.091020
+MO update                          0.010674
+DIIS extrapolation                 0.001647
+DFT XC total                       2.797199
+GTO evaluation total               0.006916
+Solvation                          1.504287
+Global (total time)                7.110943
+A job well done

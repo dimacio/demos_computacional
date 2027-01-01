@@ -1,0 +1,4 @@
+2
+Fe2; Fe-Fe 2.0 A; caso que el SCF de occjs 0.9.7 no converge en 100 iteraciones; unidades: angstrom
+Fe   0.0000    0.0000    0.0000
+Fe   0.0000    0.0000    2.0000

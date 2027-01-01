@@ -1,0 +1,8 @@
+6
+metanol; geometria de entrada escrita a mano (sin optimizar), plano C-O-H en xy; unidades: angstrom
+C   -0.0470    0.6630    0.0000
+O   -0.0470   -0.7570    0.0000
+H   -1.0860    0.9750    0.0000
+H    0.4390    1.0790    0.8870
+H    0.4390    1.0790   -0.8870
+H    0.8560   -1.0790    0.0000
