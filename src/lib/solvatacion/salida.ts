@@ -17,7 +17,8 @@ export const DEFINICION_RT_LN_GAMMA = 'rt_ln_gamma = residual + combinatorial (k
 /** De qué SMILES sale la geometría 3D de las dos moléculas. */
 export const GEOMETRIA_GENERADA_DESDE =
   'SMILES canónico de OpenChemLib (smiles_canonico) de cada molécula: la misma molécula escrita de otra forma da la misma geometría';
-export const NOTA_ANILLOS = 'occjs recibe los anillos del soluto; los del solvente se cuentan con el mismo criterio y se registran, no entran al cálculo';
+export const NOTA_ANILLOS =
+  'anillos: número ciclomático (enlaces − átomos + fragmentos), igual al tamaño del conjunto mínimo de anillos, con los átomos y enlaces de OpenChemLib; occjs recibe los del soluto; los del solvente se cuentan igual y se registran, no entran al cálculo';
 
 export interface GeometriaRegistrada {
   numeros_atomicos: number[];
@@ -31,7 +32,7 @@ export interface MoleculaRegistrada {
   smiles: string;
   /** SMILES canónico de OpenChemLib: la identidad de la molécula y de donde sale su geometría. */
   smiles_canonico: string;
-  /** Conjunto mínimo de anillos de OpenChemLib. */
+  /** Número ciclomático (enlaces − átomos + fragmentos), igual al tamaño del conjunto mínimo de anillos, con los átomos y enlaces de OpenChemLib. */
   anillos: number;
   geometria: GeometriaRegistrada;
 }

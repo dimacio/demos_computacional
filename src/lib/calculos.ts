@@ -309,11 +309,17 @@ export async function calcularElectronica(
   return { ...el, harness: bloque(criterios, registro, [v1, v3], motores, parametros) };
 }
 
-/** Conjunto mínimo de anillos de OpenChemLib (SSSR): 1 en paracetamol, 3 en antraceno, 0 en etanol. */
+/**
+ * Anillos de una molécula: número ciclomático (enlaces − átomos + fragmentos),
+ * igual al tamaño del conjunto mínimo de anillos, con los átomos y enlaces de
+ * OpenChemLib (todos los de la molécula leída: un H explícito suma un átomo y un
+ * enlace y se cancela). No se usa `getRingSet().getSize()`: en sistemas
+ * puenteados cuenta anillos de más (norbornano 3, cubano 22; el mínimo es 2 y 5).
+ */
 export function anillosDe(smiles: string): number {
   const mol = Molecule.fromSmiles(smiles);
-  mol.ensureHelperArrays(Molecule.cHelperRings);
-  return mol.getRingSet().getSize();
+  mol.ensureHelperArrays(Molecule.cHelperNeighbours);
+  return mol.getAllBonds() - mol.getAllAtoms() + mol.getFragments().length;
 }
 
 export interface SolvatacionGobernada {
@@ -387,7 +393,7 @@ function geometriaMmff(
  * fragmento (S1 bloquea), y el soluto además pasa por S1 como siempre. Cada
  * molécula: un confórmero de OpenChemLib + MMFF94 con la semilla y el tope de los
  * parámetros, generado desde su SMILES CANÓNICO (`smilesCanonico`): dos escrituras
- * de la misma molécula dan la misma geometría y los mismos números. Los anillos del soluto (OpenChemLib, conjunto mínimo) se pasan
+ * de la misma molécula dan la misma geometría y los mismos números. Los anillos del soluto (número ciclomático con OpenChemLib, `anillosDe`) se pasan
  * explícitos al motor. Sin convergencia (MMFF94 o un SCF de openCOSMO-RS) → S3,
  * sin número; un cálculo cancelado sale como el `EngineError` con `cancelado`
  * del motor; cualquier otro error del motor sale tal cual, nombrándolo. La

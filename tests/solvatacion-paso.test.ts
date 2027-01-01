@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { Molecule } from 'openchemlib';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -169,11 +170,31 @@ smiles = "CO"
   });
 });
 
-describe('anillosDe: conjunto mínimo de anillos de OpenChemLib', () => {
-  test('paracetamol 1 (un benceno), antraceno 3 (tres anillos fusionados), etanol 0 (acíclico)', () => {
-    expect(anillosDe('CC(=O)Nc1ccc(O)cc1')).toBe(1);
-    expect(anillosDe('c1ccc2cc3ccccc3cc2c1')).toBe(3);
-    expect(anillosDe('CCO')).toBe(0);
+describe('anillosDe: número ciclomático (enlaces − átomos + fragmentos) = tamaño del conjunto mínimo de anillos', () => {
+  // Valores esperados a mano, con átomos pesados de una molécula conexa: enlaces − átomos + 1.
+  test.each([
+    ['paracetamol', 'CC(=O)Nc1ccc(O)cc1', 1], // 11 átomos, 11 enlaces: 11 − 11 + 1 = 1
+    ['antraceno', 'c1ccc2cc3ccccc3cc2c1', 3], // 14 átomos, 16 enlaces: 16 − 14 + 1 = 3
+    ['etanol', 'CCO', 0], // 3 átomos, 2 enlaces: 2 − 3 + 1 = 0
+    ['benceno', 'c1ccccc1', 1], // 6 átomos, 6 enlaces: 6 − 6 + 1 = 1
+    ['naftaleno', 'c1ccc2ccccc2c1', 2], // 10 átomos, 11 enlaces: 11 − 10 + 1 = 2
+    ['espiro[4.4]nonano', 'C1CCC2(C1)CCCC2', 2], // 9 átomos, 10 enlaces: 10 − 9 + 1 = 2
+    ['norbornano (biciclo[2.2.1]heptano)', 'C1CC2CCC1C2', 2], // 7 átomos, 8 enlaces: 8 − 7 + 1 = 2
+    ['cubano', 'C12C3C4C1C5C2C3C45', 5], // 8 átomos, 12 enlaces: 12 − 8 + 1 = 5
+  ] as const)('%s: %s → %i', (_n, smiles, esperado) => {
+    expect(anillosDe(smiles)).toBe(esperado);
+  });
+
+  test('hidrógenos explícitos no cambian la cuenta: [H]OC([H])([H])C([H])([H])[H] → 0', () => {
+    expect(anillosDe('[H]OC([H])([H])C([H])([H])[H]')).toBe(0);
+  });
+
+  test('el hallazgo: el conjunto de anillos de OpenChemLib NO es el SSSR en sistemas puenteados', () => {
+    // No «simplificar» volviendo a getRingSet().getSize(): en norbornano da 3, el SSSR es 2.
+    const mol = Molecule.fromSmiles('C1CC2CCC1C2');
+    mol.ensureHelperArrays(Molecule.cHelperRings);
+    expect(mol.getRingSet().getSize()).toBe(3);
+    expect(anillosDe('C1CC2CCC1C2')).toBe(2);
   });
 });
 

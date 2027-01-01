@@ -35,7 +35,7 @@ export interface EntradaCosmoRs {
   solvente: Geometry3D;
   /** Kelvin. Sin valor por defecto. */
   temperaturaK: number;
-  /** Anillos del soluto (conjunto mínimo de anillos), pasados explícitos a occjs. */
+  /** Anillos del soluto, pasados explícitos a occjs (quien llama los cuenta: `anillosDe`, número ciclomático con OpenChemLib). */
   anillosSoluto: number;
 }
 
