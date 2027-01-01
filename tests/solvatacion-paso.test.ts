@@ -230,7 +230,7 @@ describe('etanol en etanol a 303.15 K, cálculo real, contra la línea de comand
       expect(r.registro.salida!.sha256).toBe(sha(r.archivo.bytes));
 
       const texto = bytesToText(r.archivo.bytes);
-      expect(r.archivo.nombre).toBe('etanol_solv_solvente-etanol.json');
+      expect(r.archivo.nombre).toBe('etanol_solv_etanol.json');
       expect(r.archivo.kind).toBe('solvation');
       expect(inferFileKind(r.archivo.nombre, texto)).toBe('solvation');
       expect(auditFileContent(r.archivo.nombre, 'solvation', r.archivo.bytes).verdict).toBe('acepta');
@@ -592,7 +592,7 @@ smiles = "CCO"
     const exp = leer(r.experimento);
     expect(exp.pasos.map((p) => p.estado)).toEqual(['ok', 'ok']);
     expect(exp.pasos[1].solvente).toEqual({ nombre: 'etanol', smiles: 'CCO', archivo: { nombre: 'solvente-etanol.smi', sha256: solEtanol().sha256 } });
-    const salida = r.campana.files.find((f) => f.name === 'acetona_solv_solvente-etanol_m1.json')!;
+    const salida = r.campana.files.find((f) => f.name === 'acetona_solv_etanol_m1.json')!;
     expect(salida.origin.parentFileIds).toEqual(['f_acetona', 'f_sol_etanol']);
     const leida = leerSalidaSolvatacion(bytesToText(salida.bytes), salida.name);
     expect(leida.solvente.smiles).toBe('OCC');

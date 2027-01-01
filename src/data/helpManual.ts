@@ -228,7 +228,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     id: 'harness',
     chapterId: 'herramientas',
     chapterTitle: '4. Herramientas de cálculo',
-    title: 'Criterios de la campaña y reglas del harness (S1, S2, S3, R1)',
+    title: 'Criterios de la campaña y reglas del harness (S1, S2, S3, R1, S4–S9)',
     keywords: ['criterios', 'toml', 'interlock', 'ionizacion', 'protonacion', 'ph', 'pka', 'carga', 'convergencia', 'bloqueo', 'harness'],
     summary:
       'Reglas embebidas en el programa que bloquean un cálculo si no se cumplen, y un archivo de criterios editable cuyo SHA-256 queda en cada resultado.',
@@ -436,7 +436,7 @@ export const HELP_TOPICS: HelpTopic[] = [
           ['SMILES', 'Fórmula química en una línea de texto (ej. c1ccccc1 = benceno).'],
           ['cLogP / TPSA', 'Lipofilia calculada y área superficial polar topológica (Å²).'],
           ['SHA-256', 'Huella digital del archivo: cambia si se altera aunque sea un solo byte.'],
-          ['Interlock', 'Regla del harness. S1 y S3 bloquean el cálculo y dicen por qué; R1 bloquea la repetición de un experimento hasta que confirmes la lista de diferencias; S2 es una regla que la app le impone al modelo a través del contexto.'],
+          ['Interlock', 'Regla del harness. S1 y S3 bloquean el cálculo y dicen por qué; R1 bloquea la repetición de un experimento hasta que confirmes la lista de diferencias; S2 es una regla que la app le impone al modelo a través del contexto. S4 y S6 no dejan armar un ordenamiento de solventes y dicen por qué; S5 y S7 declaran (no bloquean); S8 rechaza un dato experimental incompleto y S9 identifica cada solvente por su SMILES canónico.'],
           ['Experimento', 'Archivo .experimento.toml con los pasos de cálculo que corriste sobre una muestra, cada uno con sus parámetros, motores, criterios, ionización y resultados. Lo escribe la app.'],
           ['Método', 'Archivo .metodo.toml con la receta de un experimento (herramientas, entradas y parámetros), sin muestra, sin ionización y sin resultados. Se aplica a otra muestra.'],
           ['R1', 'Regla que lista lo que cambió desde la corrida original (criterios, motor, muestra, ionización, origen) y no repite hasta que confirmes la lista.'],

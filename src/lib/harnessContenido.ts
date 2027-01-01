@@ -11,10 +11,11 @@ import type { ProtonationDeclaration } from '../types/workspace';
 /**
  * Reglas con un control en el código (diseño 2026-12-31). S4–S7 las aplica el
  * ordenamiento de solventes (`solvent_order`) y quedan en su archivo como
- * veredictos; S8 y S9 no emiten veredictos. La lista que ven el usuario y el
- * modelo es `INTERLOCKS_ACTIVOS`.
+ * veredictos; S8 (lector de los datos de referencia) y S9 (formato del paso y
+ * ordenamiento por SMILES canónico) corren sin emitir veredictos. La lista que
+ * ven el usuario y el modelo es `INTERLOCKS_ACTIVOS`.
  */
-export type ReglaActiva = 'S1' | 'S2' | 'S3' | 'R1' | 'S4' | 'S5' | 'S6' | 'S7';
+export type ReglaActiva = 'S1' | 'S2' | 'S3' | 'R1' | 'S4' | 'S5' | 'S6' | 'S7' | 'S8' | 'S9';
 
 export type EstadoVeredicto = 'pasa' | 'bloquea' | 'omitida';
 

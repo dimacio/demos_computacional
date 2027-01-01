@@ -911,7 +911,7 @@ numeros = [1, 2]
     expect(exp.pasos[2].salida).toBeUndefined();
     expect(r.detenidoEn).toBe(3);
     const salidas = r.campana.files.filter((f) => f.kind === 'solvation');
-    expect(salidas.map((f) => f.name)).toEqual(['acetona_solv_metanol_m1.json', 'acetona_solv_metanol_m1.json']);
+    expect(salidas.map((f) => f.name)).toEqual(['acetona_solv_metanol_m1.json', 'acetona_solv_metanol_paso2_m1.json']);
     expect(salidas.map((f) => f.sha256)).toEqual([exp.pasos[0].salida!.sha256, exp.pasos[1].salida!.sha256]);
     expect(r.campana.files.some((f) => f.kind === 'solvent_order')).toBe(false);
 

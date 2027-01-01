@@ -79,6 +79,28 @@ export const TOOL_CATALOG: ToolDefinition[] = [
       'Calcular descriptores fisicoquímicos exactos (masa molecular, cLogP, TPSA, refractividad molar, HBD, HBA, enlaces rotables y criterio de Lipinski) sin estimaciones de memoria.',
     outputHint: '*_descriptores.json',
   },
+  // Solvatación y ordenamiento: se usan desde su panel (soluto, temperatura, lista de solventes, cola con avance).
+  // El chat no los lanza: server.ts no declara funciones para ellos.
+  {
+    id: 'solvation',
+    name: 'Solvatación',
+    shortDesc: 'RT ln γ del soluto en cada solvente elegido (openCOSMO-RS), de a un solvente por paso',
+    category: 'chemistry',
+    executionMode: 'local_browser',
+    defaultPrompt:
+      'Calcular con openCOSMO-RS (b3lyp/def2-svp, un confórmero MMFF94 por molécula) el rt_ln_gamma = residual + combinatorial del soluto en cada solvente elegido, a la temperatura indicada en K, un paso por solvente y de a uno por vez.',
+    outputHint: '*_solv_<solvente>.json',
+  },
+  {
+    id: 'solvent_order',
+    name: 'Ordenar solventes',
+    shortDesc: 'Ordenamiento de los solventes calculados para un soluto, de menor a mayor RT ln γ',
+    category: 'chemistry',
+    executionMode: 'local_browser',
+    defaultPrompt:
+      'Ordenar los pasos de solvatación del experimento del soluto de menor a mayor rt_ln_gamma (orden relativo entre solventes), bajo las reglas S4–S7, con lo que se validó y el dominio validado.',
+    outputHint: '*_ordenamiento.json',
+  },
 
   // === HERRAMIENTAS DE CUADERNO (agentes de IA sobre las fuentes marcadas) ===
   {

@@ -12,7 +12,8 @@ import {
 
 // Cada paso que termina (ok, bloqueado o cancelado) se agrega al experimento de su
 // muestra. Un paso `solvation` va al experimento del SOLUTO (su entrada), nunca al
-// del solvente.
+// del solvente. Un paso `solvent_order` va al experimento cuyos pasos ordena: su
+// entrada es la muestra de ese experimento y su lista de pasos se conserva.
 // Funciones puras sobre los archivos de la campaña: no tocan el estado de la
 // interfaz; quien llama aplica el resultado (ver `fusionarRegistro`).
 
@@ -119,6 +120,16 @@ function pasoQueProdujo(entrada: WorkspaceFile, pasos: PasoRegistrado[]): number
 type Ubicado = ReturnType<typeof ubicarExperimento>;
 
 /**
+ * El experimento suelto de una muestra (el mismo que `registrarPaso` sigue para un
+ * paso sobre ella), o null si todavía no tiene. Lo usa la interfaz para saber qué
+ * pasos `solvation` ordena un `solvent_order`: los de este experimento.
+ */
+export function experimentoSueltoDe(campana: CampanaRegistro, muestra: WorkspaceFile): { archivo: WorkspaceFile; experimento: Experimento } | null {
+  const u = ubicarExperimento(campana, muestra);
+  return 'existente' in u ? { archivo: u.existente, experimento: u.experimento } : null;
+}
+
+/**
  * Dónde se graba un paso y de dónde tomó su entrada. Si la entrada es la salida de
  * un paso `ok` del experimento suelto de uno de sus ancestros (se busca desde la raíz,
  * por SHA-256), el paso sigue en ese experimento y su entrada es ese paso. Si no
@@ -142,7 +153,7 @@ function ubicarPaso(
 }
 
 /**
- * Agrega un paso terminado (ok o bloqueado) al experimento de su muestra y
+ * Agrega un paso terminado (ok, bloqueado o cancelado) al experimento de su muestra y
  * devuelve los archivos y la lista de huellas nuevos. Si el experimento existe
  * produce su versión siguiente (mismo id, `version + 1`, hash nuevo); si no,
  * lo crea. `registro.entrada` se recalcula acá. El archivo que se escribe se
@@ -163,7 +174,19 @@ export async function registrarPaso(
       `No se puede registrar el paso solvation en el experimento de «${entrada.name}»: corrió sobre el soluto «${registro.entradaArchivo.nombre}» y se graba en el experimento del soluto.`
     );
   }
-  const { muestra, ubicado, desde } = ubicarPaso(campana, entrada);
+  // Un ordenamiento corre sobre la muestra del experimento cuyos pasos ordena y se graba en ESE experimento, con su lista de pasos.
+  const ordena = registro.herramienta === 'solvent_order';
+  if (ordena && (registro.entrada.tipo !== 'pasos' || !registro.entradaArchivo || registro.entradaArchivo.sha256 !== entrada.sha256)) {
+    throw new Error(
+      `No se puede registrar el paso solvent_order en el experimento de «${entrada.name}»: un ordenamiento lleva la lista de pasos que ordena y corre sobre la muestra de su experimento${
+        registro.entradaArchivo ? ` (corrió sobre «${registro.entradaArchivo.nombre}»)` : ''
+      }.`
+    );
+  }
+  const { muestra, ubicado, desde } = ordena ? { muestra: entrada, ubicado: ubicarExperimento(campana, entrada), desde: registro.entrada } : ubicarPaso(campana, entrada);
+  if (ordena && !('experimento' in ubicado)) {
+    throw new Error(`No se puede registrar el paso solvent_order: «${entrada.name}» no tiene un experimento con los pasos solvation que ordena.`);
+  }
   const tipo = muestra.kind as TipoMuestra;
   const previo = 'experimento' in ubicado ? ubicado.experimento : null;
   const pasos = previo?.pasos ?? [];

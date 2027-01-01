@@ -22,6 +22,8 @@ interface ToolsPanelProps {
   onCancelTool?: () => void;
   onRunTool: (payload: ToolRunPayload) => Promise<void>;
   onOpenSmilesModal: (tool: ToolDefinition) => void;
+  /** Abre el panel de solvatación (soluto, temperatura, solventes, cola y «Ordenar»). */
+  onOpenSolvatacion?: () => void;
 }
 
 export const ToolsPanel: React.FC<ToolsPanelProps> = ({
@@ -30,6 +32,7 @@ export const ToolsPanel: React.FC<ToolsPanelProps> = ({
   onCancelTool,
   onRunTool,
   onOpenSmilesModal,
+  onOpenSolvatacion,
 }) => {
   const [category, setCategory] = useState<ToolCategory>('chemistry');
   const [expandedToolId, setExpandedToolId] = useState<string | null>(null);
@@ -169,7 +172,17 @@ export const ToolsPanel: React.FC<ToolsPanelProps> = ({
                 <div className="px-3.5 pb-3.5 pt-1.5 space-y-2.5 border-t border-[#d8d5cc]">
                   <p className="text-[11px] text-[#6a665e] leading-relaxed">{tool.shortDesc}</p>
 
-                  {tool.id === 'draw_smiles' ? (
+                  {tool.id === 'solvation' || tool.id === 'solvent_order' ? (
+                    <button
+                      type="button"
+                      disabled={!onOpenSolvatacion}
+                      onClick={() => onOpenSolvatacion?.()}
+                      className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#684d5e] text-white hover:bg-[#553e4c] disabled:opacity-50 transition-colors"
+                    >
+                      <Play className="w-3 h-3" />
+                      Abrir panel de solvatación
+                    </button>
+                  ) : tool.id === 'draw_smiles' ? (
                     <button
                       type="button"
                       disabled={Boolean(busyToolId)}

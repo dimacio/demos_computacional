@@ -1,5 +1,5 @@
 /**
- * Archivo de salida de un paso `solvation` (`${soluto}_solv_${solvente}.json`):
+ * Archivo de salida de un paso `solvation` (`${soluto}_solv_${nombre del solvente}[_pasoN].json`):
  * lo escribe el ejecutor y lo vuelve a leer, con un lector estricto, quien arma
  * el ordenamiento. Lleva la identidad de las dos moléculas (archivo y huella,
  * SMILES tal cual y canónico, anillos, geometría usada), la temperatura, la

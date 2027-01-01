@@ -110,6 +110,8 @@ export interface ContextoPaso {
   ahora?: string;
   /** Va antes de la extensión del nombre de salida (p. ej. para no pisar el archivo de otra corrida). */
   sufijo?: string;
+  /** Sólo `solvation`: número del paso en su cadena, para el nombre de salida cuando el nombre sin él ya está tomado (`nombreSalidaSolvatacion`). */
+  numeroPaso?: number;
 }
 
 /** Nombre base de un archivo de usuario: sin extensión, en minúscula, sólo [a-z0-9_-], hasta 36 caracteres. */
@@ -170,6 +172,20 @@ export function leerSolvente(f: WorkspaceFile): { smiles: string; canonico: stri
 
 function conSufijo(base: string, sufijo: string | undefined, extension: string): string {
   return `${base}${sufijo ?? ''}${extension}`;
+}
+
+/** Un nombre (de solvente) como parte de un nombre de archivo: en minúscula, sólo [a-z0-9_-], hasta 36 caracteres. */
+function nombreEnArchivo(nombre: string): string {
+  return nombre.toLowerCase().replace(/[^a-z0-9_-]+/g, '_').replace(/^_|_$/g, '').slice(0, 36) || 'solvente';
+}
+
+/**
+ * Nombre de la salida de un paso `solvation`: `${soluto}_solv_${solvente}[_pasoN]${sufijo}.json`, con el
+ * NOMBRE del solvente (no el de su archivo), así dos solventes del mismo soluto no comparten nombre.
+ * `numeroPaso` lo agrega quien corre una cadena cuando el nombre sin él ya está tomado (el mismo solvente dos veces).
+ */
+export function nombreSalidaSolvatacion(soluto: string, nombreSolvente: string, sufijo?: string, numeroPaso?: number): string {
+  return conSufijo(`${sanitizeBaseName(soluto)}_solv_${nombreEnArchivo(nombreSolvente)}${numeroPaso !== undefined ? `_paso${numeroPaso}` : ''}`, sufijo, '.json');
 }
 
 export async function ejecutarPaso(
@@ -262,7 +278,7 @@ export async function ejecutarPaso(
       const sv = solvente!;
       const smilesSoluto = smilesDeArchivo(entrada);
       const r = await calcularSolvatacion({ smiles: smilesSoluto }, { smiles: sv.smiles, nombre: sv.registrado.nombre }, { ...calculo, signal: ctx.signal });
-      nombre = conSufijo(`${base}_solv_${sanitizeBaseName(ctx.solvente!.name)}`, ctx.sufijo, '.json');
+      nombre = nombreSalidaSolvatacion(entrada.name, sv.registrado.nombre, ctx.sufijo, ctx.numeroPaso);
       kind = 'solvation';
       const geometria = (g: typeof r.soluto.geometria) => ({ numeros_atomicos: [...g.atomicNumbers], xyz_angstrom: [...g.xyz] });
       texto = serializarSalidaSolvatacion({

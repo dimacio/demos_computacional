@@ -8,6 +8,8 @@ import {
   parseV2000Mol,
 } from '../lib/chemistry';
 import { leerExperimento, leerMetodo, type Experimento, type Metodo } from '../lib/experimentos/formato';
+import { leerSalidaSolvatacion, type SalidaSolvatacion } from '../lib/solvatacion/salida';
+import { leerArchivoOrdenamiento, type ArchivoOrdenamiento } from '../lib/solvatacion/archivoOrdenamiento';
 import { Molecular3DViewer } from './Molecular3DViewer';
 import { SmilesBuilder2D } from './SmilesBuilder2D';
 import { RichCitedText } from './RichCitedText';
@@ -186,6 +188,173 @@ function MetricCell({
         </span>
       </div>
     </button>
+  );
+}
+
+function Ilegible({ que, motivo, testId }: { que: string; motivo: string; testId: string }) {
+  return (
+    <div className="border border-[#a0523a] bg-[#ffffff] p-3 flex items-start gap-2 text-xs" data-testid={testId}>
+      <AlertTriangle className="w-4 h-4 text-[#a0523a] shrink-0 mt-0.5" />
+      <p className="text-[#15130f] leading-relaxed">
+        No se puede leer {que}, así que no se muestra ningún número: {motivo}
+      </p>
+    </div>
+  );
+}
+
+const cfgTexto = (c: SalidaSolvatacion['configuracion']) =>
+  `${c.metodo}/${c.base}, ${c.puntos_angulares} puntos angulares, radio de sonda ${c.radio_sonda}, volumen de líquido ${c.volumen_liquido}`;
+
+/** Salida de un paso `solvation`: RT ln γ (nunca rotulado como otra cosa), términos, condiciones, S5 y motor. */
+function VistaSolvatacion({ texto, nombre }: { texto: string; nombre: string }) {
+  let s: SalidaSolvatacion;
+  try {
+    s = leerSalidaSolvatacion(texto, nombre);
+  } catch (e) {
+    return <Ilegible que="esta salida de solvatación" motivo={e instanceof Error ? e.message : String(e)} testId="solvatacion-ilegible" />;
+  }
+  return (
+    <div className="space-y-3 text-xs" data-testid="solvatacion-visual">
+      <div className="bg-[#ffffff] border border-[#e2dfd5] p-3 space-y-1">
+        <div className="text-[#6a665e]">RT ln γ (residual + combinatorial)</div>
+        <div className="text-lg font-mono tabular-nums text-[#15130f]">{s.rt_ln_gamma} kJ/mol</div>
+        <div className="text-[#15130f]">
+          <span className="font-mono">{s.soluto.archivo.nombre}</span> ({s.soluto.smiles_canonico}) en {s.solvente.nombre} (<span className="font-mono">{s.solvente.smiles_canonico}</span>,{' '}
+          <span className="font-mono">{s.solvente.archivo.nombre}</span>) a {s.temperatura_k} K
+          {s.mismo_archivo ? ' · soluto y solvente son el mismo archivo (autosolvatación)' : ''}
+        </div>
+        <div className="text-[11px] text-[#6a665e]">Sirve para ordenar solventes entre sí para el mismo soluto y la misma temperatura (menor valor, antes); no es un valor absoluto.</div>
+      </div>
+      <div className="border border-[#e2dfd5] bg-[#ffffff] overflow-x-auto">
+        <table className="w-full text-left">
+          <thead className="bg-[#f3f1e8] text-[#6a665e] border-b border-[#e2dfd5]">
+            <tr>
+              <th className="px-3 py-2 font-medium">Término de openCOSMO-RS</th>
+              <th className="px-3 py-2 font-medium">Valor</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#e2dfd5] font-mono tabular-nums">
+            {Object.entries(s.terminos).map(([k, v]) => (
+              <tr key={k}>
+                <td className="px-3 py-1.5">{k}</td>
+                <td className="px-3 py-1.5">{v}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="bg-[#ffffff] border border-[#e2dfd5] p-3 space-y-1 text-[#15130f]">
+        <div>Configuración: {cfgTexto(s.configuracion)}</div>
+        <div>Confórmeros (S5): {s.confórmeros}</div>
+        <div>
+          Motor: {s.motor.nombre} {s.motor.version} · {s.metodo}
+        </div>
+        <div className="text-[#6a665e]">Anillos del soluto: {s.soluto.anillos} · {s.anillos_al_motor}</div>
+        <div className="text-[#6a665e]">Geometría: {s.geometria_generada_desde}</div>
+      </div>
+    </div>
+  );
+}
+
+/** Ordenamiento de solventes: la tabla, los sin resultado, los repetidos, la validación (S6) y el dominio (S7). */
+function VistaOrdenamiento({ texto, nombre }: { texto: string; nombre: string }) {
+  let o: ArchivoOrdenamiento;
+  try {
+    o = leerArchivoOrdenamiento(texto, nombre);
+  } catch (e) {
+    return <Ilegible que="este ordenamiento" motivo={e instanceof Error ? e.message : String(e)} testId="ordenamiento-ilegible" />;
+  }
+  return (
+    <div className="space-y-3 text-xs" data-testid="ordenamiento-visual">
+      <div className="bg-[#ffffff] border border-[#e2dfd5] p-3 space-y-1 text-[#15130f]">
+        <div>
+          Soluto: <span className="font-mono">{o.soluto.nombre}</span> ({o.soluto.smiles}) · {o.temperaturaK} K
+        </div>
+        <div className="text-[#6a665e]">Criterio: {o.criterio}</div>
+      </div>
+      <div className="border border-[#e2dfd5] bg-[#ffffff] overflow-x-auto">
+        <table className="w-full text-left">
+          <thead className="bg-[#f3f1e8] text-[#6a665e] border-b border-[#e2dfd5]">
+            <tr>
+              <th className="px-3 py-2 font-medium">Puesto</th>
+              <th className="px-3 py-2 font-medium">Solvente</th>
+              <th className="px-3 py-2 font-medium">SMILES</th>
+              <th className="px-3 py-2 font-medium">RT ln γ (kJ/mol)</th>
+              <th className="px-3 py-2 font-medium">Paso</th>
+              <th className="px-3 py-2 font-medium">En las tablas de referencia</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#e2dfd5]">
+            {o.ordenamiento.map((f) => (
+              <tr key={f.paso}>
+                <td className="px-3 py-1.5 font-mono tabular-nums">{f.puesto}</td>
+                <td className="px-3 py-1.5">{f.solvente}</td>
+                <td className="px-3 py-1.5 font-mono">{f.smiles}</td>
+                <td className="px-3 py-1.5 font-mono tabular-nums">{f.rt_ln_gamma}</td>
+                <td className="px-3 py-1.5 font-mono tabular-nums">{f.paso}</td>
+                <td className="px-3 py-1.5">{f.enTablasDeReferencia ? 'sí' : 'no'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {o.sinResultado.length > 0 && (
+        <div className="bg-[#ffffff] border border-[#e2dfd5] p-3 space-y-1">
+          <div className="text-[#6a665e]">Sin resultado (no entran al orden, sin número)</div>
+          <ul className="space-y-0.5 text-[#15130f]">
+            {o.sinResultado.map((x) => (
+              <li key={x.paso}>
+                {x.solvente} (<span className="font-mono">{x.smiles}</span>) · paso {x.paso} · {x.motivo}: {x.detalle}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {o.repetidos.length > 0 && (
+        <div className="bg-[#ffffff] border border-[#e2dfd5] p-3 space-y-1">
+          <div className="text-[#6a665e]">Repetidos (entra el paso más reciente)</div>
+          <ul className="space-y-0.5 text-[#15130f]">
+            {o.repetidos.map((x) => (
+              <li key={x.smiles}>
+                {x.solvente} (<span className="font-mono">{x.smiles}</span>): usado el paso {x.pasoUsado}; descartados{' '}
+                {x.pasosDescartados.map((d) => `paso ${d.paso} (${d.rt_ln_gamma} kJ/mol)`).join(', ')}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div className="bg-[#ffffff] border border-[#e2dfd5] p-3 space-y-1 text-[#15130f]">
+        <div className="text-[#6a665e]">Validación del método (S6): caso de referencia calculado con este motor y esta configuración</div>
+        <ul className="space-y-1">
+          {o.validacion.map((r) => (
+            <li key={r.conjunto}>
+              <span className="font-mono">{r.conjunto}</span> ({r.temperaturaK} K): Spearman {r.spearman} · Kendall {r.kendall} · n = {r.n}
+              {r.peoresCasos.length > 0 && (
+                <> · peores casos: {r.peoresCasos.map((p) => `${p.solvente} (${p.smiles}) experimental ${p.puestoExperimental} → calculado ${p.puestoCalculado}`).join('; ')}</>
+              )}
+            </li>
+          ))}
+        </ul>
+        <div className="text-[11px] text-[#6a665e]">{o.correlacion}</div>
+      </div>
+      <div className="bg-[#ffffff] border border-[#e2dfd5] p-3 space-y-1 text-[#15130f]">
+        <div className="text-[#6a665e]">Dominio validado (S7)</div>
+        <p className="leading-relaxed">{o.dominio.texto}</p>
+        {o.dominio.fueraDeDominio.length > 0 && (
+          <ul className="space-y-0.5 text-[#a0523a]">
+            {o.dominio.fueraDeDominio.map((l, i) => (
+              <li key={i}>{l}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <div className="bg-[#ffffff] border border-[#e2dfd5] p-3 space-y-1 text-[#15130f]">
+        <div>Configuración: {cfgTexto(o.configuracion)}</div>
+        <div>Confórmeros (S5): {o.conformeros}</div>
+        <div>Motores: {o.motores.map((m) => `${m.nombre} ${m.version}`).join(', ')} · {o.metodo}</div>
+        <div className="text-[#6a665e]">Pasos leídos: {o.entradas.map((e) => `${e.paso} (${e.salida.nombre})`).join(', ')}</div>
+      </div>
+    </div>
   );
 }
 
@@ -800,6 +969,10 @@ export const FileInspector: React.FC<FileInspectorProps> = ({
         </div>
       );
     }
+
+    // 5e. SALIDA DE SOLVATACIÓN y ORDENAMIENTO DE SOLVENTES: se leen con su lector estricto; si no pasa, no se muestra ningún número.
+    if (file.kind === 'solvation') return <VistaSolvatacion texto={rawText} nombre={file.name} />;
+    if (file.kind === 'solvent_order') return <VistaOrdenamiento texto={rawText} nombre={file.name} />;
 
     // 5d. MÉTODO (TOML): pasos y «Aplicar a…» sobre una muestra de la campaña
     if (file.kind === 'method') {

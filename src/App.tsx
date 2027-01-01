@@ -22,6 +22,16 @@ import {
 import { contextoDeclaracion, declaracionDeArchivo } from './lib/calculos';
 import { ejecutarPaso, PasoBloqueado, sanitizeBaseName, TIPOS_ADMITIDOS, type HerramientaImplementada } from './lib/experimentos/ejecutor';
 import { crearColaRegistro, grabarBloqueo } from './lib/experimentos/colaRegistro';
+import {
+  correrSolventeDelPanel,
+  crearColaDeSolvatacion,
+  ordenarDesdeElPanel,
+  type ColaDeSolvatacion,
+  type EntornoDelPanel,
+  type EstadoCola,
+  type SolventeElegido,
+} from './lib/solvatacion/cola';
+import { SolvatacionPanel, type PedidoSolvatacion } from './components/SolvatacionPanel';
 import { leerExperimento, type DiferenciaR1 } from './lib/experimentos/formato';
 import {
   FaltaDeclaracion,
@@ -76,7 +86,7 @@ import { CampaignModal, PublicDbModal, ToolPromptModal, ToolRunPayload } from '.
 import { CheckCircle2, XCircle, HelpCircle, ShieldCheck } from 'lucide-react';
 
 type TopSection = 'workspace' | 'audit';
-type CenterView = 'chat' | 'inspector';
+type CenterView = 'chat' | 'inspector' | 'solvatacion';
 
 const MENSAJE_SIN_LIGANDO: Record<HerramientaImplementada, string> = {
   descriptors: 'No hay un archivo de ligando en el árbol.',
@@ -113,6 +123,11 @@ export default function App() {
   const [busyToolId, setBusyToolId] = useState<string | null>(null);
   // Cancelación del cálculo electrónico en curso (GFN2-xTB corre en un worker que se puede terminar).
   const electronicAbortRef = useRef<AbortController | null>(null);
+  // Solvatación: la cola de la tanda en curso (de a un solvente; ver `solvatacion/cola.ts`), su estado y el último mensaje.
+  const colaSolvatacionRef = useRef<ColaDeSolvatacion<SolventeElegido> | null>(null);
+  const [estadoSolvatacion, setEstadoSolvatacion] = useState<EstadoCola>({ pendientes: [], terminados: [] });
+  const [mensajeSolvatacion, setMensajeSolvatacion] = useState<string | null>(null);
+  const [ordenando, setOrdenando] = useState(false);
   // Las campañas vigentes y la cola del registro de pasos. `registrarPaso` es
   // asíncrono (SHA-256) y un actualizador de estado de React no puede esperar,
   // así que el experimento se calcula antes de actualizar, a partir de la campaña
@@ -654,6 +669,58 @@ export default function App() {
       }
     },
     [activeCampaign, colaRegistro, updateActiveCampaign, notify]
+  );
+
+  // Solvatación: la lógica vive en `solvatacion/cola.ts`; acá sólo se le da la campaña vigente y el estado.
+  const entornoSolvatacion = useMemo<EntornoDelPanel>(
+    () => ({
+      leer: (id) => campaignsRef.current.find((c) => c.id === id),
+      crearArchivo: (nombre, kind, bytes, origen, files, seleccionar) => createWorkspaceFile(nombre, kind, bytes, origen, files, seleccionar),
+      agregarArchivo: (id, f) => {
+        campaignsRef.current = campaignsRef.current.map((c) => (c.id === id ? { ...c, files: [...c.files, f] } : c));
+        appendFileToCampaign(f, false);
+      },
+      agregarSalida: (f, abrir, aplicar) => appendFileToCampaign(f, abrir, undefined, aplicar),
+      aplicar: (aplicar) => updateActiveCampaign((c) => aplicar(c)),
+      registro: colaRegistro,
+      avisar: notify,
+    }),
+    [createWorkspaceFile, appendFileToCampaign, updateActiveCampaign, colaRegistro, notify]
+  );
+
+  /** «Calcular en estos solventes»: una cola nueva para esta tanda, de a un solvente. */
+  const encolarSolvatacion = useCallback(
+    (pedido: PedidoSolvatacion) => {
+      if (!activeCampaign) return;
+      const campaignId = activeCampaign.id;
+      setMensajeSolvatacion(null);
+      const cola = crearColaDeSolvatacion<SolventeElegido>({
+        correrUno: async (solvente, signal) => {
+          const r = await correrSolventeDelPanel(entornoSolvatacion, { campaignId, solutoId: pedido.solutoId, temperaturaK: pedido.temperaturaK, solvente, signal });
+          if (r.mensaje) setMensajeSolvatacion(r.mensaje);
+          return r.estado;
+        },
+        alCambiar: setEstadoSolvatacion,
+      });
+      colaSolvatacionRef.current = cola;
+      cola.encolar(pedido.solventes);
+    },
+    [activeCampaign, entornoSolvatacion]
+  );
+
+  const ordenarSolventes = useCallback(
+    async (solutoId: string) => {
+      if (!activeCampaign) return;
+      setOrdenando(true);
+      setMensajeSolvatacion(null);
+      try {
+        const texto = await ordenarDesdeElPanel(entornoSolvatacion, { campaignId: activeCampaign.id, solutoId });
+        setMensajeSolvatacion(texto);
+      } finally {
+        setOrdenando(false);
+      }
+    },
+    [activeCampaign, entornoSolvatacion]
   );
 
   /** Guarda un experimento como método (sólo desde el inspector; el chat no puede). */
@@ -1394,7 +1461,18 @@ export default function App() {
 
           {/* CENTER PANEL: Strictly Single Column (Chat by default; FileInspector opens over Chat on click) */}
           <section className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
-            {centerView === 'inspector' && activeFile ? (
+            {centerView === 'solvatacion' ? (
+              <SolvatacionPanel
+                files={activeCampaign.files}
+                estadoCola={estadoSolvatacion}
+                ordenando={ordenando}
+                mensaje={mensajeSolvatacion}
+                onCalcular={encolarSolvatacion}
+                onCancelar={() => colaSolvatacionRef.current?.cancelar()}
+                onOrdenar={(id) => void ordenarSolventes(id)}
+                onCerrar={() => setCenterView('chat')}
+              />
+            ) : centerView === 'inspector' && activeFile ? (
               <FileInspector
                 file={activeFile}
                 allFiles={activeCampaign.files}
@@ -1438,6 +1516,7 @@ export default function App() {
               onCancelTool={() => electronicAbortRef.current?.abort()}
               onRunTool={ejecutarDesdePanel}
               onOpenSmilesModal={(tool) => setActiveToolModal(tool)}
+              onOpenSolvatacion={() => setCenterView('solvatacion')}
             />
           </div>
         </div>

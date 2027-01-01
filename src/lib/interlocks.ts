@@ -12,8 +12,9 @@ import type { ReglaActiva, RegistroIonizacion, VeredictoInterlock } from './harn
 // Interlocks del harness (restaurado de 2939505 por el incidente I-019; diseño
 // docs/superpowers/specs/2026-12-31-harness-solubilidad-design.md). Un interlock
 // es un control que BLOQUEA: si no se cumple, el cálculo no corre y el motivo
-// sale nombrando la regla. Activos: S1, S2, S3 y R1. Las reglas S4–S9 están
-// especificadas en el diseño y entran con la herramienta que las aplique.
+// sale nombrando la regla. Activos: S1, S2, S3 y R1 y, con la solvatación, S4–S9
+// (las aplican el paso `solvation`, el ordenamiento `solvent_order`, el lector de
+// los datos de referencia y el formato del experimento; ver `reglasActivas.ts`).
 
 export { INTERLOCKS_ACTIVOS, type InterlockActivo } from './reglasActivas';
 

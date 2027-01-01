@@ -7,6 +7,7 @@ import {
   ejecutarPaso,
   leerSolvente,
   MOTORES_POR_HERRAMIENTA,
+  nombreSalidaSolvatacion,
   motivoTipoNoAdmitido,
   PasoBloqueado,
   PasoCancelado,
@@ -239,6 +240,9 @@ export async function correrCadena(o: OpcionesCadena): Promise<{ files: Workspac
       salidas.push(undefined);
       continue;
     }
+    // El mismo solvente dos veces en una cadena daría dos salidas con el mismo nombre: la segunda lleva su número de paso.
+    const numeroPaso =
+      solvente && files.some((f) => f.name === nombreSalidaSolvatacion(entrada.name, solvente.registrado.nombre, o.sufijo)) ? i + 1 : undefined;
     try {
       const r = await ejecutarPaso(original.herramienta, entrada, original.entrada, {
         files,
@@ -246,6 +250,7 @@ export async function correrCadena(o: OpcionesCadena): Promise<{ files: Workspac
         signal: o.signal,
         ahora: o.ahora,
         sufijo: o.sufijo,
+        ...(numeroPaso !== undefined ? { numeroPaso } : {}),
         ...(solvente ? { solvente: solvente.archivo, nombreSolvente: solvente.registrado.nombre } : {}),
         ...(ordena ? { experimento: { muestra: { nombre: o.muestra.name, sha256: o.muestra.sha256, tipo: o.muestra.kind as 'smiles' | 'mol3d' }, pasos } } : {}),
       });
