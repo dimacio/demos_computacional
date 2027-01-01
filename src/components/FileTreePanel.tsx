@@ -33,6 +33,8 @@ const KIND_LABELS: Record<WorkspaceFile['kind'], string> = {
   criteria: 'Criterios (TOML)',
   experiment: 'Experimento (TOML)',
   method: 'Método (TOML)',
+  solvation: 'Solvatación',
+  solvent_order: 'Ordenamiento de solventes',
   raw: 'Archivo',
 };
 

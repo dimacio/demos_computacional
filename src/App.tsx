@@ -20,8 +20,7 @@ import {
   textToBytes,
 } from './lib/provenance';
 import { contextoDeclaracion, declaracionDeArchivo } from './lib/calculos';
-import { ejecutarPaso, PasoBloqueado, sanitizeBaseName, TIPOS_ADMITIDOS } from './lib/experimentos/ejecutor';
-import type { IdHerramienta } from './lib/experimentos/formato';
+import { ejecutarPaso, PasoBloqueado, sanitizeBaseName, TIPOS_ADMITIDOS, type HerramientaImplementada } from './lib/experimentos/ejecutor';
 import { crearColaRegistro, grabarBloqueo } from './lib/experimentos/colaRegistro';
 import { leerExperimento, type DiferenciaR1 } from './lib/experimentos/formato';
 import {
@@ -79,14 +78,14 @@ import { CheckCircle2, XCircle, HelpCircle, ShieldCheck } from 'lucide-react';
 type TopSection = 'workspace' | 'audit';
 type CenterView = 'chat' | 'inspector';
 
-const MENSAJE_SIN_LIGANDO: Record<IdHerramienta, string> = {
+const MENSAJE_SIN_LIGANDO: Record<HerramientaImplementada, string> = {
   descriptors: 'No hay un archivo de ligando en el árbol.',
   geometry_3d: 'Seleccioná un ligando para generar su confórmero 3D.',
   minimize: 'Seleccioná un ligando para minimizar.',
   electronic: 'Seleccioná un ligando para el cálculo electrónico.',
 };
 
-function esHerramientaDeCalculo(id: string): id is IdHerramienta {
+function esHerramientaDeCalculo(id: string): id is HerramientaImplementada {
   return Object.hasOwn(MENSAJE_SIN_LIGANDO, id);
 }
 

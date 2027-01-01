@@ -332,6 +332,7 @@ const ROTULO_DIFERENCIA: Record<DiferenciaR1['que'], string> = {
   muestra: 'Muestra',
   ionizacion: 'Declaración de ionización',
   origen: 'Origen del experimento',
+  solvente: 'Archivo del solvente',
 };
 
 export const RepeticionR1Modal: React.FC<RepeticionR1ModalProps> = ({ pedido, onCancelar, onConfirmar }) => {

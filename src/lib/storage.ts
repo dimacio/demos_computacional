@@ -24,6 +24,8 @@ export const KINDS_VIGENTES: ReadonlySet<FileKind> = new Set<FileKind>([
   'criteria',
   'experiment',
   'method',
+  'solvation',
+  'solvent_order',
   'raw',
 ]);
 

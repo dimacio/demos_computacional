@@ -224,7 +224,7 @@ export function auditFileContent(name: string, kind: FileKind, bytes: Uint8Array
   // Salidas de cálculos gobernados: los veredictos del harness viajan en el
   // contenido. Si falta el hash de los criterios o la ionización se omitió, se
   // rechaza (y por S2 sus discrepancias llegan al modelo).
-  if (kind === 'mol3d' || kind === 'electronic') {
+  if (kind === 'mol3d' || kind === 'electronic' || kind === 'solvation' || kind === 'solvent_order') {
     const h = kind === 'mol3d' ? leerHarnessDeMol(text) : leerHarnessDeJson(text);
     if (h) {
       findings.push(
@@ -265,6 +265,9 @@ export function auditFileContent(name: string, kind: FileKind, bytes: Uint8Array
 function esSalidaDeHerramientaGobernada(kind: FileKind, text: string): boolean {
   if (kind === 'mol3d') return /^> <METHOD>\s*$/m.test(text);
   if (kind === 'electronic') return /"method"\s*:/.test(text);
+  if (kind === 'solvation') return /"rt_ln_gamma"\s*:/.test(text);
+  // Hasta que el ordenamiento se implemente, un archivo de este tipo sin bloque del harness no se acepta.
+  if (kind === 'solvent_order') return true;
   return false;
 }
 
@@ -281,6 +284,9 @@ export function inferFileKind(fileName: string, contentPreview?: string): FileKi
   if (lower.endsWith('.json') && contentPreview) {
     if (contentPreview.includes('"clogP"') || contentPreview.includes('"tpsa"')) return 'descriptors';
     if (contentPreview.includes('"homoEv"') || contentPreview.includes('"lumoEv"') || contentPreview.includes('"energyHartree"')) return 'electronic';
+    // Salidas de solvatación: el ordenamiento se distingue primero porque también cita `rt_ln_gamma` de cada solvente.
+    if (contentPreview.includes('"ordenamiento"')) return 'solvent_order';
+    if (contentPreview.includes('"rt_ln_gamma"')) return 'solvation';
     if (contentPreview.includes('"centralTopic"') && contentPreview.includes('"nodes"')) return 'mindmap';
   }
   return 'raw';

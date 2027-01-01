@@ -37,7 +37,7 @@ async function archivo(name: string, kind: string, texto = 'contenido\n'): Promi
 describe('campañas viejas: tipos de archivo retirados', () => {
   test('los tipos vigentes son exactamente los que la app sabe mostrar (el de criterios volvió, issue #19 / I-019)', () => {
     expect([...KINDS_VIGENTES].sort()).toEqual(
-      ['criteria', 'descriptors', 'electronic', 'experiment', 'help_manual', 'method', 'mindmap', 'mol3d', 'notebook_doc', 'raw', 'smiles'].sort()
+      ['criteria', 'descriptors', 'electronic', 'experiment', 'help_manual', 'method', 'mindmap', 'mol3d', 'notebook_doc', 'raw', 'smiles', 'solvation', 'solvent_order'].sort()
     );
   });
 

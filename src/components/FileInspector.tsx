@@ -774,7 +774,7 @@ export const FileInspector: React.FC<FileInspectorProps> = ({
                       <td className="px-3 py-2 font-mono tabular-nums text-[#15130f]">{i + 1}</td>
                       <td className="px-3 py-2 font-mono text-[#15130f]">{p.herramienta}</td>
                       <td className="px-3 py-2 text-[#15130f]">
-                        {p.estado === 'ok' ? 'ok' : p.estado === 'bloqueado' ? 'bloqueado (sin números)' : 'no corrido'}
+                        {p.estado === 'ok' ? 'ok' : p.estado === 'bloqueado' ? 'bloqueado (sin números)' : p.estado === 'cancelado' ? 'cancelado (sin números)' : 'no corrido'}
                       </td>
                       <td className="px-3 py-2 text-[#15130f]">
                         {!p.comparacion ? (
@@ -848,7 +848,7 @@ export const FileInspector: React.FC<FileInspectorProps> = ({
                   <tr key={i}>
                     <td className="px-3 py-2 font-mono tabular-nums text-[#15130f]">{i + 1}</td>
                     <td className="px-3 py-2 font-mono text-[#15130f]">{p.herramienta}</td>
-                    <td className="px-3 py-2 text-[#15130f]">{p.entrada.tipo === 'muestra' ? 'la muestra' : `salida del paso ${p.entrada.numero}`}</td>
+                    <td className="px-3 py-2 text-[#15130f]">{p.entrada.tipo === 'muestra' ? 'la muestra' : p.entrada.tipo === 'paso' ? `salida del paso ${p.entrada.numero}` : `salidas de los pasos ${p.entrada.numeros.join(', ')}`}</td>
                     <td className="px-3 py-2 font-mono tabular-nums text-[#15130f]">
                       {Object.keys(p.parametros).length === 0
                         ? '—'

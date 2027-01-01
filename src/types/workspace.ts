@@ -13,6 +13,8 @@ export type FileKind =
   | 'criteria'
   | 'experiment'
   | 'method'
+  | 'solvation'
+  | 'solvent_order'
   | 'raw';
 
 export interface FileOrigin {

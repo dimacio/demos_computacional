@@ -1,7 +1,7 @@
 import { parametrosEfectivos } from '../../engines/parametros';
 import type { Campaign, FileKind, WorkspaceFile } from '../../types/workspace';
 import { auditFileContent, computeSha256, textToBytes } from '../provenance';
-import { clavesUsadas, ejecutarPaso, MOTORES_POR_HERRAMIENTA, PasoBloqueado, TIPOS_ADMITIDOS } from './ejecutor';
+import { clavesUsadas, ejecutarPaso, esImplementada, MOTORES_POR_HERRAMIENTA, motivoNoImplementada, PasoBloqueado, tiposAdmitidos } from './ejecutor';
 import {
   ErrorDeFormato,
   leerExperimento,
@@ -34,6 +34,8 @@ const KIND_DE_SALIDA: Record<IdHerramienta, FileKind> = {
   geometry_3d: 'mol3d',
   minimize: 'mol3d',
   electronic: 'electronic',
+  solvation: 'solvation',
+  solvent_order: 'solvent_order',
 };
 
 /**
@@ -51,10 +53,14 @@ export function verificarCadena(
   muestraNoAdmitida: (herramienta: IdHerramienta, tipo: string) => Error
 ): void {
   pasos.forEach((p, i) => {
+    // Una herramienta que el formato conoce pero que todavía no corre rechaza la cadena entera antes de correr nada.
+    if (!esImplementada(p.herramienta)) throw falla(i + 1, motivoNoImplementada(p.herramienta));
+    // `pasos` (la lista de un ordenamiento) sólo existe en `solvent_order`, que no llega hasta acá.
+    if (p.entrada.tipo === 'pasos') throw falla(i + 1, `«${p.herramienta}» no admite una lista de pasos como entrada.`);
     const kind = p.entrada.tipo === 'muestra' ? tipoMuestra : KIND_DE_SALIDA[pasos[p.entrada.numero - 1].herramienta];
-    if (!(TIPOS_ADMITIDOS[p.herramienta] as string[]).includes(kind)) {
+    if (!(tiposAdmitidos(p.herramienta) as string[]).includes(kind)) {
       if (p.entrada.tipo === 'muestra') throw muestraNoAdmitida(p.herramienta, kind);
-      throw falla(i + 1, `«${p.herramienta}» parte de la salida del paso ${p.entrada.numero} (${kind}) y sólo admite ${TIPOS_ADMITIDOS[p.herramienta].join(', ')}.`);
+      throw falla(i + 1, `«${p.herramienta}» parte de la salida del paso ${p.entrada.numero} (${kind}) y sólo admite ${tiposAdmitidos(p.herramienta).join(', ')}.`);
     }
     const usadas: string[] = clavesUsadas(p.herramienta, kind);
     const escritas = Object.entries(p.parametros).filter(([, v]) => v !== undefined).map(([k]) => k);
@@ -72,7 +78,7 @@ export function verificarCadena(
       }
     }
     try {
-      parametrosEfectivos(p.parametros);
+      parametrosEfectivos(p.parametros, p.herramienta);
     } catch (e) {
       throw falla(i + 1, e instanceof Error ? e.message : String(e));
     }
@@ -103,6 +109,8 @@ export async function correrCadena(o: OpcionesCadena): Promise<{ files: Workspac
 
   for (const [i, original] of o.pasos.entries()) {
     o.signal?.throwIfAborted();
+    // Defensa en profundidad: `verificarCadena` ya rechaza estas herramientas antes de correr; acá ni un paso se omite en silencio.
+    if (!esImplementada(original.herramienta)) throw new Error(`Paso ${i + 1}: ${motivoNoImplementada(original.herramienta)}`);
     const noCorrido = (): PasoRegistrado => ({
       herramienta: original.herramienta,
       entrada: original.entrada,
@@ -119,6 +127,7 @@ export async function correrCadena(o: OpcionesCadena): Promise<{ files: Workspac
       continue;
     }
     // La entrada es la muestra o la salida NUEVA del paso N de esta cadena; si ese paso no dejó salida, éste no corre.
+    if (original.entrada.tipo === 'pasos') throw new Error(`Paso ${i + 1}: «${original.herramienta}» no admite una lista de pasos como entrada.`);
     const entrada = original.entrada.tipo === 'muestra' ? o.muestra : salidas[original.entrada.numero - 1];
     if (!entrada) {
       pasos.push(noCorrido());

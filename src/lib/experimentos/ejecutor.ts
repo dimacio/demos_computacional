@@ -20,13 +20,39 @@ import type { ArchivoRef, EntradaPaso, IdHerramienta, PasoRegistrado } from './f
 // No toca la interfaz ni el estado de la campaña: quien llama decide qué hacer
 // con el archivo (crearlo en el árbol, comparar, etc.).
 
-/** Tipos de archivo que admite cada herramienta, en el orden en que los busca el panel. */
-export const TIPOS_ADMITIDOS: Record<IdHerramienta, Array<'smiles' | 'mol3d'>> = {
+/** Las herramientas que hoy corren (`solvation` y `solvent_order` existen en el formato pero todavía no se ejecutan). */
+export type HerramientaImplementada = Exclude<IdHerramienta, 'solvation' | 'solvent_order'>;
+
+/** Tipos de archivo que admite cada herramienta que corre, en el orden en que los busca el panel. */
+export const TIPOS_ADMITIDOS: Record<HerramientaImplementada, Array<'smiles' | 'mol3d'>> = {
   descriptors: ['smiles', 'mol3d'],
   geometry_3d: ['smiles', 'mol3d'],
   minimize: ['mol3d', 'smiles'],
   electronic: ['smiles', 'mol3d'],
 };
+
+const TIPOS_ADMITIDOS_NUEVAS: Record<Exclude<IdHerramienta, HerramientaImplementada>, Array<'smiles' | 'mol3d'>> = {
+  solvation: ['smiles', 'mol3d'],
+  // Su entrada son pasos anteriores, nunca un archivo de estructura.
+  solvent_order: [],
+};
+
+/** Tipos de archivo de estructura que admite cualquier herramienta del formato, también las que todavía no corren. */
+export function tiposAdmitidos(herramienta: IdHerramienta): Array<'smiles' | 'mol3d'> {
+  return herramienta === 'solvation' || herramienta === 'solvent_order' ? TIPOS_ADMITIDOS_NUEVAS[herramienta] : TIPOS_ADMITIDOS[herramienta];
+}
+
+export function esImplementada(herramienta: IdHerramienta): herramienta is HerramientaImplementada {
+  return herramienta !== 'solvation' && herramienta !== 'solvent_order';
+}
+
+/**
+ * Mensaje de rechazo de una herramienta que el formato conoce pero que todavía no corre.
+ * Nunca se devuelve un resultado ni se omite el paso en silencio.
+ */
+export function motivoNoImplementada(herramienta: IdHerramienta): string {
+  return `La herramienta «${herramienta}» todavía no está implementada: no corre, no deja ningún número y el paso no se registra como hecho.`;
+}
 
 export interface ResultadoPaso {
   archivo: { nombre: string; kind: FileKind; bytes: Uint8Array };
@@ -73,6 +99,9 @@ export const MOTORES_POR_HERRAMIENTA: Record<IdHerramienta, MotorRegistrado[]> =
   geometry_3d: [MOTORES.openchemlib],
   minimize: [MOTORES.openchemlib],
   electronic: [MOTORES.openchemlib, MOTORES.occjs],
+  solvation: [MOTORES.openchemlib, MOTORES.occjs],
+  // Ordena resultados ya calculados: no tiene motor de cálculo propio.
+  solvent_order: [],
 };
 
 /** Sólo los números finitos de primer nivel del resultado (el bloque `harness` y los textos quedan afuera). */
@@ -97,6 +126,7 @@ export async function ejecutarPaso(
   entradaPaso: EntradaPaso,
   ctx: ContextoPaso
 ): Promise<ResultadoPaso> {
+  if (!esImplementada(herramienta)) throw new Error(motivoNoImplementada(herramienta));
   if (!(TIPOS_ADMITIDOS[herramienta] as FileKind[]).includes(entrada.kind)) {
     throw new Error(
       `La herramienta «${herramienta}» no admite archivos de tipo «${entrada.kind}» (${entrada.name}); admite: ${TIPOS_ADMITIDOS[herramienta].join(', ')}.`
@@ -114,7 +144,7 @@ export async function ejecutarPaso(
   const refCriterios: ArchivoRef = { nombre: criterios.fileName, sha256: criterios.sha256 };
   const entradaArchivo: ArchivoRef = { nombre: entrada.name, sha256: entrada.sha256 };
   // Valida los pedidos antes de calcular: una clave desconocida o inválida es un error, no un valor por defecto.
-  const parametros = parametrosUsados(herramienta, entrada.kind, parametrosEfectivos(ctx.parametros));
+  const parametros = parametrosUsados(herramienta, entrada.kind, parametrosEfectivos(ctx.parametros, herramienta));
   const calculo = {
     files: ctx.files,
     declaracion: declaracionDeArchivo(entrada),

@@ -5,7 +5,7 @@ import { resolveCampaignCriteria } from '../criteria';
 import { InterlockError, veredicto } from '../interlocks';
 import { auditFileContent, bytesToText, computeSha256, textToBytes } from '../provenance';
 import { correrCadena, grabarExperimentoCerrado, idNuevo, numeroLibre, verificarCadena } from './cadena';
-import { clavesUsadas, MOTORES_POR_HERRAMIENTA, TIPOS_ADMITIDOS } from './ejecutor';
+import { clavesUsadas, MOTORES_POR_HERRAMIENTA, tiposAdmitidos } from './ejecutor';
 import {
   FORMATO_VIGENTE,
   leerExperimento,
@@ -307,7 +307,7 @@ export function metodoDesdeExperimento(exp: Experimento, archivoExp: WorkspaceFi
   // los parámetros que la herramienta usa con ese tipo (la misma regla del ejecutor: `clavesUsadas`).
   const registradas = (p: PasoRegistrado) => Object.entries(p.parametros).filter(([, v]) => v !== undefined).map(([k]) => k).sort().join(',');
   const tipoMuestra = (['smiles', 'mol3d'] as const).filter((t) =>
-    desdeMuestra.every((p) => TIPOS_ADMITIDOS[p.herramienta].includes(t) && registradas(p) === [...clavesUsadas(p.herramienta, t)].sort().join(','))
+    desdeMuestra.every((p) => tiposAdmitidos(p.herramienta).includes(t) && registradas(p) === [...clavesUsadas(p.herramienta, t)].sort().join(','))
   );
   if (exp.pasos.length === 0 || desdeMuestra.length === 0 || tipoMuestra.length === 0) {
     throw new ExperimentoInconsistente(
@@ -324,7 +324,13 @@ export function metodoDesdeExperimento(exp: Experimento, archivoExp: WorkspaceFi
     creado: ahora,
     derivadoDe: { nombre: archivoExp.name, sha256: archivoExp.sha256 },
     tipoMuestra: [...tipoMuestra],
-    pasos: exp.pasos.map((p) => ({ herramienta: p.herramienta, entrada: p.entrada, parametros: { ...p.parametros } })),
+    pasos: exp.pasos.map((p) => ({
+      herramienta: p.herramienta,
+      entrada: p.entrada,
+      parametros: { ...p.parametros },
+      // Del solvente, la receta guarda nombre y SMILES; la huella del archivo es del experimento, no del método.
+      ...(p.solvente ? { solvente: { nombre: p.solvente.nombre, smiles: p.solvente.smiles } } : {}),
+    })),
   };
 }
 
