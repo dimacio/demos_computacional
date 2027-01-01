@@ -1,5 +1,5 @@
 # comando (desde la raíz del repo): node node_modules/@peterspackman/occjs/dist/occ-cli.mjs cosmo-rs tests/fixtures/cosmors/fe2.xyz --solvent-geometry tests/fixtures/agua.xyz --rings 0 --temperature 298.15
-# occjs 0.9.7; salida cruda de stdout+stderr debajo de la línea ---. Documenta que la línea de comandos imprime la falta de convergencia como [error] y termina con código 0 y un total.
+# occjs 0.9.7; salida cruda de stdout+stderr debajo de la línea ---. Documenta que la línea de comandos imprime la falta de convergencia («restricted spinorbital SCF did not converge after 100 iterations», sin prefijo de nivel) y termina con código 0 y un total.
 ---
 occ 0.9.7 (c9803d157)
 DFT method string: b3lyp

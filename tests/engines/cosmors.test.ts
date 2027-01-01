@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from 'vitest';
+import { beforeAll, describe, expect, test, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { EngineError } from '../../src/engines/errors';
@@ -28,7 +28,15 @@ const DIR = join(__dirname, '..', 'fixtures');
 // Espía sobre la carga de occjs: cuenta cuántas veces se carga el módulo y
 // cuántas se llama a la función de solvatación, sin cambiar lo que hacen. El
 // módulo real queda a mano para registrar un callback de log propio del test.
-const espia = vi.hoisted(() => ({ cargas: 0, llamadas: 0, modulo: null as null | Record<string, unknown> }));
+// `inyectar`, si está puesto, reemplaza SÓLO la llamada a occjs (el cálculo
+// cuántico), no la lógica del adaptador: sirve para emitir mensajes por el log
+// real del módulo o para que el cálculo termine rápido.
+const espia = vi.hoisted(() => ({
+  cargas: 0,
+  llamadas: 0,
+  modulo: null as null | Record<string, unknown>,
+  inyectar: null as null | ((mod: Record<string, unknown>) => unknown),
+}));
 vi.mock('@peterspackman/occjs', async (original) => {
   const m = await original<Record<string, unknown>>();
   const loadOCC = m.loadOCC as (o?: object) => Promise<Record<string, unknown>>;
@@ -41,6 +49,7 @@ vi.mock('@peterspackman/occjs', async (original) => {
         const real = mod.cosmoRsSolvationFreeEnergyInSolventGeometry as (...a: unknown[]) => unknown;
         mod.cosmoRsSolvationFreeEnergyInSolventGeometry = (...a: unknown[]) => {
           espia.llamadas++;
+          if (espia.inyectar) return espia.inyectar(mod);
           return real(...a);
         };
         espia.modulo = mod;
@@ -93,7 +102,23 @@ describe('openCOSMO-RS: entradas inválidas no llegan a occjs', () => {
   });
 });
 
+/** Carga el módulo por la misma vía que el adaptador (es único por proceso) para observarlo. */
+async function moduloReal(): Promise<Record<string, unknown>> {
+  const { loadOCC } = (await import('@peterspackman/occjs')) as unknown as { loadOCC: (o: object) => Promise<Record<string, unknown>> };
+  await loadOCC({ env: { print: () => {}, printErr: () => {} } });
+  if (!espia.modulo) throw new Error('el espía no capturó el módulo de occjs');
+  return espia.modulo;
+}
+const registrar = (mod: Record<string, unknown>, cb: (n: number, m: string) => void) =>
+  (mod.registerLogCallback as (f: (n: number, m: string) => void) => void)(cb);
+const nivel = (mod: Record<string, unknown>, nombre: string) =>
+  ((mod.LogLevel as Record<string, { value: number }>)[nombre]).value;
+
 describe('openCOSMO-RS contra la línea de comandos de occ', () => {
+  let mod: Record<string, unknown>;
+  beforeAll(async () => {
+    mod = await moduloReal();
+  });
   test('la etiqueta y la configuración son las de esta versión', () => {
     const version = (JSON.parse(readFileSync(join(__dirname, '..', '..', 'node_modules', '@peterspackman', 'occjs', 'package.json'), 'utf8')) as { version: string }).version;
     expect(COSMORS_METHOD).toBe(`openCOSMO-RS 24a (occjs ${version}; b3lyp/def2-svp)`);
@@ -112,20 +137,23 @@ describe('openCOSMO-RS contra la línea de comandos de occ', () => {
         // Control positivo del canal de log: un callback propio del test, en la
         // misma instancia del módulo, no ve ningún mensaje de nivel ERROR (4) o más.
         const errores: string[] = [];
-        if (espia.modulo) {
-          (espia.modulo.registerLogCallback as (cb: (n: number, m: string) => void) => void)((n, m) => {
-            if (n >= 4) errores.push(m);
-          });
-        }
-        const inicio = Date.now();
+        const todos: string[] = [];
+        registrar(mod, (n, m) => {
+          todos.push(m);
+          if (n >= nivel(mod, 'ERROR')) errores.push(m);
+        });
         const r = await calcularCosmoRs({ soluto: soluto(), solvente: solvente(), temperaturaK: cli.temperaturaK, anillosSoluto: cli.anillos });
-        console.info(`${nombre} (Node): ${((Date.now() - inicio) / 1000).toFixed(1)} s`);
         expect(errores).toEqual([]);
+        // El observador es real: el mismo callback ve un mensaje emitido a mano en nivel WARN
+        // (el adaptador deja el registro en WARN, nunca en OFF).
+        registrar(mod, (_n, m) => todos.push(m));
+        (mod.logWarn as (m: string) => void)('control del observador del test');
+        (mod.clearLogCallbacks as () => void)();
+        expect(todos.some((m) => m.includes('control del observador del test'))).toBe(true);
         expect(r.numRings).toBe(cli.anillos);
         expect(Object.keys(cli.terminos)).toHaveLength(8);
         for (const [k, esperado] of Object.entries(cli.terminos) as Array<[keyof TerminosCosmoRs, number]>) {
           const obtenido = r[k];
-          console.info(`  ${k}: app ${obtenido} CLI ${esperado} Δ ${obtenido - esperado}`);
           expect(Math.abs(obtenido - esperado), k).toBeLessThanOrEqual(TOL_KJ_MOL);
         }
         expect(Number.isFinite(r.cavityArea) && r.cavityArea > 0).toBe(true);
@@ -161,15 +189,18 @@ describe('openCOSMO-RS: fallos de occjs salen como EngineError, sin número', ()
   test(
     'Fe2 en agua: el SCF no converge → EngineError noConvergio, ningún resultado',
     async () => {
-      const inicio = Date.now();
       let resultado: TerminosCosmoRs | null = null;
       let error: unknown = null;
       try {
+        // Registro apagado (OFF = 6 en occjs 0.9.7) justo antes: el adaptador tiene
+        // que volver a encenderlo él mismo, o no vería el mensaje de no convergencia.
+        const mod = await moduloReal();
+        (mod.setLogLevel as (n: number) => void)(nivel(mod, 'OFF'));
+        expect(nivel(mod, 'OFF')).toBe(6);
         resultado = await calcularCosmoRs({ soluto: leerXyz('cosmors/fe2.xyz'), solvente: agua(), temperaturaK: 298.15, anillosSoluto: 0 });
       } catch (e) {
         error = e;
       }
-      console.info(`Fe2 en agua (Node): ${((Date.now() - inicio) / 1000).toFixed(1)} s`);
       expect(resultado).toBeNull();
       expect(error).toBeInstanceOf(EngineError);
       expect((error as EngineError).engine).toBe('cosmors');
@@ -178,4 +209,117 @@ describe('openCOSMO-RS: fallos de occjs salen como EngineError, sin número', ()
     },
     600_000,
   );
+});
+
+describe('openCOSMO-RS: canal de log y cancelación (occjs reemplazado sólo en la llamada de cálculo)', () => {
+  const resultadoValido = () => ({
+    energy: { dielectric: -1, residual: 1, combinatorial: 0, vdw: -1, ring: 0, referenceState: 0, eta: 1, total: 0 },
+    cavityArea: 1,
+    cavityVolume: 1,
+    numRings: 0,
+    total: 0,
+  });
+  const entrada = () => ({ soluto: etanol(), solvente: etanol(), temperaturaK: 303.15, anillosSoluto: 0 });
+
+  test('los niveles de log que usa el adaptador coinciden con el enum de index.d.ts (WARN 3, ERROR 4, CRITICAL 5, OFF 6)', async () => {
+    const mod = await moduloReal();
+    const dts = readFileSync(join(__dirname, '..', '..', 'node_modules', '@peterspackman', 'occjs', 'dist', 'index.d.ts'), 'utf8');
+    for (const n of ['WARN', 'ERROR', 'CRITICAL', 'OFF']) {
+      const m = new RegExp(`\\b${n} = (\\d+)`).exec(dts);
+      expect(m, n).not.toBeNull();
+      expect(nivel(mod, n), n).toBe(Number(m![1]));
+    }
+  });
+
+  for (const [tipo, emitir] of [
+    ['ERROR', 'logError'],
+    ['CRITICAL', 'logCritical'],
+  ] as const) {
+    test(`un mensaje ${tipo} que no es el del SCF descarta el resultado: EngineError sin noConvergio`, async () => {
+      espia.inyectar = (m) => {
+        (m[emitir] as (t: string) => void)(`falla ajena al SCF (${tipo})`);
+        return resultadoValido();
+      };
+      try {
+        const error = await calcularCosmoRs(entrada()).then(
+          () => null,
+          (e: unknown) => e,
+        );
+        expect(error).toBeInstanceOf(EngineError);
+        expect((error as EngineError).engine).toBe('cosmors');
+        expect((error as EngineError).noConvergio).toBe(false);
+        expect((error as EngineError).cause).toContain(`falla ajena al SCF (${tipo})`);
+      } finally {
+        espia.inyectar = null;
+      }
+    });
+  }
+
+  test('sin mensajes de error el mismo reemplazo devuelve los términos (control del test anterior)', async () => {
+    espia.inyectar = () => resultadoValido();
+    try {
+      const r = await calcularCosmoRs(entrada());
+      expect(r.total).toBe(0);
+    } finally {
+      espia.inyectar = null;
+    }
+  });
+
+  for (const [nombre, lanzado, esperado] of [
+    ['un string', 'texto lanzado como string', 'texto lanzado como string'],
+    ['un Error de JS', new Error('error de JS lanzado'), 'error de JS lanzado'],
+  ] as const) {
+    test(`lo lanzado como ${nombre} (no un puntero de C++) sale como EngineError con su texto`, async () => {
+      espia.inyectar = () => {
+        throw lanzado;
+      };
+      try {
+        const error = await calcularCosmoRs(entrada()).then(
+          () => null,
+          (e: unknown) => e,
+        );
+        expect(error).toBeInstanceOf(EngineError);
+        expect((error as EngineError).cause).toContain(esperado);
+      } finally {
+        espia.inyectar = null;
+      }
+    });
+  }
+
+  test('Node: abortar después de empezar rechaza con cancelado: true y no deja los términos', async () => {
+    const antes = espia.llamadas;
+    const control = new AbortController();
+    espia.inyectar = () => resultadoValido();
+    try {
+      const pendiente = cosmoRs(entrada(), { signal: control.signal }).then(
+        (r) => ({ r }),
+        (e: unknown) => ({ e }),
+      );
+      control.abort(); // pasó el control de entrada; el núcleo ya está corriendo
+      const fin = await pendiente;
+      expect(espia.llamadas).toBe(antes + 1); // el cálculo llegó a occjs: el aborto fue después de empezar
+      expect('r' in fin, 'un cálculo cancelado no deja resultado').toBe(false);
+      const error = (fin as { e: unknown }).e;
+      expect(error).toBeInstanceOf(EngineError);
+      expect((error as EngineError).cancelado).toBe(true);
+      expect((error as EngineError).cause).toBe('cálculo cancelado');
+    } finally {
+      espia.inyectar = null;
+    }
+  });
+
+  test('Node: abortar después de empezar un cálculo que falla también rechaza como cancelado', async () => {
+    const control = new AbortController();
+    espia.inyectar = (m) => {
+      (m.logError as (t: string) => void)('falla cualquiera');
+      return resultadoValido();
+    };
+    try {
+      const pendiente = cosmoRs(entrada(), { signal: control.signal });
+      control.abort();
+      await expect(pendiente).rejects.toMatchObject({ engine: 'cosmors', cancelado: true });
+    } finally {
+      espia.inyectar = null;
+    }
+  });
 });

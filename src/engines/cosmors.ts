@@ -67,7 +67,18 @@ function enWorkerNuevo(e: EntradaCosmoRs, signal?: AbortSignal): Promise<Termino
 
 /** Energía libre de solvatación openCOSMO-RS con la configuración fija `CONFIGURACION_COSMORS`. */
 export async function cosmoRs(e: EntradaCosmoRs, opts: CosmoRsOptions = {}): Promise<TerminosCosmoRs> {
-  if (opts.signal?.aborted) throw cancelado();
-  if (!enNavegador()) return calcularCosmoRs(e);
-  return enWorkerNuevo(e, opts.signal);
+  const signal = opts.signal;
+  if (signal?.aborted) throw cancelado();
+  if (enNavegador()) return enWorkerNuevo(e, signal);
+  // Fuera del navegador el núcleo corre en este hilo y no se puede interrumpir:
+  // si la señal se abortó mientras corría, el resultado (o el error) se descarta.
+  let terminos: TerminosCosmoRs;
+  try {
+    terminos = await calcularCosmoRs(e);
+  } catch (x) {
+    if (signal?.aborted) throw cancelado();
+    throw x;
+  }
+  if (signal?.aborted) throw cancelado();
+  return terminos;
 }

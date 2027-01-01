@@ -54,9 +54,6 @@ export interface TerminosCosmoRs {
   numRings: number;
 }
 
-/** Niveles de spdlog tal como los entrega el callback de occjs (`static_cast<int>(level)`). */
-const NIVEL_WARN = 3;
-const NIVEL_ERROR = 4;
 
 type Borrable = { delete?(): void };
 type Mat = Borrable & { set(row: number, col: number, v: number): void };
@@ -76,7 +73,10 @@ type ResultadoOcc = {
   numRings: number;
   total: number;
 };
+/** Enum de embind: cada nivel es un objeto con su `value` numérico (el que entrega el callback). */
+type NivelLog = { value: number };
 type OccCosmo = {
+  LogLevel?: { WARN?: NivelLog; ERROR?: NivelLog };
   setLogLevel(nivel: number): void;
   registerLogCallback(cb: (nivel: number, mensaje: string) => void): void;
   clearLogCallbacks(): void;
@@ -151,6 +151,8 @@ function validar(e: EntradaCosmoRs) {
 /** Texto de una excepción de C++ (llega como número) o de JS. */
 function textoExcepcion(OCC: OccCosmo, e: unknown): string {
   if (e instanceof Error) return e.message;
+  // Sólo un número puede ser el puntero de una excepción de C++ (emscripten).
+  if (typeof e !== 'number') return String(e);
   try {
     const m = OCC.getExceptionMessage?.(e);
     if (Array.isArray(m)) return m.filter(Boolean).join(': ');
@@ -180,6 +182,13 @@ const liberar = (...xs: Array<Borrable | null | undefined>) => {
 export async function calcularCosmoRs(e: EntradaCosmoRs): Promise<TerminosCosmoRs> {
   validar(e);
   const OCC = await cargarOcc();
+  // Niveles leídos del propio módulo: sin ellos no se podría reconocer un mensaje
+  // de error, y sin eso no se sabe si el cálculo convergió.
+  const nivelWarn = OCC.LogLevel?.WARN?.value;
+  const nivelError = OCC.LogLevel?.ERROR?.value;
+  if (!Number.isInteger(nivelWarn) || !Number.isInteger(nivelError)) {
+    throw new EngineError('cosmors', 'occjs no expone los niveles de registro (LogLevel.WARN/ERROR): no se podría detectar un SCF sin convergencia.');
+  }
   const creados: Borrable[] = [];
   const molecula = (g: Geometry3D): Borrable => {
     const n = g.atomicNumbers.length;
@@ -215,9 +224,9 @@ export async function calcularCosmoRs(e: EntradaCosmoRs): Promise<TerminosCosmoR
     // La instancia del módulo es única por hilo y otro adaptador puede haberle
     // apagado el registro (xtb lo pone en OFF): sin registro no se vería la falta
     // de convergencia. Se fija en WARN en cada cálculo; nunca en OFF.
-    OCC.setLogLevel(NIVEL_WARN);
+    OCC.setLogLevel(nivelWarn as number);
     OCC.registerLogCallback((nivel, texto) => {
-      if (nivel >= NIVEL_ERROR) errores.push(String(texto).trim());
+      if (nivel >= (nivelError as number)) errores.push(String(texto).trim());
     });
     try {
       res = OCC.cosmoRsSolvationFreeEnergyInSolventGeometry(soluto, solvente, ajustes);
