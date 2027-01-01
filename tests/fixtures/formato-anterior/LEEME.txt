@@ -1,0 +1,6 @@
+Fixtures de formato 1 escritos por el serializador ANTERIOR a la rama de solvatación.
+Generados con el formato.ts del commit 54b9dbc (git worktree en /tmp, ya borrado), con
+`npx tsx` sobre un experimento (repetición con constancia R1; pasos ok con comparación,
+bloqueado y no_corrido) y un método de tres pasos, vía serializarExperimento / serializarMetodo.
+Los TOML no llevan comentarios porque el serializador no los escribe: la prueba exige que
+escribir lo leído reproduzca el texto byte a byte.

@@ -169,6 +169,12 @@ function problemaDeReglasDePaso(p: PasoMetodo, previas: readonly IdHerramienta[]
 }
 
 /** Reglas del estado `cancelado` (no lleva salida, ionización ni comparación), iguales al leer y al escribir. */
+/** Un paso solvation ok sin su temperatura dejaría un resultado sin su condición: se rechaza al leer y al escribir. */
+function problemaDeTemperaturaFaltante(p: PasoRegistrado): { clave: string; esperado: string } | null {
+  if (p.estado !== 'ok' || p.herramienta !== 'solvation' || p.parametros.temperatura !== undefined) return null;
+  return { clave: 'parametros.temperatura', esperado: 'la clave, que falta (un paso solvation en estado ok registra la temperatura, en kelvin, a la que se calculó)' };
+}
+
 function problemaDeCancelado(p: PasoRegistrado): { clave: string; esperado: string } | null {
   if (p.estado !== 'cancelado') return null;
   for (const k of ['salida', 'ionizacion', 'comparacion'] as const) {
@@ -411,6 +417,8 @@ class Lector {
       criterios: this.archivoRef(o.criterios, `${ruta}.criterios`),
       veredictos: this.lista(o.veredictos, `${ruta}.veredictos`).map((x, i) => this.veredicto(x, `${ruta}.veredictos[${i + 1}]`)),
     };
+    const sinTemperatura = problemaDeTemperaturaFaltante(res);
+    if (sinTemperatura) this.falla(`${ruta}.${sinTemperatura.clave}`, sinTemperatura.esperado);
     if (estado === 'no_corrido') {
       if ('entradaArchivo' in o) this.falla(`${ruta}.entradaArchivo`, 'ninguna clave `entradaArchivo` (el paso no se corrió)');
     } else {
@@ -662,7 +670,7 @@ function exigirReglasDePasos(pasos: PasoMetodo[], archivo: string, registrado: b
       if (registrado && !archivoSolvente) throw new ErrorDeFormato(archivo, `${r}.solvente.archivo`, 'la clave, que falta (nombre y SHA-256 del archivo del solvente)');
     }
     if (registrado) {
-      const cancelado = problemaDeCancelado(p as PasoRegistrado);
+      const cancelado = problemaDeCancelado(p as PasoRegistrado) ?? problemaDeTemperaturaFaltante(p as PasoRegistrado);
       if (cancelado) throw new ErrorDeFormato(archivo, `${r}.${cancelado.clave}`, cancelado.esperado);
     }
   });

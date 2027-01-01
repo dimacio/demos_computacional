@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { clavesUsadas, parametrosEfectivos, parametrosUsados } from '../src/engines/parametros';
 import { MOTORES } from '../src/engines/versiones';
@@ -433,11 +435,12 @@ tpsa = 20.2
     }
   });
 
-  test('solvation sin temperatura en sus parámetros se lee: el formato no inventa ninguna', () => {
-    const sinTemp = EXPERIMENTO.replace('temperatura = 303.15\n', '');
+  test('un solvation cancelado sin temperatura se lee: el formato no inventa ninguna', () => {
+    const sinTemp = EXPERIMENTO.replace(/(estado = "cancelado"[\s\S]*?\[pasos\.parametros\]\n)temperatura = 303\.15\n/, '$1');
+    expect(sinTemp).not.toBe(EXPERIMENTO);
     const e = leerExperimento(sinTemp, 'x.toml');
-    expect(e.pasos[0].parametros).toEqual({ semilla: 42, max_iteraciones: 4000 });
-    expect('temperatura' in e.pasos[0].parametros).toBe(false);
+    expect(e.pasos[1].parametros).toEqual({ semilla: 42, max_iteraciones: 4000 });
+    expect('temperatura' in e.pasos[1].parametros).toBe(false);
   });
 
   test('claves desconocidas de un paso siguen siendo error', () => {
@@ -692,5 +695,52 @@ describe('tipos de archivo nuevos', () => {
     expect(auditFileContent('o.json', 'solvent_order', textToBytes('{"ordenamiento": []}\n')).verdict).toBe('no_verificable');
     const ordIncompleto = auditFileContent('o.json', 'solvent_order', textToBytes('{"ordenamiento": [], "harness": {"criterios": {"archivo": "c.toml", "sha256": "x"}, "veredictos": []}}\n'));
     expect(ordIncompleto.verdict).toBe('rechaza');
+  });
+});
+
+describe('archivos escritos antes de la rama: ida y vuelta de texto exacto', () => {
+  const dir = join(import.meta.dirname, 'fixtures', 'formato-anterior');
+
+  test('un experimento anterior se lee y se vuelve a escribir idéntico, byte a byte', () => {
+    const texto = readFileSync(join(dir, 'etanol.experimento.toml'), 'utf8');
+    const e = leerExperimento(texto, 'etanol.experimento.toml');
+    expect(e.pasos.map((p) => p.estado)).toEqual(['ok', 'bloqueado', 'no_corrido']);
+    expect(e.pasos[0].comparacion?.length).toBe(2);
+    expect(serializarExperimento(e)).toBe(texto);
+  });
+
+  test('un método anterior se lee y se vuelve a escribir idéntico, byte a byte', () => {
+    const texto = readFileSync(join(dir, 'etanol.metodo.toml'), 'utf8');
+    const m = leerMetodo(texto, 'etanol.metodo.toml');
+    expect(m.pasos.length).toBe(3);
+    expect(serializarMetodo(m)).toBe(texto);
+  });
+});
+
+describe('solvation ok exige su temperatura; parámetros con undefined', () => {
+  test('lectura: un paso solvation ok sin temperatura es error con la clave indexada', () => {
+    afirmarError(leerExp(EXPERIMENTO.replace('temperatura = 303.15\n', '')), 'pasos[1].parametros.temperatura');
+  });
+
+  test('un método sin temperatura se lee (lo exige la verificación de claves exactas de la cadena)', () => {
+    expect(leerMetodo(METODO.replace(/temperatura = [0-9.]+\n/g, ''), 'x.toml').pasos[0].parametros).toEqual({ semilla: 42, max_iteraciones: 4000 });
+  });
+
+  test('escritura: un paso solvation ok sin temperatura no se escribe', () => {
+    const e = leerExperimento(EXPERIMENTO, 'x.toml');
+    e.pasos[0].parametros = { semilla: 42, max_iteraciones: 4000 };
+    const err = errorDe(() => serializarExperimento(e));
+    expect(err.clave).toBe('pasos[1].parametros.temperatura');
+    expect(err.esperado.length).toBeGreaterThan(0);
+    // el cancelado (paso 2) sin temperatura sí se escribe
+    const c = leerExperimento(EXPERIMENTO, 'x.toml');
+    c.pasos[1].parametros = { semilla: 42, max_iteraciones: 4000 };
+    expect(() => serializarExperimento(c)).not.toThrow();
+  });
+
+  test('parametrosEfectivos: temperatura undefined cuenta como no pedida, en cualquier herramienta', () => {
+    expect(parametrosEfectivos({ temperatura: undefined }, 'geometry_3d')).toEqual({ semilla: 42, max_iteraciones: 4000 });
+    expect(parametrosEfectivos({ temperatura: undefined })).toEqual({ semilla: 42, max_iteraciones: 4000 });
+    expect('temperatura' in parametrosEfectivos({ temperatura: undefined }, 'solvation')).toBe(false);
   });
 });

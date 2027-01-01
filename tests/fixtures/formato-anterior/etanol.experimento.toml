@@ -1,0 +1,135 @@
+formato = 1
+creado = "2026-12-30T11:00:00.000Z"
+
+[muestra]
+nombre = "etanol.smi"
+sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+tipo = "smiles"
+
+[origen]
+tipo = "repeticion"
+
+[origen.de]
+nombre = "etanol.experimento.toml"
+sha256 = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+
+[constanciaR1]
+fecha = "2026-12-30T11:00:30.000Z"
+
+[[constanciaR1.diferencias]]
+que = "motor"
+paso = 1
+registrado = "openchemlib@9.25.0"
+vigente = "openchemlib@9.26.0"
+
+[[constanciaR1.diferencias]]
+que = "origen"
+registrado = "escrito por esta app"
+vigente = "origen no verificable"
+
+[[pasos]]
+herramienta = "geometry_3d"
+estado = "ok"
+fecha = "2026-12-30T11:01:00.000Z"
+
+[pasos.entrada]
+tipo = "muestra"
+
+[pasos.parametros]
+semilla = 42
+max_iteraciones = 4000
+
+[pasos.entradaArchivo]
+nombre = "etanol.smi"
+sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+[[pasos.motores]]
+nombre = "openchemlib"
+version = "9.26.0"
+
+[pasos.criterios]
+nombre = "criterios.toml"
+sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+[pasos.ionizacion]
+estado = "sin_grupos"
+ph = 7.4
+cargaEstructura = 0
+cargaUsada = 0
+
+[[pasos.veredictos]]
+regla = "S1"
+estado = "pasa"
+motivo = "sin grupos ionizables"
+criteriosArchivo = "criterios.toml"
+criteriosSha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+evaluadoEn = "2026-12-30T11:01:00.000Z"
+
+[pasos.salida]
+nombre = "etanol_conf3d.mol"
+sha256 = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+
+[pasos.salida.valores]
+mmff94Energy = 12.5
+
+[[pasos.comparacion]]
+clave = "mmff94Energy"
+original = 12.5
+nuevo = 12.5
+identico = true
+
+[[pasos.comparacion]]
+clave = "extra"
+nuevo = 1
+identico = false
+
+[[pasos]]
+herramienta = "minimize"
+estado = "bloqueado"
+fecha = "2026-12-30T11:02:00.000Z"
+
+[pasos.entrada]
+tipo = "paso"
+numero = 1
+
+[pasos.parametros]
+max_iteraciones = 500
+
+[pasos.entradaArchivo]
+nombre = "etanol_conf3d.mol"
+sha256 = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+
+[[pasos.motores]]
+nombre = "openchemlib"
+version = "9.26.0"
+
+[pasos.criterios]
+nombre = "criterios.toml"
+sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+[[pasos.veredictos]]
+regla = "S3"
+estado = "bloquea"
+motivo = "no converge"
+criteriosArchivo = "criterios.toml"
+criteriosSha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+evaluadoEn = "2026-12-30T11:02:00.000Z"
+
+[[pasos]]
+herramienta = "descriptors"
+estado = "no_corrido"
+fecha = "2026-12-30T11:03:00.000Z"
+veredictos = []
+
+[pasos.entrada]
+tipo = "muestra"
+
+[pasos.parametros]
+[[pasos.motores]]
+nombre = "openchemlib"
+version = "9.26.0"
+
+[pasos.criterios]
+nombre = "criterios.toml"
+sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+

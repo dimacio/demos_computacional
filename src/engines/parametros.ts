@@ -30,6 +30,8 @@ export const PARAMETROS_POR_DEFECTO: ParametrosPaso = { semilla: 42, max_iteraci
 export function parametrosEfectivos(pedidos?: Partial<ParametrosPaso>, herramienta?: HerramientaConParametros): ParametrosPaso {
   const efectivos: ParametrosPaso = { ...PARAMETROS_POR_DEFECTO };
   for (const [clave, valor] of Object.entries(pedidos ?? {})) {
+    // Una clave con valor `undefined` cuenta como no pedida, sea cual sea la herramienta.
+    if (valor === undefined && (clave === 'temperatura' || clave === 'semilla' || clave === 'max_iteraciones')) continue;
     if (clave === 'temperatura') {
       if (herramienta !== 'solvation') {
         throw new Error(

@@ -1,0 +1,36 @@
+formato = 1
+creado = "2026-12-30T12:00:00.000Z"
+tipoMuestra = [ "smiles", "mol3d" ]
+
+[derivadoDe]
+nombre = "etanol.experimento.toml"
+sha256 = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+
+[[pasos]]
+herramienta = "geometry_3d"
+
+[pasos.entrada]
+tipo = "muestra"
+
+[pasos.parametros]
+semilla = 42
+max_iteraciones = 4000
+
+[[pasos]]
+herramienta = "minimize"
+
+[pasos.entrada]
+tipo = "paso"
+numero = 1
+
+[pasos.parametros]
+max_iteraciones = 500
+
+[[pasos]]
+herramienta = "descriptors"
+
+[pasos.entrada]
+tipo = "muestra"
+
+[pasos.parametros]
+
