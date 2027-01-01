@@ -1,0 +1,135 @@
+{
+  "nota": "Fracciones molares de paracetamol calculadas por el coordinador el 31-dic-2026 con un script propio e independiente de la app (issue #18), a partir de los g/kg de Granberg y Rasmuson 1999, Tabla 1. Copiadas sin cambios de las claves solvente, g_kg y x de cada res.json en /root/claude-science-work/claude-042486f3/.cache/paracetamol-cosmors/<solvente>/res.json. Sirven como comparación externa de la conversión g/kg -> fracción molar; las masas atómicas que usó ese script pueden diferir levemente de las de OpenChemLib.",
+  "filas": [
+    {
+      "solvente": "water",
+      "g_kg": 17.39,
+      "x": 0.0020681568885127736
+    },
+    {
+      "solvente": "methanol",
+      "g_kg": 371.61,
+      "x": 0.07301755237870368
+    },
+    {
+      "solvente": "ethanol",
+      "g_kg": 232.75,
+      "x": 0.06623461226148973
+    },
+    {
+      "solvente": "1,2-ethanediol",
+      "g_kg": 144.3,
+      "x": 0.05593513238333139
+    },
+    {
+      "solvente": "1-propanol",
+      "g_kg": 132.77,
+      "x": 0.0501366600776063
+    },
+    {
+      "solvente": "2-propanol",
+      "g_kg": 135.01,
+      "x": 0.05093944163670325
+    },
+    {
+      "solvente": "1-butanol",
+      "g_kg": 93.64,
+      "x": 0.043900187773487157
+    },
+    {
+      "solvente": "1-pentanol",
+      "g_kg": 67.82,
+      "x": 0.03804382206911699
+    },
+    {
+      "solvente": "1-hexanol",
+      "g_kg": 49.71,
+      "x": 0.0325082023081296
+    },
+    {
+      "solvente": "1-heptanol",
+      "g_kg": 37.43,
+      "x": 0.02796855135909753
+    },
+    {
+      "solvente": "1-octanol",
+      "g_kg": 27.47,
+      "x": 0.023118709005937814
+    },
+    {
+      "solvente": "acetone",
+      "g_kg": 111.65,
+      "x": 0.04113318830963082
+    },
+    {
+      "solvente": "2-butanone",
+      "g_kg": 69.99,
+      "x": 0.03230722604685121
+    },
+    {
+      "solvente": "4-methyl-2-pentanone",
+      "g_kg": 17.81,
+      "x": 0.011663161945606982
+    },
+    {
+      "solvente": "tetrahydrofuran",
+      "g_kg": 155.37,
+      "x": 0.06899910286218575
+    },
+    {
+      "solvente": "1,4-dioxane",
+      "g_kg": 17.08,
+      "x": 0.009856893651684932
+    },
+    {
+      "solvente": "ethyl acetate",
+      "g_kg": 10.73,
+      "x": 0.006215074844224938
+    },
+    {
+      "solvente": "acetonitrile",
+      "g_kg": 32.83,
+      "x": 0.008837096002442096
+    },
+    {
+      "solvente": "diethylamine",
+      "g_kg": 1316.9,
+      "x": 0.3891872812854627
+    },
+    {
+      "solvente": "N,N-dimethylformamide",
+      "g_kg": 1012.02,
+      "x": 0.32856916262124125
+    },
+    {
+      "solvente": "dimethyl sulfoxide",
+      "g_kg": 1132.56,
+      "x": 0.3692488741152697
+    },
+    {
+      "solvente": "acetic acid",
+      "g_kg": 82.72,
+      "x": 0.03181593450553251
+    },
+    {
+      "solvente": "dichloromethane",
+      "g_kg": 0.32,
+      "x": 0.00017976167986238984
+    },
+    {
+      "solvente": "chloroform",
+      "g_kg": 1.54,
+      "x": 0.0012146912881846631
+    },
+    {
+      "solvente": "carbon tetrachloride",
+      "g_kg": 0.89,
+      "x": 0.0009048297989983629
+    },
+    {
+      "solvente": "toluene",
+      "g_kg": 0.34,
+      "x": 0.00020720040246236684
+    }
+  ]
+}

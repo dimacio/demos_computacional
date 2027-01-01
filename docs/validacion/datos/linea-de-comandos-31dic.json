@@ -1,0 +1,338 @@
+{
+  "nota": "Valores de la línea de comandos (occ cosmo-rs) del 31-dic-2026 (issue #18), medidos por el coordinador con geometrías propias (no las del SMILES canónico de la app). Copiados sin cambios de las claves solvente, residual, combinatorial, g_kg y x de cada res.json en .cache/paracetamol-cosmors/<solvente>/ y .cache/antraceno-cosmors/<solvente>/ de la sesión del coordinador; residual y combinatorial en kJ/mol, como los imprime occ (tres decimales). «fuera_del_conjunto»: solventes medidos ese día que no están en el conjunto de la app (2,2'-oxybispropane, excluido por no verificado).",
+  "conjuntos": [
+    {
+      "conjunto": "paracetamol-granberg1999",
+      "filas": [
+        {
+          "solvente": "water",
+          "residual": 25.269,
+          "combinatorial": -3.304,
+          "g_kg": 17.39,
+          "x": 0.0020681568885127736
+        },
+        {
+          "solvente": "methanol",
+          "residual": 11.964,
+          "combinatorial": -1.162,
+          "g_kg": 371.61,
+          "x": 0.07301755237870368
+        },
+        {
+          "solvente": "ethanol",
+          "residual": 11.789,
+          "combinatorial": -0.495,
+          "g_kg": 232.75,
+          "x": 0.06623461226148973
+        },
+        {
+          "solvente": "1,2-ethanediol",
+          "residual": 15.202,
+          "combinatorial": -0.142,
+          "g_kg": 144.3,
+          "x": 0.05593513238333139
+        },
+        {
+          "solvente": "1-propanol",
+          "residual": 12.938,
+          "combinatorial": -0.215,
+          "g_kg": 132.77,
+          "x": 0.0501366600776063
+        },
+        {
+          "solvente": "2-propanol",
+          "residual": 11.899,
+          "combinatorial": -0.177,
+          "g_kg": 135.01,
+          "x": 0.05093944163670325
+        },
+        {
+          "solvente": "1-butanol",
+          "residual": 12.839,
+          "combinatorial": -0.092,
+          "g_kg": 93.64,
+          "x": 0.043900187773487157
+        },
+        {
+          "solvente": "1-pentanol",
+          "residual": 13.114,
+          "combinatorial": 0.103,
+          "g_kg": 67.82,
+          "x": 0.03804382206911699
+        },
+        {
+          "solvente": "1-hexanol",
+          "residual": 14.875,
+          "combinatorial": 0.086,
+          "g_kg": 49.71,
+          "x": 0.0325082023081296
+        },
+        {
+          "solvente": "1-heptanol",
+          "residual": 16.324,
+          "combinatorial": 0.046,
+          "g_kg": 37.43,
+          "x": 0.02796855135909753
+        },
+        {
+          "solvente": "1-octanol",
+          "residual": 14.485,
+          "combinatorial": 0.027,
+          "g_kg": 27.47,
+          "x": 0.023118709005937814
+        },
+        {
+          "solvente": "acetone",
+          "residual": 9.742,
+          "combinatorial": -0.247,
+          "g_kg": 111.65,
+          "x": 0.04113318830963082
+        },
+        {
+          "solvente": "2-butanone",
+          "residual": 11.927,
+          "combinatorial": -0.073,
+          "g_kg": 69.99,
+          "x": 0.03230722604685121
+        },
+        {
+          "solvente": "4-methyl-2-pentanone",
+          "residual": 14.382,
+          "combinatorial": 0.043,
+          "g_kg": 17.81,
+          "x": 0.011663161945606982
+        },
+        {
+          "solvente": "tetrahydrofuran",
+          "residual": 6.365,
+          "combinatorial": -0.37,
+          "g_kg": 155.37,
+          "x": 0.06899910286218575
+        },
+        {
+          "solvente": "1,4-dioxane",
+          "residual": 8.021,
+          "combinatorial": -0.264,
+          "g_kg": 17.08,
+          "x": 0.009856893651684932
+        },
+        {
+          "solvente": "ethyl acetate",
+          "residual": 14.939,
+          "combinatorial": 0.057,
+          "g_kg": 10.73,
+          "x": 0.006215074844224938
+        },
+        {
+          "solvente": "acetonitrile",
+          "residual": 15.658,
+          "combinatorial": -0.733,
+          "g_kg": 32.83,
+          "x": 0.008837096002442096
+        },
+        {
+          "solvente": "diethylamine",
+          "residual": -3.311,
+          "combinatorial": 0.008,
+          "g_kg": 1316.9,
+          "x": 0.3891872812854627
+        },
+        {
+          "solvente": "N,N-dimethylformamide",
+          "residual": 4.4,
+          "combinatorial": -0.159,
+          "g_kg": 1012.02,
+          "x": 0.32856916262124125
+        },
+        {
+          "solvente": "dimethyl sulfoxide",
+          "residual": -5.075,
+          "combinatorial": -0.249,
+          "g_kg": 1132.56,
+          "x": 0.3692488741152697
+        },
+        {
+          "solvente": "acetic acid",
+          "residual": 14.482,
+          "combinatorial": -0.39,
+          "g_kg": 82.72,
+          "x": 0.03181593450553251
+        },
+        {
+          "solvente": "dichloromethane",
+          "residual": 27.132,
+          "combinatorial": -0.498,
+          "g_kg": 0.32,
+          "x": 0.00017976167986238984
+        },
+        {
+          "solvente": "chloroform",
+          "residual": 24.449,
+          "combinatorial": -0.244,
+          "g_kg": 1.54,
+          "x": 0.0012146912881846631
+        },
+        {
+          "solvente": "carbon tetrachloride",
+          "residual": 36.973,
+          "combinatorial": -0.139,
+          "g_kg": 0.89,
+          "x": 0.0009048297989983629
+        },
+        {
+          "solvente": "toluene",
+          "residual": 31.056,
+          "combinatorial": -0.127,
+          "g_kg": 0.34,
+          "x": 0.00020720040246236684
+        }
+      ],
+      "fuera_del_conjunto": []
+    },
+    {
+      "conjunto": "antraceno-acree2013",
+      "filas": [
+        {
+          "solvente": "1,2-dimethylbenzene",
+          "residual": 11.685,
+          "combinatorial": 0.018,
+          "x": 0.008458
+        },
+        {
+          "solvente": "1,2-ethanediol",
+          "residual": 23.899,
+          "combinatorial": 0.451,
+          "x": 7.15e-05
+        },
+        {
+          "solvente": "1,3-dimethylbenzene",
+          "residual": 11.757,
+          "combinatorial": 0.098,
+          "x": 0.007956
+        },
+        {
+          "solvente": "1-hexanol",
+          "residual": 13.943,
+          "combinatorial": 0.511,
+          "x": 0.001483
+        },
+        {
+          "solvente": "1-pentanol",
+          "residual": 14.161,
+          "combinatorial": 0.584,
+          "x": 0.001097
+        },
+        {
+          "solvente": "2,2,2-trifluoroethanol",
+          "residual": 15.163,
+          "combinatorial": 0.276,
+          "x": 8.65e-05
+        },
+        {
+          "solvente": "2,2,4-trimethylpentane",
+          "residual": 13.284,
+          "combinatorial": 0.096,
+          "x": 0.001187
+        },
+        {
+          "solvente": "2-ethoxyethanol",
+          "residual": 14.856,
+          "combinatorial": 0.719,
+          "x": 0.002921
+        },
+        {
+          "solvente": "2-methoxy-2-methylpropane",
+          "residual": 11.28,
+          "combinatorial": 0.26,
+          "x": 0.00305
+        },
+        {
+          "solvente": "2-methyl-2-propanol",
+          "residual": 14.405,
+          "combinatorial": 0.345,
+          "x": 0.00043
+        },
+        {
+          "solvente": "N,N-dimethylacetamide",
+          "residual": 10.925,
+          "combinatorial": 0.249,
+          "x": 0.01267
+        },
+        {
+          "solvente": "N,N-dimethylformamide",
+          "residual": 11.475,
+          "combinatorial": 0.222,
+          "x": 0.007839
+        },
+        {
+          "solvente": "chlorobenzene",
+          "residual": 11.702,
+          "combinatorial": -0.08,
+          "x": 0.009962
+        },
+        {
+          "solvente": "decane",
+          "residual": 13.444,
+          "combinatorial": 0.326,
+          "x": 0.002345
+        },
+        {
+          "solvente": "dichloromethane",
+          "residual": 11.703,
+          "combinatorial": -0.197,
+          "x": 0.009387
+        },
+        {
+          "solvente": "ethanenitrile",
+          "residual": 16.136,
+          "combinatorial": -0.301,
+          "x": 0.00083
+        },
+        {
+          "solvente": "ethanol",
+          "residual": 16.408,
+          "combinatorial": 0.025,
+          "x": 0.00046
+        },
+        {
+          "solvente": "methanol",
+          "residual": 19.078,
+          "combinatorial": -0.576,
+          "x": 0.000243
+        },
+        {
+          "solvente": "methyl ethanoate",
+          "residual": 11.786,
+          "combinatorial": 0.387,
+          "x": 0.003639
+        },
+        {
+          "solvente": "nonane",
+          "residual": 13.437,
+          "combinatorial": 0.401,
+          "x": 0.002085
+        },
+        {
+          "solvente": "propyl ethanoate",
+          "residual": 11.135,
+          "combinatorial": 0.62,
+          "x": 0.00588
+        },
+        {
+          "solvente": "trichloromethane",
+          "residual": 11.356,
+          "combinatorial": -0.003,
+          "x": 0.01084
+        }
+      ],
+      "fuera_del_conjunto": [
+        {
+          "solvente": "2,2-oxybispropane",
+          "residual": 11.551,
+          "combinatorial": 0.428,
+          "x": 0.002515
+        }
+      ]
+    }
+  ]
+}
