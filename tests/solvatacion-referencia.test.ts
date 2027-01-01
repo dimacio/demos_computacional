@@ -107,6 +107,43 @@ describe('leerConjunto (S8: rechaza lo incompleto)', () => {
     expect(leerConjunto(bien).excluidos).toEqual([{ solvente: 'x', motivo: 'y' }]);
   });
 
+  test.each([
+    ['en el nivel superior', (c: Record<string, unknown>) => { c.extra = 1; }, 'extra'],
+    ['en soluto', (c: Record<string, unknown>) => { (c.soluto as Record<string, unknown>).cas = 'x'; }, 'soluto.cas'],
+    ['en fuente', (c: Record<string, unknown>) => { (c.fuente as Record<string, unknown>).url = 'x'; }, 'fuente.url'],
+    ['en una fila', (c: Record<string, unknown>) => { (c.filas as Record<string, unknown>[])[1].peso = 1; }, 'filas[1].peso'],
+    ['en un excluido', (c: Record<string, unknown>) => { c.excluidos = [{ solvente: 'x', motivo: 'y', otro: 1 }]; }, 'excluidos[0].otro'],
+  ])('clave desconocida %s: ErrorDeReferencia con conjunto y clave', (_n, mutar, campo) => {
+    const c = conjuntoValido();
+    mutar(c);
+    let error: unknown;
+    try {
+      leerConjunto(c);
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(ErrorDeReferencia);
+    expect((error as ErrorDeReferencia).conjunto).toBe('paracetamol-granberg1999');
+    expect((error as ErrorDeReferencia).campo).toBe(campo);
+  });
+
+  test('un SMILES ilegible en el soluto o en una fila nombra conjunto y campo', () => {
+    const a = conjuntoValido();
+    (a.filas as Record<string, unknown>[])[1].smiles = 'CQqC';
+    let error: unknown;
+    try {
+      leerConjunto(a);
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(ErrorDeReferencia);
+    expect((error as ErrorDeReferencia).conjunto).toBe('paracetamol-granberg1999');
+    expect((error as ErrorDeReferencia).campo).toBe('filas[1].smiles');
+    const b = conjuntoValido();
+    (b.soluto as Record<string, unknown>).smiles = 'CQqC';
+    expect(() => leerConjunto(b)).toThrowError(/soluto\.smiles/);
+  });
+
   test('un dato que no es objeto se rechaza', () => {
     expect(() => leerConjunto(null)).toThrowError(ErrorDeReferencia);
   });
@@ -195,6 +232,20 @@ describe('smilesCanonico', () => {
   });
 });
 
+describe('solutos de CONJUNTOS', () => {
+  const doc = readFileSync(join(RAIZ, 'docs/validacion/solventes-referencia.md'), 'utf8');
+  const smilesDelDoc = new Set([...doc.matchAll(/^\| [^|]+ \| `([^`]+)` \|/gm)].map((m) => m[1]));
+
+  test('cada soluto figura en el documento y es una molécula neutra de un solo fragmento', () => {
+    for (const c of CONJUNTOS) {
+      expect(smilesDelDoc.has(c.soluto.smiles), c.id).toBe(true);
+      const mol = Molecule.fromSmiles(c.soluto.smiles);
+      expect(mol.getFragments().length, c.id).toBe(1);
+      for (let i = 0; i < mol.getAllAtoms(); i++) expect(mol.getAtomCharge(i), c.id).toBe(0);
+    }
+  });
+});
+
 describe('SOLVENTES_DE_LISTA', () => {
   const doc = readFileSync(join(RAIZ, 'docs/validacion/solventes-referencia.md'), 'utf8');
   const smilesDelDoc = new Set([...doc.matchAll(/^\| [^|]+ \| `([^`]+)` \|/gm)].map((m) => m[1]));
@@ -250,6 +301,12 @@ describe('src/data/referencia/: nada entra sin procedencia', () => {
     for (const nombre of enDisco) {
       expect(nombre.endsWith('.json'), nombre).toBe(true);
       expect(() => leerConjunto(JSON.parse(readFileSync(join(dir, nombre), 'utf8'))), nombre).not.toThrow();
+    }
+  });
+
+  test('cada archivo termina en salto de línea', () => {
+    for (const nombre of enDisco) {
+      expect(readFileSync(join(dir, nombre), 'utf8').endsWith('\n'), nombre).toBe(true);
     }
   });
 

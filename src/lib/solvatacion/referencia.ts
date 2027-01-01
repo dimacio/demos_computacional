@@ -52,6 +52,26 @@ function objeto(v: unknown, conjunto: string, campo: string): Record<string, unk
   return v as Record<string, unknown>;
 }
 
+function soloClaves(o: Record<string, unknown>, permitidas: string[], conjunto: string, prefijo: string): void {
+  for (const k of Object.keys(o)) {
+    if (!permitidas.includes(k)) {
+      throw new ErrorDeReferencia(conjunto, prefijo + k, `es una clave desconocida (se esperan: ${permitidas.join(', ')})`);
+    }
+  }
+}
+
+function smilesLegible(smiles: string, conjunto: string, campo: string): void {
+  try {
+    Molecule.fromSmiles(smiles);
+  } catch (e) {
+    throw new ErrorDeReferencia(
+      conjunto,
+      campo,
+      `no es un SMILES que OpenChemLib pueda leer («${smiles}»: ${e instanceof Error ? e.message : String(e)})`,
+    );
+  }
+}
+
 function texto(o: Record<string, unknown>, clave: string, conjunto: string, campo: string): string {
   const v = o[clave];
   if (typeof v !== 'string' || v.trim() === '') {
@@ -68,12 +88,16 @@ export function leerConjunto(dato: unknown): ConjuntoExperimental {
     throw new ErrorDeReferencia(String(id ?? '(sin id)'), 'id', `debe ser uno de ${IDS.join(', ')}`);
   }
   const c = id;
+  soloClaves(crudo, ['id', 'soluto', 'magnitud', 'unidad', 'temperaturaK', 'formaSolida', 'fuente', 'filas', 'excluidos'], c, '');
 
   const solutoCrudo = objeto(crudo.soluto, c, 'soluto');
+  soloClaves(solutoCrudo, ['nombre', 'smiles'], c, 'soluto.');
   const soluto = {
     nombre: texto(solutoCrudo, 'nombre', c, 'soluto.nombre'),
     smiles: texto(solutoCrudo, 'smiles', c, 'soluto.smiles'),
   };
+
+  smilesLegible(soluto.smiles, c, 'soluto.smiles');
 
   const magnitud = crudo.magnitud;
   if (typeof magnitud !== 'string' || !(MAGNITUDES as readonly string[]).includes(magnitud)) {
@@ -88,6 +112,7 @@ export function leerConjunto(dato: unknown): ConjuntoExperimental {
   const formaSolida = texto(crudo, 'formaSolida', c, 'formaSolida');
 
   const f = objeto(crudo.fuente, c, 'fuente');
+  soloClaves(f, ['cita', 'doi', 'tabla'], c, 'fuente.');
   const fuente = {
     cita: texto(f, 'cita', c, 'fuente.cita'),
     doi: texto(f, 'doi', c, 'fuente.doi'),
@@ -99,6 +124,7 @@ export function leerConjunto(dato: unknown): ConjuntoExperimental {
   }
   const filas: FilaExperimental[] = crudo.filas.map((fila: unknown, i: number) => {
     const o = objeto(fila, c, `filas[${i}]`);
+    soloClaves(o, ['solvente', 'smiles', 'valor', 'nota'], c, `filas[${i}].`);
     const valor = o.valor;
     if (typeof valor !== 'number' || !Number.isFinite(valor) || valor <= 0) {
       throw new ErrorDeReferencia(c, `filas[${i}].valor`, 'falta o no es un número finito mayor que cero');
@@ -108,6 +134,7 @@ export function leerConjunto(dato: unknown): ConjuntoExperimental {
       smiles: texto(o, 'smiles', c, `filas[${i}].smiles`),
       valor,
     };
+    smilesLegible(salida.smiles, c, `filas[${i}].smiles`);
     if (o.nota !== undefined) salida.nota = texto(o, 'nota', c, `filas[${i}].nota`);
     return salida;
   });
@@ -129,6 +156,7 @@ export function leerConjunto(dato: unknown): ConjuntoExperimental {
     }
     conjunto.excluidos = crudo.excluidos.map((e: unknown, i: number) => {
       const o = objeto(e, c, `excluidos[${i}]`);
+      soloClaves(o, ['solvente', 'motivo'], c, `excluidos[${i}].`);
       return {
         solvente: texto(o, 'solvente', c, `excluidos[${i}].solvente`),
         motivo: texto(o, 'motivo', c, `excluidos[${i}].motivo`),
