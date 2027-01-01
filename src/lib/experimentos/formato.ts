@@ -183,6 +183,10 @@ function problemaDeCancelado(p: PasoRegistrado): { clave: string; esperado: stri
   return null;
 }
 
+/** Reglas cuyos veredictos registra un paso de cálculo; las de un paso `solvent_order` son otras (S4–S7). */
+const REGLAS_DE_CALCULO = ['S1', 'S2', 'S3'] as const;
+export const REGLAS_DE_ORDENAMIENTO = ['S4', 'S5', 'S6', 'S7'] as const;
+
 /** Herramientas que no registran ionización: no parten de una estructura que S1 tenga que mirar. */
 const sinIonizacion = (h: IdHerramienta) => h === 'descriptors' || h === 'solvent_order';
 
@@ -331,10 +335,11 @@ export class Lector {
     return { o, paso };
   }
 
-  veredicto(v: unknown, ruta: string): VeredictoInterlock {
+  /** `reglas`: las que admite este lugar (por defecto las de un cálculo, S1–S3; un ordenamiento, S4–S7). */
+  veredicto(v: unknown, ruta: string, reglas: readonly VeredictoInterlock['regla'][] = REGLAS_DE_CALCULO): VeredictoInterlock {
     const o = this.tabla(v, ruta, ['regla', 'estado', 'motivo', 'evaluadoEn'], ['criteriosArchivo', 'criteriosSha256']);
     return {
-      regla: this.uno(o, 'regla', ruta, ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7'] as const),
+      regla: this.uno(o, 'regla', ruta, reglas),
       estado: this.uno(o, 'estado', ruta, ['pasa', 'bloquea', 'omitida'] as const),
       motivo: this.cadena(o, 'motivo', ruta),
       criteriosArchivo: 'criteriosArchivo' in o ? this.cadena(o, 'criteriosArchivo', ruta) : null,
@@ -416,7 +421,9 @@ export class Lector {
         return { nombre: this.cadena(t, 'nombre', r), version: this.cadena(t, 'version', r) };
       }),
       criterios: this.archivoRef(o.criterios, `${ruta}.criterios`),
-      veredictos: this.lista(o.veredictos, `${ruta}.veredictos`).map((x, i) => this.veredicto(x, `${ruta}.veredictos[${i + 1}]`)),
+      veredictos: this.lista(o.veredictos, `${ruta}.veredictos`).map((x, i) =>
+        this.veredicto(x, `${ruta}.veredictos[${i + 1}]`, paso.herramienta === 'solvent_order' ? REGLAS_DE_ORDENAMIENTO : REGLAS_DE_CALCULO)
+      ),
     };
     const sinTemperatura = problemaDeTemperaturaFaltante(res);
     if (sinTemperatura) this.falla(`${ruta}.${sinTemperatura.clave}`, sinTemperatura.esperado);

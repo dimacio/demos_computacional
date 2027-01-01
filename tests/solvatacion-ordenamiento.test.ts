@@ -8,7 +8,7 @@ import { crearCampanaVacia } from '../src/lib/campanaBase';
 import { verificarCadena } from '../src/lib/experimentos/cadena';
 import { ejecutarPaso, PasoBloqueado } from '../src/lib/experimentos/ejecutor';
 import { ErrorDeFormato, leerExperimento, serializarExperimento, type Experimento, type PasoRegistrado } from '../src/lib/experimentos/formato';
-import { aplicarMetodo } from '../src/lib/experimentos/repeticion';
+import { aplicarMetodo, repetirExperimento } from '../src/lib/experimentos/repeticion';
 import { auditFileContent, bytesToText, inferFileKind, textToBytes } from '../src/lib/provenance';
 import { leerArchivoOrdenamiento } from '../src/lib/solvatacion/archivoOrdenamiento';
 import { kendallTauB, spearman } from '../src/lib/solvatacion/estadistica';
@@ -19,7 +19,7 @@ import {
   type Ordenamiento,
   type SalidaDePaso,
 } from '../src/lib/solvatacion/ordenamiento';
-import { leerResultadosCalculados, type ResultadoDeReferencia } from '../src/lib/solvatacion/referenciaCalculada';
+import { DEFINICION_CORRELACION, leerResultadosCalculados, type ResultadoDeReferencia } from '../src/lib/solvatacion/referenciaCalculada';
 import { GEOMETRIA_GENERADA_DESDE, NOTA_ANILLOS, serializarSalidaSolvatacion, DEFINICION_RT_LN_GAMMA, type SalidaSolvatacion } from '../src/lib/solvatacion/salida';
 import type { Campaign, FileKind, WorkspaceFile } from '../src/types/workspace';
 
@@ -122,7 +122,7 @@ interface Caso {
 }
 
 /** Experimento de la acetona con un paso `solvation` por caso, cada uno coherente con su salida, y los archivos de salida. */
-function armar(casos: Caso[]) {
+function armar(casos: Caso[], muestra: { nombre: string; sha256: string } = SOLUTO) {
   const salidas = new Map<number, SalidaDePaso>();
   const pasos: PasoRegistrado[] = casos.map((c, i) => {
     const n = i + 1;
@@ -156,25 +156,72 @@ function armar(casos: Caso[]) {
     c.paso?.(p);
     return p;
   });
-  return { experimento: { pasos }, pasos, salidas };
+  return { experimento: { muestra: { nombre: muestra.nombre, sha256: muestra.sha256, tipo: 'smiles' as const }, pasos }, pasos, salidas };
 }
 
-/** Un resultado de referencia escrito a mano para cada conjunto, con el motor y la configuración de las salidas de arriba. */
+/**
+ * Un resultado de referencia escrito a mano para cada conjunto, con el motor y la
+ * configuración de las salidas de arriba. Los pares usan filas reales de las
+ * tablas (nombre, SMILES canónico y valor experimental copiados de
+ * src/data/referencia/*.json) y rt_ln_gamma inventados. Estadística, a mano y
+ * con SciPy 1.18.1 (`stats.spearmanr(x, [-v for v in rt])`, `stats.kendalltau(...)`):
+ *
+ * Paracetamol (5 pares). Puesto experimental (1 = mayor valor): methanol 1,
+ * ethanol 2, 1,2-ethanediol 3, acetone 4, water 5. Puesto calculado (1 = menor
+ * rt_ln_gamma): acetone 1 (9,5), methanol 2 (10,75), ethanol 3 (11,25),
+ * 1,2-ethanediol 4 (15), water 5 (22). d = −1, −1, −1, +3, 0; Σd² = 12;
+ * ρ = 1 − 6·12/(5·24) = 0,4. Kendall en el orden experimental, puestos calculados
+ * 2,3,4,1,5: nc = 7, nd = 3, τ = 4/10 = 0,4. SciPy: 0.39999999999999997 y
+ * 0.39999999999999997 → 0.4 y 0.4 a tres decimales. Peores casos (mayor |d|,
+ * desempate por puesto experimental, sin los d = 0, hasta tres): acetone 4→1,
+ * methanol 1→2, ethanol 2→3.
+ *
+ * Antraceno (4 pares). Experimental: decane 1, 1-pentanol 2, ethanol 3,
+ * methanol 4. Calculado: methanol 1 (5), 1-pentanol 2 (6,25), ethanol 3 (7),
+ * decane 4 (8,5). d = −3, 0, 0, +3; Σd² = 18; ρ = 1 − 6·18/(4·15) = −0,8.
+ * Kendall, puestos calculados 4,2,3,1: nc = 1, nd = 5, τ = −4/6. SciPy:
+ * -0.7999999999999999 y -0.6666666666666669 → −0.8 y −0.667. Peores: decane 1→4,
+ * methanol 4→1.
+ */
+const PARES_PARACETAMOL = [
+  { solvente: 'water', smiles: 'O', experimental: 17.39, rt_ln_gamma: 22 },
+  { solvente: 'methanol', smiles: 'CO', experimental: 371.61, rt_ln_gamma: 10.75 },
+  { solvente: 'ethanol', smiles: 'CCO', experimental: 232.75, rt_ln_gamma: 11.25 },
+  { solvente: '1,2-ethanediol', smiles: 'OCCO', experimental: 144.3, rt_ln_gamma: 15 },
+  { solvente: 'acetone', smiles: 'CC(C)=O', experimental: 111.65, rt_ln_gamma: 9.5 },
+];
+const PARES_ANTRACENO = [
+  { solvente: 'decane', smiles: 'CCCCCCCCCC', experimental: 0.002345, rt_ln_gamma: 8.5 },
+  { solvente: '1-pentanol', smiles: 'CCCCCO', experimental: 0.001097, rt_ln_gamma: 6.25 },
+  { solvente: 'ethanol', smiles: 'CCO', experimental: 0.00046, rt_ln_gamma: 7 },
+  { solvente: 'methanol', smiles: 'CO', experimental: 0.000243, rt_ln_gamma: 5 },
+];
 function refDe(cambios: Partial<ResultadoDeReferencia> = {}): ResultadoDeReferencia[] {
-  const base = (conjunto: string, temperaturaK: number, n: number, spearman: number, kendall: number): ResultadoDeReferencia => ({
+  const base = (conjunto: string, temperaturaK: number, pares: ResultadoDeReferencia['pares'], spearman: number, kendall: number, peoresCasos: ResultadoDeReferencia['peoresCasos']): ResultadoDeReferencia => ({
     conjunto,
     motores: [{ ...OCL }, { ...OCC }],
     configuracion: { ...CONFIG },
     parametros: { semilla: 42, max_iteraciones: 4000 },
     temperaturaK,
-    n,
+    n: pares.length,
     spearman,
     kendall,
-    peoresCasos: [{ solvente: '1,2-ethanediol', smiles: 'OCCO', puestoExperimental: 7, puestoCalculado: 20 }],
+    peoresCasos,
+    pares: pares.map((p) => ({ ...p })),
     generado: { fecha: '2026-12-31', commit: '0f67684', navegador: 'Chromium (prueba)' },
     ...cambios,
   });
-  return [base('paracetamol-granberg1999', 303.15, 26, 0.824, 0.698), base('antraceno-acree2013', 298.15, 22, 0.912, 0.787)];
+  return [
+    base('paracetamol-granberg1999', 303.15, PARES_PARACETAMOL, 0.4, 0.4, [
+      { solvente: 'acetone', smiles: 'CC(C)=O', puestoExperimental: 4, puestoCalculado: 1 },
+      { solvente: 'methanol', smiles: 'CO', puestoExperimental: 1, puestoCalculado: 2 },
+      { solvente: 'ethanol', smiles: 'CCO', puestoExperimental: 2, puestoCalculado: 3 },
+    ]),
+    base('antraceno-acree2013', 298.15, PARES_ANTRACENO, -0.8, -0.667, [
+      { solvente: 'decane', smiles: 'CCCCCCCCCC', puestoExperimental: 1, puestoCalculado: 4 },
+      { solvente: 'methanol', smiles: 'CO', puestoExperimental: 4, puestoCalculado: 1 },
+    ]),
+  ];
 }
 const REF = refDe();
 const VIGENTES = [{ ...OCL }, { ...OCC }];
@@ -184,8 +231,8 @@ const ETANOL = (residual: number, smiles = 'CCO') => salidaDe({ solvente: 'etano
 const AGUA = (residual: number) => salidaDe({ solvente: 'agua', smiles: 'O', canonico: 'O', residual });
 const ACETONITRILO = (residual: number) => salidaDe({ solvente: 'acetonitrilo', smiles: 'N#CC', canonico: 'CC#N', residual });
 
-function ordenar(casos: Caso[], numeros?: number[], ref: ResultadoDeReferencia[] = REF): Ordenamiento {
-  const { experimento, salidas } = armar(casos);
+function ordenar(casos: Caso[], numeros?: number[], ref: ResultadoDeReferencia[] = REF, muestra = SOLUTO): Ordenamiento {
+  const { experimento, salidas } = armar(casos, muestra);
   return armarOrdenamiento({
     experimento,
     pasos: numeros ?? casos.map((_, i) => i + 1),
@@ -295,12 +342,12 @@ describe('S4: sólo compara pasos con el mismo soluto, temperatura, configuraci�
     return [{ salida: METANOL(3.25) }, { salida: s }, { salida: AGUA(10.75) }];
   };
   test.each([
-    ['soluto', (s: SalidaSolvatacion) => { s.soluto.archivo = { nombre: 'acetona-2.smi', sha256: sha('otra') }; }, /acetona-2\.smi/],
-    ['temperatura', (s: SalidaSolvatacion) => { s.temperatura_k = 303.15; s.harness.parametros!.temperatura = 303.15; }, /303\.15/],
-    ['configuracion.base', (s: SalidaSolvatacion) => { s.configuracion.base = 'def2-tzvp'; }, /def2-tzvp/],
-    ['semilla', (s: SalidaSolvatacion) => { s.harness.parametros!.semilla = 7; s.confórmeros = 'un confórmero por molécula, MMFF94, semilla 7, tope 4000 iteraciones'; }, /7/],
-    ['max_iteraciones', (s: SalidaSolvatacion) => { s.harness.parametros!.max_iteraciones = 500; s.confórmeros = 'un confórmero por molécula, MMFF94, semilla 42, tope 500 iteraciones'; }, /500/],
-    ['motores', (s: SalidaSolvatacion) => { s.harness.motores = [{ ...OCL }, { nombre: OCC.nombre, version: '0.0.1' }]; s.motor = { nombre: OCC.nombre, version: '0.0.1' }; }, /0\.0\.1/],
+    ['soluto', (s: SalidaSolvatacion) => { s.soluto.archivo = { nombre: 'acetona-2.smi', sha256: sha('otra') }; }, `paso 2: acetona-2.smi (SHA-256 ${sha('otra')})`],
+    ['temperatura', (s: SalidaSolvatacion) => { s.temperatura_k = 303.15; s.harness.parametros!.temperatura = 303.15; }, '(paso 1: 298.15 K; paso 2: 303.15 K)'],
+    ['configuracion.base', (s: SalidaSolvatacion) => { s.configuracion.base = 'def2-tzvp'; }, '(paso 1: def2-svp; paso 2: def2-tzvp)'],
+    ['semilla', (s: SalidaSolvatacion) => { s.harness.parametros!.semilla = 7; s.confórmeros = 'un confórmero por molécula, MMFF94, semilla 7, tope 4000 iteraciones'; }, '(paso 1: 42; paso 2: 7)'],
+    ['max_iteraciones', (s: SalidaSolvatacion) => { s.harness.parametros!.max_iteraciones = 500; s.confórmeros = 'un confórmero por molécula, MMFF94, semilla 42, tope 500 iteraciones'; }, '(paso 1: 4000; paso 2: 500)'],
+    ['motores', (s: SalidaSolvatacion) => { s.harness.motores = [{ ...OCL }, { nombre: OCC.nombre, version: '0.0.1' }]; s.motor = { nombre: OCC.nombre, version: '0.0.1' }; }, `paso 2: ${OCC.nombre}@0.0.1, ${OCL.nombre}@${OCL.version})`],
   ])('%s distinto en el paso 2: se niega nombrando el paso y el campo', (campo, cambiar, valor) => {
     const e = rechazo(() => ordenar(conCambio(cambiar)));
     expect(e.regla).toBe('S4');
@@ -310,7 +357,15 @@ describe('S4: sólo compara pasos con el mismo soluto, temperatura, configuraci�
     expect(e.message).toMatch(/^S4:/);
     expect(e.message).toContain('paso 2');
     expect(e.message).toContain(`«${campo}»`);
-    expect(e.message).toMatch(valor);
+    expect(e.message).toContain(valor);
+  });
+
+  test('el soluto de los pasos no es la muestra del experimento: se niega nombrando el paso', () => {
+    const otro = { nombre: 'otra-muestra.smi', sha256: sha('otra muestra') };
+    const e = rechazo(() => ordenar([{ salida: METANOL(3.25) }, { salida: ETANOL(-1) }], undefined, REF, { ...SOLUTO, ...otro }));
+    expect([e.regla, e.paso, e.campo]).toEqual(['S4', 1, 'soluto']);
+    expect(e.message).toContain('otra-muestra.smi');
+    expect(e.message).toContain('muestra del experimento');
   });
 
   test('el registro del paso y su salida no dicen lo mismo (temperatura): se niega nombrando el paso y el campo', () => {
@@ -413,13 +468,27 @@ describe('repetidos, sin resultado y menos de dos', () => {
     expect(o.sinResultado.every((s) => !('rt_ln_gamma' in s))).toBe(true);
     expect(o.sinResultado[3].detalle).toContain('acetona_solv_5.json');
     expect(o.sinResultado[5].detalle).toMatch(/rt_ln_gamma|unidad|clave/);
-    // Ni el valor de la salida alterada (2 − 0,5) ni el de la ausente (0,5) aparecen en el ordenamiento.
-    const texto = JSON.stringify(o);
-    expect(texto).not.toContain('1.5');
+    // Ni el valor de la salida alterada (2 − 0,5 = 1,5), ni el de la ausente (1 − 0,5 = 0,5), ni el de la
+    // ilegible (también 0,5 en su registro) aparecen como número en ningún lado del ordenamiento.
+    const numeros: number[] = [];
+    const juntar = (x: unknown): void => {
+      if (typeof x === 'number') numeros.push(x);
+      else if (x && typeof x === 'object') Object.values(x).forEach(juntar);
+    };
+    juntar(o);
+    expect(numeros).not.toContain(1.5);
+    expect(numeros).not.toContain(0.5);
     expect(o.entradas.map((e) => e.paso)).toEqual([1, 8]);
   });
 
-  test('menos de dos solventes con resultado: error con nombre (no es S4 ni S6), sin ordenamiento', () => {
+  test('un paso ok sin salida registrada: salida_ausente con un detalle que lo dice', () => {
+    const o = ordenar([{ salida: METANOL(3.25) }, { salida: ETANOL(-1) }, { salida: AGUA(1), paso: (p) => { delete p.salida; } }]);
+    expect(o.sinResultado).toHaveLength(1);
+    expect(o.sinResultado[0].motivo).toBe('salida_ausente');
+    expect(o.sinResultado[0].detalle).toMatch(/estado ok pero no registra su archivo de salida/);
+  });
+
+  test('menos de dos solventes con resultado: S4 se niega nombrando cuántos hay y cuáles no sirven, sin ordenamiento', () => {
     const e1 = (() => {
       try {
         ordenar([{ salida: METANOL(3.25) }, { estado: 'cancelado', solvente: { nombre: 'etanol', smiles: 'CCO' } }]);
@@ -428,8 +497,12 @@ describe('repetidos, sin resultado y menos de dos', () => {
       }
     })();
     expect(e1).toBeInstanceOf(OrdenamientoImposible);
-    expect(e1).not.toBeInstanceOf(OrdenamientoRechazado);
-    expect((e1 as Error).message).toMatch(/dos solventes/);
+    // Es un rechazo de regla (S4): en una cadena el paso queda bloqueado y lo anterior se conserva.
+    expect(e1).toBeInstanceOf(OrdenamientoRechazado);
+    expect((e1 as OrdenamientoRechazado).regla).toBe('S4');
+    expect((e1 as Error).message).toMatch(/^S4: .*dos solventes/);
+    expect((e1 as Error).message).toContain('hay 1');
+    expect((e1 as Error).message).toContain('cancelado');
     expect((e1 as Error).message).toContain('etanol');
     // Dos resultados del mismo solvente son uno solo.
     expect(() => ordenar([{ salida: ETANOL(3.25, 'OCC') }, { salida: ETANOL(1, 'CCO') }])).toThrow(OrdenamientoImposible);
@@ -447,7 +520,7 @@ describe('S7: dominio validado, declarado, sin bloquear', () => {
 
   test('un soluto con azufre y un solvente fuera de las tablas: una línea cada uno; ordena igual', () => {
     const benceno = salidaDe({ solvente: 'benceno', smiles: 'c1ccccc1', canonico: 'C1=CC=CC=C1', residual: 1 });
-    const o = ordenar([{ salida: conDmso(METANOL(3.25)) }, { salida: conDmso(benceno) }]);
+    const o = ordenar([{ salida: conDmso(METANOL(3.25)) }, { salida: conDmso(benceno) }], undefined, REF, { ...SOLUTO, ...DMSO });
     expect(o.filas.map((f) => [f.solvente, f.enTablasDeReferencia])).toEqual([['benceno', false], ['metanol', true]]);
     expect(o.dominio.fueraDeDominio).toHaveLength(2);
     expect(o.dominio.fueraDeDominio[0]).toMatch(/soluto.*S\b/);
@@ -472,10 +545,15 @@ describe('S7: dominio validado, declarado, sin bloquear', () => {
     expect(t).toContain('C, H, N, O');
     expect(t).toContain('un confórmero por molécula');
     // De la validación (REF, escrita a mano):
-    expect(t).toContain('Spearman 0.824');
-    expect(t).toContain('Kendall 0.698');
-    expect(t).toContain('Spearman 0.912');
-    expect(t).toContain('1,2-ethanediol (OCCO): puesto experimental 7, calculado 20');
+    expect(t).toContain('Spearman 0.4, Kendall 0.4 (n = 5)');
+    expect(t).toContain('Spearman -0.8, Kendall -0.667 (n = 4)');
+    expect(t).toContain('acetone (CC(C)=O): puesto experimental 4, calculado 1');
+    expect(t).toContain('decane (CCCCCCCCCC): puesto experimental 1, calculado 4');
+    // La definición fija de qué se correlaciona y en qué sentido va junto a los números.
+    expect(t).toContain(DEFINICION_CORRELACION);
+    expect(o.veredictos.find((v) => v.regla === 'S6')!.motivo).toContain(DEFINICION_CORRELACION);
+    expect(DEFINICION_CORRELACION).toMatch(/−rt_ln_gamma/);
+    expect(DEFINICION_CORRELACION).not.toMatch(/solubilidad/i);
   });
 
   test('ningún texto del ordenamiento dice «solubilidad»', () => {
@@ -514,10 +592,20 @@ describe('src/data/referencia-calculada/: el resultado de referencia calculado, 
     ['conjunto que no está en CONJUNTOS', { ...REF[0], conjunto: 'otro-2020' }, /conjunto/],
     ['temperatura distinta de la del conjunto', { ...REF[0], temperaturaK: 298.15 }, /temperaturaK/],
     ['Spearman fuera de [−1, 1]', { ...REF[0], spearman: 1.2 }, /spearman/],
-    ['n mayor que las filas del conjunto', { ...REF[0], n: 27 }, /«conjuntos\[1\]\.n»/],
+    ['n distinto del número de pares', { ...REF[0], n: 6 }, /«conjuntos\[1\]\.n»/],
+    ['un Spearman que no es el de los pares', { ...REF[0], spearman: 0.5 }, /«conjuntos\[1\]\.spearman».*0\.4/],
+    ['un Kendall que no es el de los pares', { ...REF[1], kendall: -0.666 }, /«conjuntos\[1\]\.kendall».*-0\.667/],
+    ['el signo dado vuelta (Spearman de +rt_ln_gamma)', { ...REF[0], spearman: -0.4, kendall: -0.4 }, /«conjuntos\[1\]\.spearman»/],
+    ['un par que falta (n y estadística de 5)', { ...REF[0], pares: REF[0].pares.slice(1) }, /«conjuntos\[1\]\.n»/],
+    ['un par que no es una fila del conjunto', { ...REF[0], pares: [...REF[0].pares.slice(1), { solvente: 'benzene', smiles: 'C1=CC=CC=C1', experimental: 17.39, rt_ln_gamma: 22 }] }, /«conjuntos\[1\]\.pares\[5\]\.smiles»/],
+    ['un valor experimental alterado', { ...REF[0], pares: [{ ...REF[0].pares[0], experimental: 17.4 }, ...REF[0].pares.slice(1)] }, /«conjuntos\[1\]\.pares\[1\]\.experimental».*17\.39/],
+    ['un nombre de solvente distinto del de la tabla', { ...REF[0], pares: [{ ...REF[0].pares[0], solvente: 'agua' }, ...REF[0].pares.slice(1)] }, /«conjuntos\[1\]\.pares\[1\]\.solvente».*water/],
+    ['un SMILES que no es el canónico', { ...REF[0], pares: [{ ...REF[0].pares[0], smiles: '[H]O[H]' }, ...REF[0].pares.slice(1)] }, /«conjuntos\[1\]\.pares\[1\]\.smiles».*canónico/],
+    ['un par repetido', { ...REF[0], pares: [...REF[0].pares, REF[0].pares[0]], n: 6 }, /«conjuntos\[1\]\.pares\[6\]\.smiles»/],
+    ['peores casos que no son los de los pares', { ...REF[0], peoresCasos: REF[0].peoresCasos.slice(0, 2) }, /«conjuntos\[1\]\.peoresCasos»/],
     ['configuración incompleta', { ...REF[0], configuracion: { metodo: 'b3lyp', base: 'def2-svp' } }, /configuracion/],
-    ['peor caso con un SMILES que no está en el conjunto', { ...REF[0], peoresCasos: [{ solvente: 'benceno', smiles: 'c1ccccc1', puestoExperimental: 1, puestoCalculado: 2 }] }, /peoresCasos/],
-    ['peor caso sin SMILES', { ...REF[0], peoresCasos: [{ solvente: '1,2-ethanediol', puestoExperimental: 7, puestoCalculado: 20 }] }, /smiles/],
+    ['peor caso sin SMILES', { ...REF[0], peoresCasos: [{ solvente: 'acetone', puestoExperimental: 4, puestoCalculado: 1 }] }, /smiles/],
+    ['sin pares', (() => { const { pares: _p, ...r } = REF[0]; return r; })(), /«conjuntos\[1\]\.pares»/],
   ])('rechaza %s, con el archivo y la clave', (_caso, fila, clave) => {
     const e = (() => {
       try {
@@ -586,6 +674,9 @@ describe('ejecutarPaso(solvent_order)', () => {
     expect(leido.ordenamiento.map((f) => [f.puesto, f.smiles, f.rt_ln_gamma])).toEqual([[1, 'CCO', -1.5], [2, 'CO', 2.75], [3, 'O', 10.25]]);
     expect(leido.entradas).toEqual(c.experimento.pasos.map((p, i) => ({ paso: i + 1, salida: { nombre: p.salida!.nombre, sha256: p.salida!.sha256 } })));
     expect(leido.harness.veredictos.map((v) => v.regla)).toEqual(['S4', 'S5', 'S6', 'S7']);
+    expect(leido.correlacion).toBe(DEFINICION_CORRELACION);
+    expect(leido.criterio).toMatch(/iguales comparten el puesto/);
+    expect(leido.criterio).toMatch(/número de paso/);
     expect(texto).not.toMatch(/solubilidad/i);
 
     expect(r.registro).toMatchObject({
@@ -603,6 +694,11 @@ describe('ejecutarPaso(solvent_order)', () => {
     // El experimento con el paso de ordenamiento se escribe y se vuelve a leer.
     const exp: Experimento = { formato: 1, creado: AHORA, muestra: c.experimento.muestra, origen: { tipo: 'suelto' }, pasos: [...c.experimento.pasos, r.registro] };
     expect(leerExperimento(serializarExperimento(exp), 'acetona.experimento.toml').pasos[3]).toEqual(r.registro);
+    // Los veredictos S4–S7 sólo los admite un paso solvent_order, y un solvent_order sólo admite ésos.
+    const conS1: Experimento = { ...exp, pasos: [...exp.pasos.slice(0, 3), { ...r.registro, veredictos: [{ ...r.registro.veredictos[0], regla: 'S1' }] }] };
+    expect(() => leerExperimento(serializarExperimento(conS1), 'x.experimento.toml')).toThrow(/pasos\[4\]\.veredictos\[1\]\.regla/);
+    const solvConS4: Experimento = { ...exp, pasos: [{ ...exp.pasos[0], veredictos: [{ ...r.registro.veredictos[0] }] }] };
+    expect(() => leerExperimento(serializarExperimento(solvConS4), 'x.experimento.toml')).toThrow(/pasos\[1\]\.veredictos\[1\]\.regla/);
   });
 
   test('sin referencia empaquetada (el archivo está vacío en esta tarea): S6 bloquea, sin archivo ni número', async () => {
@@ -635,8 +731,21 @@ describe('ejecutarPaso(solvent_order)', () => {
     const c = campanaDe([{ salida: METANOL(3.25) }, { salida: ETANOL(-1) }]);
     const files = c.files.map((f) => (f.name === 'acetona_solv_2.json' ? archivoWs(f.id, f.name, 'solvation', serializarSalidaSolvatacion(ETANOL(-3))) : f));
     const e = await ejecutarPaso('solvent_order', c.muestra, { tipo: 'pasos', numeros: [1, 2] }, { files, experimento: c.experimento, ahora: AHORA }).catch((x: unknown) => x);
-    expect(e).toBeInstanceOf(OrdenamientoImposible);
-    expect((e as Error).message).toMatch(/salida_alterada|cambió|huella/);
+    expect(e).toBeInstanceOf(PasoBloqueado);
+    expect((e as PasoBloqueado).causa).toBeInstanceOf(OrdenamientoImposible);
+    expect((e as PasoBloqueado).registro.estado).toBe('bloqueado');
+    expect((e as Error).message).toContain('salida_alterada');
+  });
+
+  test('salidas cuyo soluto no es la muestra del experimento: S4 bloquea nombrando el paso, sin archivo', async () => {
+    referencia.actual = REF;
+    const c = campanaDe([{ salida: METANOL(3.25) }, { salida: ETANOL(-1) }]);
+    const otra = archivoWs('f_otra_m', 'acetona.smi', 'smiles', 'CC(C)=O\tacetona (otra)\n');
+    const experimento = { ...c.experimento, muestra: { nombre: otra.name, sha256: otra.sha256, tipo: 'smiles' as const } };
+    const e = await ejecutarPaso('solvent_order', otra, { tipo: 'pasos', numeros: [1, 2] }, { files: [...c.files, otra], experimento, ahora: AHORA }).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(PasoBloqueado);
+    expect((e as PasoBloqueado).causa).toMatchObject({ regla: 'S4', paso: 1, campo: 'soluto' });
+    expect((e as PasoBloqueado).registro.salida).toBeUndefined();
   });
 
   test('sin experimento, con otra entrada o con parámetros: error con nombre, sin resultado', async () => {
@@ -656,7 +765,8 @@ describe('ejecutarPaso(solvent_order)', () => {
 describe('el auditor lee un ordenamiento con su lector estricto, no sólo por tener un bloque del harness', () => {
   async function valido(): Promise<Record<string, unknown>> {
     referencia.actual = REF;
-    const r = await ordenarPorEjecutor([{ salida: METANOL(3.25) }, { salida: ETANOL(-1) }], [1, 2]).r;
+    // Filas: etanol (paso 2, −1,5), metanol (paso 1, 2,75), agua (paso 3, 10,25).
+    const r = await ordenarPorEjecutor([{ salida: METANOL(3.25) }, { salida: ETANOL(-1) }, { salida: AGUA(10.75) }], [1, 2, 3]).r;
     return JSON.parse(bytesToText(r.archivo.bytes));
   }
   const auditar = (o: unknown) => auditFileContent('o.json', 'solvent_order', textToBytes(JSON.stringify(o, null, 2) + '\n'));
@@ -679,6 +789,15 @@ describe('el auditor lee un ordenamiento con su lector estricto, no sólo por te
     ['validación sin Spearman', (o: any) => { delete o.validacion[0].spearman; }, /spearman/],
     ['veredictos que no son S4–S7', (o: any) => { o.harness.veredictos = o.harness.veredictos.slice(0, 2); }, /S4, S5, S6, S7/],
     ['clave desconocida', (o: any) => { o.nota = 'x'; }, /nota/],
+    ['una fila borrada que sigue en entradas', (o: any) => { o.ordenamiento.pop(); }, /«entradas\[3\]»/],
+    ['un paso que es fila y también está sin resultado', (o: any) => { o.sinResultado.push({ solvente: 'agua', smiles: 'O', paso: 3, motivo: 'cancelado', detalle: 'x' }); }, /«sinResultado\[1\]\.paso»/],
+    ['un paso que es fila y también repetido descartado', (o: any) => { o.repetidos.push({ solvente: 'etanol', smiles: 'CCO', pasoUsado: 2, pasosDescartados: [{ paso: 1, rt_ln_gamma: 2.75 }] }); }, /«entradas\[1\]»/],
+    ['una validación con otro motor que el del archivo', (o: any) => { o.validacion[0].motores[1].version = '0.0.1'; }, /«validacion\[1\]».*0\.0\.1/],
+    ['una validación con otra base', (o: any) => { o.validacion[1].configuracion.base = 'def2-tzvp'; }, /«validacion\[2\]».*def2-tzvp/],
+    ['una validación de un conjunto que no existe', (o: any) => { o.validacion[0].conjunto = 'otro-2020'; }, /«validacion\[1\]\.conjunto»/],
+    ['una validación con un Spearman que no es el de sus pares', (o: any) => { o.validacion[0].spearman = 0.9; }, /«validacion\[1\]\.spearman»/],
+    ['un empate con el paso mayor primero', (o: any) => { o.ordenamiento[1].rt_ln_gamma = -1.5; o.ordenamiento[1].puesto = 1; }, /«ordenamiento\[2\]\.paso»/],
+    ['otra definición de la correlación', (o: any) => { o.correlacion = 'Spearman de la solubilidad'; }, /correlacion/],
   ])('%s: rechaza con la clave', async (_caso, romper, clave) => {
     const o = await valido();
     expect(auditar(o).verdict).toBe('acepta');
@@ -771,6 +890,39 @@ numeros = [1, 2]
     const leido = leerArchivoOrdenamiento(bytesToText(orden.bytes), orden.name);
     expect(leido.ordenamiento.map((f) => [f.puesto, f.solvente, f.rt_ln_gamma, f.paso])).toEqual([[1, 'etanol', -1.5, 2], [2, 'metanol', 2.75, 1]]);
     expect(exp.pasos[2].salida?.sha256).toBe(sha(orden.bytes));
+  });
+
+  // El mismo solvente dos veces: un solo resultado que sirve (el del paso 2; el 1 es su repetido).
+  const METODO_REPETIDO = METODO.replace('nombre = "etanol"\nsmiles = "CCO"', 'nombre = "metanol"\nsmiles = "CO"');
+
+  test('menos de dos solventes en un método: el ordenamiento queda bloqueado (S4) y los solvation y sus salidas se conservan', async () => {
+    referencia.actual = REF;
+    motor.falso = porSolvente;
+    expect(METODO_REPETIDO).not.toContain('"CCO"');
+    const c = camp();
+    const metodo = archivoWs('f_m2', 'repetido.metodo.toml', 'method', METODO_REPETIDO);
+    const r = await aplicarMetodo(metodo, c.files.find((f) => f.name === 'acetona.smi')!, { ...c, files: [...c.files, metodo] }, { ahora: AHORA });
+    const exp = leer(r.experimento);
+    expect(exp.pasos.map((p) => [p.herramienta, p.estado])).toEqual([['solvation', 'ok'], ['solvation', 'ok'], ['solvent_order', 'bloqueado']]);
+    const v = exp.pasos[2].veredictos;
+    expect(v.map((x) => [x.regla, x.estado])).toEqual([['S4', 'bloquea']]);
+    expect(v[0].motivo).toMatch(/dos solventes/);
+    expect(v[0].motivo).toContain('hay 1');
+    expect(exp.pasos[2].salida).toBeUndefined();
+    expect(r.detenidoEn).toBe(3);
+    const salidas = r.campana.files.filter((f) => f.kind === 'solvation');
+    expect(salidas.map((f) => f.name)).toEqual(['acetona_solv_metanol_m1.json', 'acetona_solv_metanol_m1.json']);
+    expect(salidas.map((f) => f.sha256)).toEqual([exp.pasos[0].salida!.sha256, exp.pasos[1].salida!.sha256]);
+    expect(r.campana.files.some((f) => f.kind === 'solvent_order')).toBe(false);
+
+    // «Repetir» ese experimento: lo mismo, y tampoco se pierde nada.
+    const rep = await repetirExperimento(r.experimento, r.campana, { ahora: AHORA });
+    const expRep = leer(rep.experimento);
+    expect(expRep.pasos.map((p) => [p.herramienta, p.estado])).toEqual([['solvation', 'ok'], ['solvation', 'ok'], ['solvent_order', 'bloqueado']]);
+    expect(expRep.pasos[2].veredictos.map((x) => [x.regla, x.estado])).toEqual([['S4', 'bloquea']]);
+    expect(rep.campana.files.filter((f) => f.kind === 'solvation')).toHaveLength(4);
+    expect(rep.campana.files.some((f) => f.kind === 'solvent_order')).toBe(false);
+    expect(rep.detenidoEn).toBe(3);
   });
 
   test('sin referencia empaquetada: los solvation quedan ok y el ordenamiento bloqueado por S6, sin archivo', async () => {

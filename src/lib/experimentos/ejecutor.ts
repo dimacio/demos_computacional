@@ -20,7 +20,7 @@ import { DEFINICION_RT_LN_GAMMA, GEOMETRIA_GENERADA_DESDE, NOTA_ANILLOS, seriali
 import { smilesCanonico } from '../solvatacion/referencia';
 import { CRITERIO_ORDENAMIENTO, serializarArchivoOrdenamiento } from '../solvatacion/archivoOrdenamiento';
 import { armarOrdenamiento, buscarSalidas } from '../solvatacion/ordenamiento';
-import { resultadosDeReferencia } from '../solvatacion/referenciaCalculada';
+import { DEFINICION_CORRELACION, resultadosDeReferencia } from '../solvatacion/referenciaCalculada';
 import type { ArchivoRef, EntradaPaso, Experimento, IdHerramienta, PasoRegistrado, SolventeRegistrado } from './formato';
 
 // Corre UN paso (una herramienta sobre un archivo) por las funciones gobernadas
@@ -410,6 +410,7 @@ async function ejecutarOrdenamiento(entrada: WorkspaceFile, entradaPaso: Entrada
       criterio: CRITERIO_ORDENAMIENTO,
       unidad: 'kJ/mol',
       definicion: DEFINICION_RT_LN_GAMMA,
+      correlacion: DEFINICION_CORRELACION,
       soluto: o.soluto,
       temperaturaK: o.temperaturaK,
       configuracion: o.configuracion,

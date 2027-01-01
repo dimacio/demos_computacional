@@ -8,12 +8,14 @@
  *   (otra huella que la registrada) o no se puede leer con el lector estricto,
  *   va a «sin resultado» con su motivo y no aporta ningún número.
  * - S4: todos los pasos con resultado tienen el mismo soluto (huella de su
- *   archivo), temperatura, configuración, semilla, tope de iteraciones y motores;
+ *   archivo, que es la muestra del experimento), temperatura, configuración, semilla, tope de iteraciones y motores;
  *   y en cada paso el registro y su salida dicen lo mismo. Si no, se niega
  *   nombrando el paso y el campo.
  * - Repetidos: el mismo solvente (por SMILES canónico) con más de un resultado:
  *   entra el de número de paso mayor; los demás se listan con su valor.
- * - Menos de dos solventes con resultado: error con nombre.
+ * - Menos de dos solventes con resultado: S4 se niega (`OrdenamientoImposible`),
+ *   diciendo cuántos sirven y por qué no sirven los demás. Como todo rechazo de
+ *   regla, en una cadena el paso queda bloqueado y lo anterior se conserva.
  * - S6: el caso de referencia está calculado, para cada conjunto experimental,
  *   con los mismos motores (nombre y versión), configuración y parámetros que
  *   los pasos, y esos motores son los instalados. Si no, se niega diciendo qué se
@@ -31,7 +33,7 @@ import { InterlockError, veredicto } from '../interlocks';
 import { computeSha256 } from '../provenance';
 import type { EntradaOrdenamiento, FilaOrdenamiento, Repetido, SinResultado } from './archivoOrdenamiento';
 import { CONJUNTOS, SOLVENTES_DE_LISTA, smilesCanonico } from './referencia';
-import { ARCHIVO_RESULTADO_CALCULADO, huellaDeCalculo, type ResultadoDeReferencia } from './referenciaCalculada';
+import { ARCHIVO_RESULTADO_CALCULADO, DEFINICION_CORRELACION, huellaDeCalculo, type ResultadoDeReferencia } from './referenciaCalculada';
 import { leerSalidaSolvatacion, type ConfiguracionRegistrada, type SalidaSolvatacion } from './salida';
 
 export type { ResultadoDeReferencia };
@@ -48,10 +50,10 @@ export class OrdenamientoRechazado extends InterlockError {
   }
 }
 
-/** No hay qué ordenar (menos de dos solventes con resultado). No es una regla: falta el material. */
-export class OrdenamientoImposible extends Error {
-  constructor(mensaje: string) {
-    super(mensaje);
+/** S4: no hay qué comparar (menos de dos solventes con resultado). */
+export class OrdenamientoImposible extends OrdenamientoRechazado {
+  constructor(v: VeredictoInterlock) {
+    super(v);
     this.name = 'OrdenamientoImposible';
   }
 }
@@ -186,14 +188,14 @@ function textoDominio(validacion: readonly ResultadoDeReferencia[]): string {
   return (
     `Dominio validado: ${CONJUNTOS.length} solutos neutros, ${solutos}. ` +
     `Elementos del soluto: ${ELEMENTOS_VALIDADOS.join(', ')}; solventes: los de esas tablas; un confórmero por molécula (MMFF94). ` +
-    `Orden calculado frente al experimental, con este motor y esta configuración: ${medido}. ` +
+    `Orden calculado frente al experimental, con este motor y esta configuración (${DEFINICION_CORRELACION}): ${medido}. ` +
     `El orden es relativo entre solventes, para este soluto y esta temperatura; ${CONJUNTOS.length} solutos no son una validación general.`
   );
 }
 
 /** Arma el ordenamiento o se niega (S4, S6: `OrdenamientoRechazado`; menos de dos resultados: `OrdenamientoImposible`). */
 export function armarOrdenamiento(o: {
-  experimento: Pick<Experimento, 'pasos'>;
+  experimento: Pick<Experimento, 'muestra' | 'pasos'>;
   pasos: number[];
   salidas: Map<number, SalidaDePaso>;
   referencia: readonly ResultadoDeReferencia[];
@@ -220,8 +222,12 @@ export function armarOrdenamiento(o: {
   for (const n of o.pasos) {
     const paso = o.experimento.pasos[n - 1];
     const solvente = { solvente: paso.solvente?.nombre ?? '(sin solvente)', smiles: paso.solvente?.smiles ?? '', paso: n };
-    if (paso.estado !== 'ok' || !paso.salida) {
-      sinResultado.push({ ...solvente, motivo: paso.estado === 'ok' ? 'salida_ausente' : paso.estado, detalle: `el paso está en estado ${paso.estado}: no dejó ningún número` });
+    if (paso.estado !== 'ok') {
+      sinResultado.push({ ...solvente, motivo: paso.estado, detalle: `el paso está en estado ${paso.estado}: no dejó ningún número` });
+      continue;
+    }
+    if (!paso.salida) {
+      sinResultado.push({ ...solvente, motivo: 'salida_ausente', detalle: 'el paso está en estado ok pero no registra su archivo de salida: no hay de dónde leer su número' });
       continue;
     }
     const registrada = paso.salida;
@@ -277,6 +283,17 @@ export function armarOrdenamiento(o: {
     }
   }
 
+  // S4: el soluto de cada paso es la muestra del experimento.
+  for (const c of conResultado) {
+    if (c.s.soluto.archivo.sha256 !== o.experimento.muestra.sha256) {
+      rechazar(
+        'S4',
+        `S4: el soluto del paso ${c.n} (${textoArchivo(c.s.soluto.archivo)}) no es la muestra del experimento (${textoArchivo(o.experimento.muestra)}). No se ordenó.`,
+        c.n,
+        'soluto'
+      );
+    }
+  }
   // Repetidos: por SMILES canónico del solvente; entra el de número de paso mayor.
   const porSolvente = new Map<string, ConResultado[]>();
   for (const c of conResultado) {
@@ -296,8 +313,13 @@ export function armarOrdenamiento(o: {
   if (usados.length < 2) {
     const con = usados.map((c) => `«${c.s.solvente.nombre}» (paso ${c.n})`).join(', ') || 'ninguno';
     const sin = sinResultado.map((s) => `paso ${s.paso} «${s.solvente}» (${s.motivo}: ${s.detalle})`).join('; ');
+    const rep = repetidos.map((r) => `pasos ${r.pasosDescartados.map((d) => d.paso).join(', ')} repiten «${r.solvente}» del paso ${r.pasoUsado}`).join('; ');
     throw new OrdenamientoImposible(
-      `No se puede ordenar: hacen falta al menos dos solventes con resultado y hay ${usados.length} (${con}).${sin ? ` Sin resultado: ${sin}.` : ''}`
+      v(
+        'S4',
+        'bloquea',
+        `S4: un ordenamiento compara al menos dos solventes distintos con resultado y hay ${usados.length} (${con}).${rep ? ` Repetidos: ${rep}.` : ''}${sin ? ` Sin resultado: ${sin}.` : ''} No se ordenó.`
+      )
     );
   }
 
@@ -362,7 +384,7 @@ export function armarOrdenamiento(o: {
   const veredictos = [
     v('S4', 'pasa', `S4: los pasos con resultado (${numeros}) tienen el mismo soluto, temperatura (${s0.temperatura_k} K), configuración, semilla, tope de iteraciones y motores.`),
     v('S5', 'pasa', `S5: ${conformeros}.`),
-    v('S6', 'pasa', `S6: los pasos corrieron con lo que se validó (${huellaCorre}); ${validacion.map((r) => `${r.conjunto}: Spearman ${r.spearman}, Kendall ${r.kendall}`).join('; ')}.`),
+    v('S6', 'pasa', `S6: los pasos corrieron con lo que se validó (${huellaCorre}); ${validacion.map((r) => `${r.conjunto}: Spearman ${r.spearman}, Kendall ${r.kendall} (n = ${r.n})`).join('; ')} (${DEFINICION_CORRELACION}).`),
     v('S7', 'pasa', fueraDeDominio.length > 0 ? `S7: ${fueraDeDominio.join(' ')}` : `S7: el soluto (${ELEMENTOS_VALIDADOS.join(', ')}) y los solventes están dentro del dominio validado.`),
   ];
 

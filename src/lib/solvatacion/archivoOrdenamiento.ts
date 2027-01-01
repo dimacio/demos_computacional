@@ -6,15 +6,16 @@
  * de origen, citados por paso y con la huella de cada salida (`entradas`).
  */
 import type { MotorRegistrado } from '../../engines/versiones';
-import { Lector, ErrorDeFormato, type ArchivoRef } from '../experimentos/formato';
+import { Lector, ErrorDeFormato, REGLAS_DE_ORDENAMIENTO, type ArchivoRef } from '../experimentos/formato';
 import type { VeredictoInterlock } from '../harnessContenido';
-import { leerResultadoDeReferencia, type ResultadoDeReferencia } from './referenciaCalculada';
+import { DEFINICION_CORRELACION, huellaDeCalculo, leerResultadoDeReferencia, verificarContraConjunto, type ResultadoDeReferencia } from './referenciaCalculada';
 import { smilesCanonico } from './referencia';
 import { DEFINICION_RT_LN_GAMMA, type ConfiguracionRegistrada } from './salida';
 
-export const CRITERIO_ORDENAMIENTO = 'de menor a mayor rt_ln_gamma: menor valor, antes en el orden (orden relativo entre solventes para este soluto a esta temperatura)';
+export const CRITERIO_ORDENAMIENTO =
+  'de menor a mayor rt_ln_gamma: menor valor, antes en el orden; los iguales comparten el puesto y, entre ellos, van por número de paso creciente (orden relativo entre solventes para este soluto a esta temperatura)';
 /** Las reglas que corren al ordenar, en este orden: son las únicas que lleva el bloque del harness del archivo. */
-export const REGLAS_DEL_ORDENAMIENTO = ['S4', 'S5', 'S6', 'S7'] as const;
+export const REGLAS_DEL_ORDENAMIENTO = REGLAS_DE_ORDENAMIENTO;
 export const MOTIVOS_SIN_RESULTADO = ['cancelado', 'bloqueado', 'no_corrido', 'salida_ausente', 'salida_alterada', 'salida_ilegible'] as const;
 
 export interface FilaOrdenamiento {
@@ -50,6 +51,8 @@ export interface ArchivoOrdenamiento {
   criterio: typeof CRITERIO_ORDENAMIENTO;
   unidad: 'kJ/mol';
   definicion: typeof DEFINICION_RT_LN_GAMMA;
+  /** Qué miden Spearman y Kendall de `validacion`, y en qué sentido. */
+  correlacion: typeof DEFINICION_CORRELACION;
   soluto: ArchivoRef & { smiles: string };
   temperaturaK: number;
   configuracion: ConfiguracionRegistrada;
@@ -76,6 +79,7 @@ export function serializarArchivoOrdenamiento(a: ArchivoOrdenamiento): string {
     criterio: a.criterio,
     unidad: a.unidad,
     definicion: a.definicion,
+    correlacion: a.correlacion,
     soluto: a.soluto,
     temperaturaK: a.temperaturaK,
     configuracion: a.configuracion,
@@ -113,7 +117,7 @@ export function leerArchivoOrdenamiento(texto: string, nombre: string): ArchivoO
   }
   const L: Lector = new Lector(nombre);
   const o = L.tabla(crudo, '', [
-    'ordenamiento', 'criterio', 'unidad', 'definicion', 'soluto', 'temperaturaK', 'configuracion', 'metodo', 'motores', 'parametros', 'conformeros',
+    'ordenamiento', 'criterio', 'unidad', 'definicion', 'correlacion', 'soluto', 'temperaturaK', 'configuracion', 'metodo', 'motores', 'parametros', 'conformeros',
     'entradas', 'sinResultado', 'repetidos', 'validacion', 'dominio', 'harness',
   ]);
   const fijo = <T extends string>(k: string, valor: T): T => {
@@ -145,6 +149,7 @@ export function leerArchivoOrdenamiento(texto: string, nombre: string): ArchivoO
   const criterio = fijo('criterio', CRITERIO_ORDENAMIENTO);
   const unidad = fijo('unidad', 'kJ/mol');
   const definicion = fijo('definicion', DEFINICION_RT_LN_GAMMA);
+  const correlacion = fijo('correlacion', DEFINICION_CORRELACION);
 
   const so = L.tabla(o.soluto, 'soluto', ['nombre', 'sha256', 'smiles']);
   const solutoSha = L.cadena(so, 'sha256', 'soluto');
@@ -204,6 +209,9 @@ export function leerArchivoOrdenamiento(texto: string, nombre: string): ArchivoO
   filas.forEach((f, i) => {
     const r = `ordenamiento[${i + 1}]`;
     if (i > 0 && f.rt_ln_gamma < filas[i - 1].rt_ln_gamma) L.falla(`${r}.rt_ln_gamma`, 'un valor mayor o igual al de la fila anterior (las filas van en orden de rt_ln_gamma creciente)');
+    if (i > 0 && f.rt_ln_gamma === filas[i - 1].rt_ln_gamma && f.paso < filas[i - 1].paso) {
+      L.falla(`${r}.paso`, `un número de paso mayor que el de la fila anterior (${filas[i - 1].paso}): entre valores iguales, las filas van por número de paso creciente`);
+    }
     if (filas.findIndex((g) => g.smiles === f.smiles) !== i) L.falla(`${r}.smiles`, `un solvente que no se repita (${f.smiles} ya está)`);
     const puesto = 1 + filas.filter((g) => g.rt_ln_gamma < f.rt_ln_gamma).length;
     if (f.puesto !== puesto) L.falla(`${r}.puesto`, `el puesto que le toca por su valor en el orden (${puesto})`);
@@ -234,8 +242,37 @@ export function leerArchivoOrdenamiento(texto: string, nombre: string): ArchivoO
     return rep;
   });
 
-  const validacion = L.lista(o.validacion, 'validacion').map((v, i) => leerResultadoDeReferencia(L, v, `validacion[${i + 1}]`));
+  // Cada paso con resultado aparece una sola vez: como fila, como repetido descartado o sin resultado.
+  const dondeEsta = new Map<number, string[]>();
+  const anotar = (n: number, donde: string) => dondeEsta.set(n, [...(dondeEsta.get(n) ?? []), donde]);
+  filas.forEach((f, i) => anotar(f.paso, `ordenamiento[${i + 1}]`));
+  repetidos.forEach((x, i) => {
+    x.pasosDescartados.forEach((d, j) => anotar(d.paso, `repetidos[${i + 1}].pasosDescartados[${j + 1}]`));
+    if (!filas.some((f) => f.paso === x.pasoUsado)) L.falla(`repetidos[${i + 1}].pasoUsado`, `el paso de una fila del ordenamiento (el ${x.pasoUsado} no lo es)`);
+  });
+  sinResultado.forEach((x, i) => {
+    if (dondeEsta.has(x.paso)) L.falla(`sinResultado[${i + 1}].paso`, `un paso que no aporte ninguna fila ni repetido (el paso ${x.paso} está en ${dondeEsta.get(x.paso)!.join(', ')})`);
+    anotar(x.paso, `sinResultado[${i + 1}]`);
+  });
+  entradas.forEach((e, i) => {
+    const lugares = dondeEsta.get(e.paso) ?? [];
+    if (lugares.length !== 1) {
+      L.falla(`entradas[${i + 1}]`, `un paso que figure exactamente una vez como fila, repetido descartado o sin resultado (el paso ${e.paso} figura ${lugares.length === 0 ? 'en ningún lado' : `en ${lugares.join(', ')}`})`);
+    }
+  });
+
+  const huella = huellaDeCalculo({ motores, configuracion, parametros });
+  const validacion = L.lista(o.validacion, 'validacion').map((v, i) => {
+    const ruta = `validacion[${i + 1}]`;
+    const r = leerResultadoDeReferencia(L, v, ruta);
+    verificarContraConjunto(L, r, ruta);
+    if (huellaDeCalculo(r) !== huella) L.falla(ruta, `un resultado calculado con el motor, la configuración y los parámetros de este archivo (${huella}; el resultado es de ${huellaDeCalculo(r)})`);
+    return r;
+  });
   if (validacion.length === 0) L.falla('validacion', 'al menos un resultado del caso de referencia (S6: sin lo validado no hay ordenamiento)');
+  validacion.forEach((r, i) => {
+    if (validacion.findIndex((x) => x.conjunto === r.conjunto) !== i) L.falla(`validacion[${i + 1}].conjunto`, `un conjunto que no se repita (${r.conjunto} ya está)`);
+  });
 
   const d = L.tabla(o.dominio, 'dominio', ['texto', 'fueraDeDominio']);
   const dominio = {
@@ -250,7 +287,7 @@ export function leerArchivoOrdenamiento(texto: string, nombre: string): ArchivoO
   const cr = L.tabla(h.criterios, 'harness.criterios', ['archivo', 'sha256']);
   const criteriosSha = L.cadena(cr, 'sha256', 'harness.criterios');
   if (!HEX64.test(criteriosSha)) L.falla('harness.criterios.sha256', 'un SHA-256 de 64 caracteres hexadecimales en minúscula');
-  const veredictos = L.lista(h.veredictos, 'harness.veredictos').map((v, i) => L.veredicto(v, `harness.veredictos[${i + 1}]`));
+  const veredictos = L.lista(h.veredictos, 'harness.veredictos').map((v, i) => L.veredicto(v, `harness.veredictos[${i + 1}]`, REGLAS_DEL_ORDENAMIENTO));
   const reglas = veredictos.map((v) => `${v.regla} ${v.estado}`).join(', ');
   if (reglas !== REGLAS_DEL_ORDENAMIENTO.map((r) => `${r} pasa`).join(', ')) {
     L.falla('harness.veredictos', `los veredictos de las reglas que corren al ordenar: ${REGLAS_DEL_ORDENAMIENTO.join(', ')}, en ese orden y en estado pasa (llegó: ${reglas || 'ninguno'})`);
@@ -261,6 +298,7 @@ export function leerArchivoOrdenamiento(texto: string, nombre: string): ArchivoO
     criterio,
     unidad,
     definicion,
+    correlacion,
     soluto,
     temperaturaK,
     configuracion,
