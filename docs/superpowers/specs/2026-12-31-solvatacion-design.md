@@ -1,6 +1,6 @@
 # Solvatación dentro de la app: ordenar solventes para un soluto
 
-Fecha: 31-dic-2026. Issues: #18 (sondeos y mediciones), #6 (experimentos). Estado: **pendiente de aprobación del dueño**.
+Fecha: 31-dic-2026. Issues: #18 (sondeos y mediciones), #6 (experimentos). Estado: **aprobado por el dueño** (Dimas, 31-dic-2026 21:12, «si», a «¿Aprobás el diseño así?», con el cambio de S6 incluido; antes preguntó si correría un experimento de dos horas cada vez que arranca y se le respondió que no: el caso de referencia viene calculado).
 
 Decisiones del dueño (Dimas, 31-dic-2026, chat) que este diseño toma como dadas:
 
