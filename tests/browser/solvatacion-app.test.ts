@@ -8,14 +8,20 @@ import { DEFAULT_CRITERIA_TOML, createCriteriaTomlFile } from '../../src/lib/cri
 import { registerOclResources } from '../../src/engines/ocl3d';
 import { leerExperimento } from '../../src/lib/experimentos/formato';
 import { leerSalidaSolvatacion } from '../../src/lib/solvatacion/salida';
+import { leerArchivoOrdenamiento } from '../../src/lib/solvatacion/archivoOrdenamiento';
+import { DEFINICION_CORRELACION, leerResultadosCalculados } from '../../src/lib/solvatacion/referenciaCalculada';
+import resultadoCalculado from '../../src/data/referencia-calculada/resultado-calculado.json';
 import { borrarTodasLasCampanas, loadAllCampaigns, saveCampaign } from '../../src/lib/storage';
 import App from '../../src/App';
 
 // Con la app entera montada, el IndexedDB real y el motor real (worker de
 // openCOSMO-RS en Chromium): etanol como soluto a 303.15 K en dos solventes de la
 // lista (etanol y metanol) → dos salidas y un experimento con dos pasos
-// solvation; «Ordenar» se niega por S6 porque la app todavía no trae el caso de
-// referencia calculado (el caso que ordena se prueba cuando lo traiga).
+// solvation; «Ordenar» arma el ordenamiento (S6 pasa: la app trae el caso de
+// referencia calculado con el mismo motor y la misma configuración), lo abre en el
+// inspector con la validación de los dos conjuntos leída del archivo y la
+// definición de la correlación. La negativa de S6 se prueba en los tests de nodo
+// (solvatacion-ordenamiento y solvatacion-cola), con un resultado vacío explícito.
 //
 // Esperados escritos a mano: los nombres de archivo; el SMILES canónico de
 // OpenChemLib de etanol «CCO» y de metanol «CO»; etanol en etanol es el mismo
@@ -63,7 +69,7 @@ afterEach(async () => {
 });
 
 test(
-  'etanol a 303.15 K en etanol y metanol: dos salidas, dos pasos solvation; «Ordenar» se niega por S6 y lo dice',
+  'etanol a 303.15 K en etanol y metanol: dos salidas, dos pasos solvation; «Ordenar» arma el ordenamiento con la validación de los dos conjuntos',
   async () => {
     const etanol = await smiles('f_etanol', 'etanol.smi', 'CCO\tetanol\n');
     await saveCampaign({
@@ -127,18 +133,34 @@ test(
     }
 
     await userEvent.click(page.getByRole('button', { name: 'Ordenar' }));
-    await expect.element(page.getByText(/S6: no hay ningún resultado del caso de referencia calculado/).first()).toBeVisible();
     await vi.waitFor(async () => {
       c = await guardada();
+      expect(c.files.filter((x) => x.kind === 'solvent_order').map((x) => x.name)).toEqual(['etanol_ordenamiento.json']);
       const f = c.files.find((x) => x.kind === 'experiment')!;
       expect(leerExperimento(new TextDecoder().decode(f.bytes), f.name).pasos).toHaveLength(3);
     });
     const f = c.files.find((x) => x.kind === 'experiment')!;
     const p3 = leerExperimento(new TextDecoder().decode(f.bytes), f.name).pasos[2];
-    expect([p3.herramienta, p3.estado]).toEqual(['solvent_order', 'bloqueado']);
+    expect([p3.herramienta, p3.estado]).toEqual(['solvent_order', 'ok']);
     expect(p3.entrada).toEqual({ tipo: 'pasos', numeros: [1, 2] });
-    expect(p3.veredictos.map((v) => [v.regla, v.estado])).toEqual([['S6', 'bloquea']]);
-    expect(c.files.some((x) => x.kind === 'solvent_order')).toBe(false);
+    expect(p3.veredictos.map((v) => [v.regla, v.estado])).toEqual([['S4', 'pasa'], ['S5', 'pasa'], ['S6', 'pasa'], ['S7', 'pasa']]);
+    const archivoOrden = c.files.find((x) => x.kind === 'solvent_order')!;
+    expect(p3.salida?.sha256).toBe(await sha256(archivoOrden.bytes));
+    const orden = leerArchivoOrdenamiento(new TextDecoder().decode(archivoOrden.bytes), archivoOrden.name);
+    expect(orden.ordenamiento.map((x) => x.smiles).sort()).toEqual(['CCO', 'CO']);
+    expect(orden.ordenamiento.map((x) => x.paso).sort()).toEqual([1, 2]);
+    expect(orden.temperaturaK).toBe(303.15);
+    // La validación del archivo es el caso de referencia que trae la app, los dos conjuntos.
+    expect(orden.validacion).toEqual(leerResultadosCalculados(resultadoCalculado, 'resultado-calculado.json'));
+    expect(orden.validacion.map((r) => r.conjunto)).toEqual(['paracetamol-granberg1999', 'antraceno-acree2013']);
+    expect(orden.correlacion).toBe(DEFINICION_CORRELACION);
+
+    // El inspector abre el ordenamiento: la validación de cada conjunto, leída del archivo, y la definición.
+    await expect.element(page.getByText('Validación del método (S6): caso de referencia calculado con este motor y esta configuración')).toBeVisible();
+    for (const r of orden.validacion) {
+      await expect.element(page.getByText(new RegExp(`Spearman ${r.spearman} · Kendall ${r.kendall} · n = ${r.n}`))).toBeVisible();
+    }
+    await expect.element(page.getByText(DEFINICION_CORRELACION, { exact: true })).toBeVisible();
   },
   TIMEOUT_MS
 );

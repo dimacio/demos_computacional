@@ -329,6 +329,10 @@ function VistaOrdenamiento({ texto, nombre }: { texto: string; nombre: string })
           {o.validacion.map((r) => (
             <li key={r.conjunto}>
               <span className="font-mono">{r.conjunto}</span> ({r.temperaturaK} K): Spearman {r.spearman} · Kendall {r.kendall} · n = {r.n}
+              {' · '}
+              {r.conversion
+                ? `contra la fracción molar derivada de los valores publicados (${r.valorPublicado.unidad}): ${r.conversion.formula}; masas molares de ${r.conversion.masasMolaresCon.nombre} ${r.conversion.masasMolaresCon.version}`
+                : 'contra la fracción molar publicada, sin conversión'}
               {r.peoresCasos.length > 0 && (
                 <> · peores casos: {r.peoresCasos.map((p) => `${p.solvente} (${p.smiles}) experimental ${p.puestoExperimental} → calculado ${p.puestoCalculado}`).join('; ')}</>
               )}

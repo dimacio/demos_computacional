@@ -1,1 +1,571 @@
-{ "conjuntos": [] }
+{
+  "conjuntos": [
+    {
+      "conjunto": "paracetamol-granberg1999",
+      "motores": [
+        {
+          "nombre": "openchemlib",
+          "version": "9.26.0"
+        },
+        {
+          "nombre": "@peterspackman/occjs",
+          "version": "0.9.7"
+        }
+      ],
+      "configuracion": {
+        "metodo": "b3lyp",
+        "base": "def2-svp",
+        "puntos_angulares": 590,
+        "radio_sonda": 0,
+        "volumen_liquido": 0
+      },
+      "parametros": {
+        "semilla": 42,
+        "max_iteraciones": 4000
+      },
+      "temperaturaK": 303.15,
+      "valorPublicado": {
+        "magnitud": "g_por_kg_solvente",
+        "unidad": "g de paracetamol por kg de solvente"
+      },
+      "magnitudDeValidacion": "fraccion_molar",
+      "conversion": {
+        "formula": "x₁ = (m/M₁) / (m/M₁ + 1000/M₂), con m = g de soluto por kg de solvente (el valor publicado), M₁ = masa molar del soluto y M₂ = masa molar del solvente, en g/mol, calculadas por OpenChemLib (relativeWeight de la fórmula molecular) desde el SMILES del conjunto",
+        "masasMolaresCon": {
+          "nombre": "openchemlib",
+          "version": "9.26.0"
+        }
+      },
+      "n": 26,
+      "spearman": 0.849,
+      "kendall": 0.717,
+      "peoresCasos": [
+        {
+          "solvente": "1,4-dioxane",
+          "smiles": "C1OCCOC1",
+          "puestoExperimental": 19,
+          "puestoCalculado": 5
+        },
+        {
+          "solvente": "1-hexanol",
+          "smiles": "CCCCCCO",
+          "puestoExperimental": 13,
+          "puestoCalculado": 19
+        },
+        {
+          "solvente": "2-butanone",
+          "smiles": "CCC(C)=O",
+          "puestoExperimental": 14,
+          "puestoCalculado": 8
+        }
+      ],
+      "pares": [
+        {
+          "solvente": "water",
+          "smiles": "O",
+          "publicado": 17.39,
+          "valorDeValidacion": 0.0020681505134542448,
+          "masasMolares": {
+            "soluto": 151.16446,
+            "solvente": 18.01488
+          },
+          "rt_ln_gamma": 22.36672956212104
+        },
+        {
+          "solvente": "methanol",
+          "smiles": "CO",
+          "publicado": 371.61,
+          "valorDeValidacion": 0.07301728718981723,
+          "masasMolares": {
+            "soluto": 151.16446,
+            "solvente": 32.041760000000004
+          },
+          "rt_ln_gamma": 10.933185716625067
+        },
+        {
+          "solvente": "ethanol",
+          "smiles": "CCO",
+          "publicado": 232.75,
+          "valorDeValidacion": 0.06623434989621013,
+          "masasMolares": {
+            "soluto": 151.16446,
+            "solvente": 46.06864
+          },
+          "rt_ln_gamma": 12.461862829813212
+        },
+        {
+          "solvente": "1,2-ethanediol",
+          "smiles": "OCCO",
+          "publicado": 144.3,
+          "valorDeValidacion": 0.05593501473897883,
+          "masasMolares": {
+            "soluto": 151.16446,
+            "solvente": 62.06764
+          },
+          "rt_ln_gamma": 11.750145556474852
+        },
+        {
+          "solvente": "1-propanol",
+          "smiles": "CCCO",
+          "publicado": 132.77,
+          "valorDeValidacion": 0.0501364498230408,
+          "masasMolares": {
+            "soluto": 151.16446,
+            "solvente": 60.09552
+          },
+          "rt_ln_gamma": 12.88495634228861
+        },
+        {
+          "solvente": "2-propanol",
+          "smiles": "CC(C)O",
+          "publicado": 135.01,
+          "valorDeValidacion": 0.050939228196111665,
+          "masasMolares": {
+            "soluto": 151.16446,
+            "solvente": 60.09552
+          },
+          "rt_ln_gamma": 12.859032738559241
+        },
+        {
+          "solvente": "1-butanol",
+          "smiles": "CCCCO",
+          "publicado": 93.64,
+          "valorDeValidacion": 0.04389999795433525,
+          "masasMolares": {
+            "soluto": 151.16446,
+            "solvente": 74.1224
+          },
+          "rt_ln_gamma": 14.030598167705655
+        },
+        {
+          "solvente": "1-pentanol",
+          "smiles": "CCCCCO",
+          "publicado": 67.82,
+          "valorDeValidacion": 0.038043653884189496,
+          "masasMolares": {
+            "soluto": 151.16446,
+            "solvente": 88.14927999999999
+          },
+          "rt_ln_gamma": 14.679501484247032
+        },
+        {
+          "solvente": "1-hexanol",
+          "smiles": "CCCCCCO",
+          "publicado": 49.71,
+          "valorDeValidacion": 0.0325080560970857,
+          "masasMolares": {
+            "soluto": 151.16446,
+            "solvente": 102.17616
+          },
+          "rt_ln_gamma": 15.308852578373164
+        },
+        {
+          "solvente": "1-heptanol",
+          "smiles": "CCCCCCCO",
+          "publicado": 37.43,
+          "valorDeValidacion": 0.02796842387988936,
+          "masasMolares": {
+            "soluto": 151.16446,
+            "solvente": 116.20303999999999
+          },
+          "rt_ln_gamma": 15.816422215201792
+        },
+        {
+          "solvente": "1-octanol",
+          "smiles": "CCCCCCCCO",
+          "publicado": 27.47,
+          "valorDeValidacion": 0.023118602392130594,
+          "masasMolares": {
+            "soluto": 151.16446,
+            "solvente": 130.22992
+          },
+          "rt_ln_gamma": 16.026694570665484
+        },
+        {
+          "solvente": "acetone",
+          "smiles": "CC(C)=O",
+          "publicado": 111.65,
+          "valorDeValidacion": 0.04113308473291561,
+          "masasMolares": {
+            "soluto": 151.16446,
+            "solvente": 58.079640000000005
+          },
+          "rt_ln_gamma": 9.631771769602372
+        },
+        {
+          "solvente": "2-butanone",
+          "smiles": "CCC(C)=O",
+          "publicado": 69.99,
+          "valorDeValidacion": 0.032307129613748695,
+          "masasMolares": {
+            "soluto": 151.16446,
+            "solvente": 72.10651999999999
+          },
+          "rt_ln_gamma": 11.594279261807017
+        },
+        {
+          "solvente": "4-methyl-2-pentanone",
+          "smiles": "CC(C)CC(C)=O",
+          "publicado": 17.81,
+          "valorDeValidacion": 0.011663120261371961,
+          "masasMolares": {
+            "soluto": 151.16446,
+            "solvente": 100.16028
+          },
+          "rt_ln_gamma": 14.298182970864469
+        },
+        {
+          "solvente": "tetrahydrofuran",
+          "smiles": "C1COCC1",
+          "publicado": 155.37,
+          "valorDeValidacion": 0.06899890471743855,
+          "masasMolares": {
+            "soluto": 151.16446,
+            "solvente": 72.10651999999999
+          },
+          "rt_ln_gamma": 5.642920554194596
+        },
+        {
+          "solvente": "1,4-dioxane",
+          "smiles": "C1OCCOC1",
+          "publicado": 17.08,
+          "valorDeValidacion": 0.009856875345014048,
+          "masasMolares": {
+            "soluto": 151.16446,
+            "solvente": 88.10552
+          },
+          "rt_ln_gamma": 7.417497996067263
+        },
+        {
+          "solvente": "ethyl acetate",
+          "smiles": "CCOC(C)=O",
+          "publicado": 10.73,
+          "valorDeValidacion": 0.006215063258849839,
+          "masasMolares": {
+            "soluto": 151.16446,
+            "solvente": 88.10552
+          },
+          "rt_ln_gamma": 14.992452292796361
+        },
+        {
+          "solvente": "acetonitrile",
+          "smiles": "CC#N",
+          "publicado": 32.83,
+          "valorDeValidacion": 0.008837088887299489,
+          "masasMolares": {
+            "soluto": 151.16446,
+            "solvente": 41.05282
+          },
+          "rt_ln_gamma": 14.984868811315035
+        },
+        {
+          "solvente": "diethylamine",
+          "smiles": "CCNCC",
+          "publicado": 1316.9,
+          "valorDeValidacion": 0.389185985307019,
+          "masasMolares": {
+            "soluto": 151.16446,
+            "solvente": 73.13834
+          },
+          "rt_ln_gamma": -2.965225556029648
+        },
+        {
+          "solvente": "N,N-dimethylformamide",
+          "smiles": "CN(C)C=O",
+          "publicado": 1012.02,
+          "valorDeValidacion": 0.3285686830778969,
+          "masasMolares": {
+            "soluto": 151.16446,
+            "solvente": 73.09458
+          },
+          "rt_ln_gamma": 4.273478598334831
+        },
+        {
+          "solvente": "dimethyl sulfoxide",
+          "smiles": "CS(C)=O",
+          "publicado": 1132.56,
+          "valorDeValidacion": 0.3692456522558611,
+          "masasMolares": {
+            "soluto": 151.16446,
+            "solvente": 78.13464
+          },
+          "rt_ln_gamma": -5.366993935591202
+        },
+        {
+          "solvente": "acetic acid",
+          "smiles": "CC(O)=O",
+          "publicado": 82.72,
+          "valorDeValidacion": 0.03181592143607368,
+          "masasMolares": {
+            "soluto": 151.16446,
+            "solvente": 60.05176
+          },
+          "rt_ln_gamma": 14.361920050501546
+        },
+        {
+          "solvente": "dichloromethane",
+          "smiles": "ClCCl",
+          "publicado": 0.32,
+          "valorDeValidacion": 0.00017976206796725165,
+          "masasMolares": {
+            "soluto": 151.16446,
+            "solvente": 84.93288000000001
+          },
+          "rt_ln_gamma": 26.526608793401415
+        },
+        {
+          "solvente": "chloroform",
+          "smiles": "ClC(Cl)Cl",
+          "publicado": 1.54,
+          "valorDeValidacion": 0.0012146950123462534,
+          "masasMolares": {
+            "soluto": 151.16446,
+            "solvente": 119.37794000000001
+          },
+          "rt_ln_gamma": 24.505464401482577
+        },
+        {
+          "solvente": "carbon tetrachloride",
+          "smiles": "ClC(Cl)(Cl)Cl",
+          "publicado": 0.89,
+          "valorDeValidacion": 0.0009048330283684326,
+          "masasMolares": {
+            "soluto": 151.16446,
+            "solvente": 153.823
+          },
+          "rt_ln_gamma": 36.674226798257784
+        },
+        {
+          "solvente": "toluene",
+          "smiles": "CC1=CC=CC=C1",
+          "publicado": 0.34,
+          "valorDeValidacion": 0.0002072000633129215,
+          "masasMolares": {
+            "soluto": 151.16446,
+            "solvente": 92.14052
+          },
+          "rt_ln_gamma": 30.75712312310616
+        }
+      ],
+      "generado": {
+        "fecha": "2027-01-01T07:36:52.167Z",
+        "commit": "c4db3e04a3ce4481ff9faea167bb377d789054f0",
+        "navegador": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/161.0.8219.4 Safari/537.36"
+      }
+    },
+    {
+      "conjunto": "antraceno-acree2013",
+      "motores": [
+        {
+          "nombre": "openchemlib",
+          "version": "9.26.0"
+        },
+        {
+          "nombre": "@peterspackman/occjs",
+          "version": "0.9.7"
+        }
+      ],
+      "configuracion": {
+        "metodo": "b3lyp",
+        "base": "def2-svp",
+        "puntos_angulares": 590,
+        "radio_sonda": 0,
+        "volumen_liquido": 0
+      },
+      "parametros": {
+        "semilla": 42,
+        "max_iteraciones": 4000
+      },
+      "temperaturaK": 298.15,
+      "valorPublicado": {
+        "magnitud": "fraccion_molar",
+        "unidad": "fracción molar del soluto (x1)"
+      },
+      "magnitudDeValidacion": "fraccion_molar",
+      "n": 22,
+      "spearman": 0.947,
+      "kendall": 0.844,
+      "peoresCasos": [
+        {
+          "solvente": "2-methoxy-2-methylpropane",
+          "smiles": "CC(C)(C)OC",
+          "puestoExperimental": 10,
+          "puestoCalculado": 4
+        },
+        {
+          "solvente": "2-methyl-2-propanol",
+          "smiles": "CC(C)(C)O",
+          "puestoExperimental": 19,
+          "puestoCalculado": 15
+        },
+        {
+          "solvente": "1,3-dimethylbenzene",
+          "smiles": "CC1=CC(C)=CC=C1",
+          "puestoExperimental": 6,
+          "puestoCalculado": 9
+        }
+      ],
+      "pares": [
+        {
+          "solvente": "1,2-dimethylbenzene",
+          "smiles": "CC1=CC=CC=C1C",
+          "publicado": 0.008458,
+          "valorDeValidacion": 0.008458,
+          "rt_ln_gamma": 11.802934093671304
+        },
+        {
+          "solvente": "1,2-ethanediol",
+          "smiles": "OCCO",
+          "publicado": 0.0000715,
+          "valorDeValidacion": 0.0000715,
+          "rt_ln_gamma": 19.772005697067005
+        },
+        {
+          "solvente": "1,3-dimethylbenzene",
+          "smiles": "CC1=CC(C)=CC=C1",
+          "publicado": 0.007956,
+          "valorDeValidacion": 0.007956,
+          "rt_ln_gamma": 12.001829239242861
+        },
+        {
+          "solvente": "1-hexanol",
+          "smiles": "CCCCCCO",
+          "publicado": 0.001483,
+          "valorDeValidacion": 0.001483,
+          "rt_ln_gamma": 14.824249726122824
+        },
+        {
+          "solvente": "1-pentanol",
+          "smiles": "CCCCCO",
+          "publicado": 0.001097,
+          "valorDeValidacion": 0.001097,
+          "rt_ln_gamma": 15.078472874973341
+        },
+        {
+          "solvente": "2,2,2-trifluoroethanol",
+          "smiles": "OCC(F)(F)F",
+          "publicado": 0.0000865,
+          "valorDeValidacion": 0.0000865,
+          "rt_ln_gamma": 16.353469104798013
+        },
+        {
+          "solvente": "2,2,4-trimethylpentane",
+          "smiles": "CC(C)CC(C)(C)C",
+          "publicado": 0.001187,
+          "valorDeValidacion": 0.001187,
+          "rt_ln_gamma": 13.6558470628223
+        },
+        {
+          "solvente": "2-ethoxyethanol",
+          "smiles": "CCOCCO",
+          "publicado": 0.002921,
+          "valorDeValidacion": 0.002921,
+          "rt_ln_gamma": 12.718615730378607
+        },
+        {
+          "solvente": "2-methoxy-2-methylpropane",
+          "smiles": "CC(C)(C)OC",
+          "publicado": 0.00305,
+          "valorDeValidacion": 0.00305,
+          "rt_ln_gamma": 11.640640011960036
+        },
+        {
+          "solvente": "2-methyl-2-propanol",
+          "smiles": "CC(C)(C)O",
+          "publicado": 0.00043,
+          "valorDeValidacion": 0.00043,
+          "rt_ln_gamma": 14.657163559922465
+        },
+        {
+          "solvente": "N,N-dimethylacetamide",
+          "smiles": "CC(N(C)C)=O",
+          "publicado": 0.01267,
+          "valorDeValidacion": 0.01267,
+          "rt_ln_gamma": 11.359007504271428
+        },
+        {
+          "solvente": "N,N-dimethylformamide",
+          "smiles": "CN(C)C=O",
+          "publicado": 0.007839,
+          "valorDeValidacion": 0.007839,
+          "rt_ln_gamma": 11.823280632288002
+        },
+        {
+          "solvente": "chlorobenzene",
+          "smiles": "ClC1=CC=CC=C1",
+          "publicado": 0.009962,
+          "valorDeValidacion": 0.009962,
+          "rt_ln_gamma": 11.692629117560577
+        },
+        {
+          "solvente": "decane",
+          "smiles": "CCCCCCCCCC",
+          "publicado": 0.002345,
+          "valorDeValidacion": 0.002345,
+          "rt_ln_gamma": 14.122393621502901
+        },
+        {
+          "solvente": "dichloromethane",
+          "smiles": "ClCCl",
+          "publicado": 0.009387,
+          "valorDeValidacion": 0.009387,
+          "rt_ln_gamma": 11.564741499574827
+        },
+        {
+          "solvente": "ethanenitrile",
+          "smiles": "CC#N",
+          "publicado": 0.00083,
+          "valorDeValidacion": 0.00083,
+          "rt_ln_gamma": 16.160753005103157
+        },
+        {
+          "solvente": "ethanol",
+          "smiles": "CCO",
+          "publicado": 0.00046,
+          "valorDeValidacion": 0.00046,
+          "rt_ln_gamma": 16.69106033799209
+        },
+        {
+          "solvente": "methanol",
+          "smiles": "CO",
+          "publicado": 0.000243,
+          "valorDeValidacion": 0.000243,
+          "rt_ln_gamma": 18.584144722220707
+        },
+        {
+          "solvente": "methyl ethanoate",
+          "smiles": "CC(OC)=O",
+          "publicado": 0.003639,
+          "valorDeValidacion": 0.003639,
+          "rt_ln_gamma": 12.281068297158752
+        },
+        {
+          "solvente": "nonane",
+          "smiles": "CCCCCCCCC",
+          "publicado": 0.002085,
+          "valorDeValidacion": 0.002085,
+          "rt_ln_gamma": 14.144484061012225
+        },
+        {
+          "solvente": "propyl ethanoate",
+          "smiles": "CCCOC(C)=O",
+          "publicado": 0.00588,
+          "valorDeValidacion": 0.00588,
+          "rt_ln_gamma": 11.87678117838896
+        },
+        {
+          "solvente": "trichloromethane",
+          "smiles": "ClC(Cl)Cl",
+          "publicado": 0.01084,
+          "valorDeValidacion": 0.01084,
+          "rt_ln_gamma": 11.435283437164307
+        }
+      ],
+      "generado": {
+        "fecha": "2027-01-01T12:43:47.204Z",
+        "commit": "c4db3e04a3ce4481ff9faea167bb377d789054f0",
+        "navegador": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/161.0.8219.4 Safari/537.36"
+      }
+    }
+  ]
+}

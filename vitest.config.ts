@@ -17,9 +17,9 @@ const navegador = {
 };
 const chromium = () => ({ enabled: true, headless: true, provider: playwright(), instances: [{ browser: 'chromium' as const }] });
 
-// Caso de referencia (Tarea 7): la corrida de horas y los tests que esperan su
-// resultado existen como proyectos SÓLO con REFERENCIA=1; `npm test` y
-// `npm run test:browser` no los recogen (tests/referencia/ queda fuera de `node`).
+// Caso de referencia (Tarea 7): la corrida de horas existe como proyecto SÓLO con
+// REFERENCIA=1; `npm test` y `npm run test:browser` no la recogen
+// (tests/referencia/ queda fuera de `node`).
 const proyectosDeReferencia =
   process.env.REFERENCIA === '1'
     ? [
@@ -30,13 +30,6 @@ const proyectosDeReferencia =
             include: ['tests/referencia/generar.browser.test.ts'],
             // Sin capturas de fallo: un par que no termina no deja archivos (el motivo va en su línea).
             browser: { ...chromium(), screenshotFailures: false, commands: { referenciaLeerAvance, referenciaAgregarPar, referenciaContexto } },
-          },
-        },
-        {
-          test: {
-            name: 'referencia-pendiente',
-            environment: 'node' as const,
-            include: ['tests/referencia/solvatacion-referencia-calculada.test.ts'],
           },
         },
       ]

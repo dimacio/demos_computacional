@@ -6,25 +6,46 @@
  * compara con los pasos que se ordenan y lo que todo ordenamiento muestra.
  *
  * Lector estricto: una clave desconocida, faltante o de tipo equivocado es
- * `ErrorDeFormato` con el archivo, la clave y lo esperado. El archivo va vacío
- * (`{ "conjuntos": [] }`) hasta que se genere con el motor de la app; vacío, S6
- * no deja ordenar.
+ * `ErrorDeFormato` con el archivo, la clave y lo esperado. El archivo lo arma
+ * `scripts/referencia-resumen.mts` a partir de la corrida guardada en
+ * docs/validacion/datos/ (ver docs/validacion/caso-de-referencia.md). Un archivo
+ * vacío (`{ "conjuntos": [] }`) se lee, y con él S6 no deja ordenar.
+ *
+ * Cada par lleva el valor publicado tal cual la tabla y el valor con que se
+ * correlaciona (la fracción molar, `valorDeValidacion` de referencia.ts); si se
+ * derivó de g/kg, también las masas molares, y el resultado lleva la fórmula y el
+ * OpenChemLib que las calculó. El lector recalcula todo eso y la estadística.
  */
+import { Molecule } from 'openchemlib';
 import type { MotorRegistrado } from '../../engines/versiones';
 import resultadoCalculado from '../../data/referencia-calculada/resultado-calculado.json';
 import { Lector } from '../experimentos/formato';
 import { kendallTauB, spearman } from './estadistica';
-import { CONJUNTOS, smilesCanonico } from './referencia';
+import {
+  CONJUNTOS,
+  FORMULA_FRACCION_MOLAR,
+  MAGNITUD_DE_VALIDACION,
+  MOTOR_DE_MASAS_MOLARES,
+  descripcionDeValidacion,
+  smilesCanonico,
+  valorDeValidacion,
+  type ConjuntoExperimental,
+} from './referencia';
 import type { ConfiguracionRegistrada } from './salida';
 
 export const ARCHIVO_RESULTADO_CALCULADO = 'src/data/referencia-calculada/resultado-calculado.json';
 
 /**
- * Qué se correlaciona y en qué sentido. Texto fijo: va junto a Spearman y Kendall
- * en el archivo de referencia, en el de ordenamiento y en los textos de S6 y S7.
+ * Qué se correlaciona y en qué sentido, con la magnitud experimental de cada
+ * conjunto (la fracción molar: publicada, o derivada de g/kg con la fórmula).
+ * Texto fijo (se arma una vez, de los conjuntos empaquetados): va junto a Spearman
+ * y Kendall en el archivo de referencia, en el de ordenamiento, en el inspector y
+ * en los textos de S6 y S7.
  */
 export const DEFINICION_CORRELACION =
-  'Spearman y Kendall tau-b entre el valor experimental del conjunto (mayor = más soluto disuelto) y −rt_ln_gamma (mayor = antes en el ordenamiento); puesto experimental 1 = mayor valor experimental, puesto calculado 1 = menor rt_ln_gamma; los iguales comparten el puesto';
+  'Spearman y Kendall tau-b entre la fracción molar experimental del soluto (mayor = más soluto disuelto) y −rt_ln_gamma (mayor = antes en el ordenamiento); ' +
+  `magnitud experimental de cada conjunto: ${CONJUNTOS.map((c) => `${c.soluto.nombre}: ${descripcionDeValidacion(c)}`).join('; ')}; ` +
+  'puesto experimental 1 = mayor fracción molar, puesto calculado 1 = menor rt_ln_gamma; los iguales comparten el puesto';
 /**
  * Spearman y Kendall se guardan redondeados a 3 decimales, como se publicaron
  * (issue #18), y el lector los recalcula de los pares y compara con igualdad
@@ -39,8 +60,12 @@ export interface ParDeReferencia {
   solvente: string;
   /** SMILES canónico de OpenChemLib. */
   smiles: string;
-  /** El valor de la tabla, en su unidad. */
-  experimental: number;
+  /** El valor de la tabla, tal como se publicó, en la unidad de `valorPublicado`. */
+  publicado: number;
+  /** La fracción molar con que se correlaciona (`valorDeValidacion` de referencia.ts): la publicada o la derivada. */
+  valorDeValidacion: number;
+  /** Sólo si la fracción molar se derivó de g/kg: las masas molares (g/mol) de soluto y solvente. */
+  masasMolares?: { soluto: number; solvente: number };
   /** residual + combinatorial (kJ/mol) calculado con el motor de la app. */
   rt_ln_gamma: number;
 }
@@ -52,6 +77,12 @@ export interface ResultadoDeReferencia {
   configuracion: ConfiguracionRegistrada;
   parametros: { semilla: number; max_iteraciones: number };
   temperaturaK: number;
+  /** Magnitud y unidad del valor publicado (las del conjunto). */
+  valorPublicado: { magnitud: ConjuntoExperimental['magnitud']; unidad: string };
+  /** Con qué magnitud experimental se correlaciona. */
+  magnitudDeValidacion: typeof MAGNITUD_DE_VALIDACION;
+  /** Sólo si se derivó la fracción molar: la fórmula y quién calculó las masas molares. */
+  conversion?: { formula: typeof FORMULA_FRACCION_MOLAR; masasMolaresCon: MotorRegistrado };
   /** Pares (solvente con valor experimental y calculado) que entraron a la correlación. */
   n: number;
   spearman: number;
@@ -67,12 +98,12 @@ const redondear = (x: number) => Number(x.toFixed(DECIMALES_CORRELACION));
 
 /** n, Spearman, Kendall tau-b (redondeados) y peores casos de unos pares, con `DEFINICION_CORRELACION`. */
 export function estadisticaDePares(pares: readonly ParDeReferencia[]): Pick<ResultadoDeReferencia, 'n' | 'spearman' | 'kendall' | 'peoresCasos'> {
-  const x = pares.map((p) => p.experimental);
+  const x = pares.map((p) => p.valorDeValidacion);
   const y = pares.map((p) => -p.rt_ln_gamma);
   const puestos = pares.map((p) => ({
     solvente: p.solvente,
     smiles: p.smiles,
-    puestoExperimental: 1 + pares.filter((q) => q.experimental > p.experimental).length,
+    puestoExperimental: 1 + pares.filter((q) => q.valorDeValidacion > p.valorDeValidacion).length,
     puestoCalculado: 1 + pares.filter((q) => q.rt_ln_gamma < p.rt_ln_gamma).length,
   }));
   const dif = (p: (typeof puestos)[number]) => Math.abs(p.puestoExperimental - p.puestoCalculado);
@@ -87,7 +118,12 @@ type Obj = Record<string, unknown>;
 
 /** Lee un resultado (estructura y rangos; no lo cruza con `CONJUNTOS`). Lo usa también el lector del archivo de ordenamiento. */
 export function leerResultadoDeReferencia(L: Lector, v: unknown, ruta: string): ResultadoDeReferencia {
-  const o = L.tabla(v, ruta, ['conjunto', 'motores', 'configuracion', 'parametros', 'temperaturaK', 'n', 'spearman', 'kendall', 'peoresCasos', 'pares', 'generado']);
+  const o = L.tabla(
+    v,
+    ruta,
+    ['conjunto', 'motores', 'configuracion', 'parametros', 'temperaturaK', 'valorPublicado', 'magnitudDeValidacion', 'n', 'spearman', 'kendall', 'peoresCasos', 'pares', 'generado'],
+    ['conversion'],
+  );
   const texto = (t: Obj, k: string, r: string) => {
     const s = L.cadena(t, k, r);
     if (s.trim() === '') L.falla(`${r}.${k}`, 'un texto que no esté vacío');
@@ -127,12 +163,40 @@ export function leerResultadoDeReferencia(L: Lector, v: unknown, ruta: string): 
     };
     return { solvente: texto(t, 'solvente', r), smiles: texto(t, 'smiles', r), puestoExperimental: puesto('puestoExperimental'), puestoCalculado: puesto('puestoCalculado') };
   });
+  const rv = `${ruta}.valorPublicado`;
+  const vp = L.tabla(o.valorPublicado, rv, ['magnitud', 'unidad']);
+  const valorPublicado = { magnitud: L.uno(vp, 'magnitud', rv, ['fraccion_molar', 'g_por_kg_solvente'] as const), unidad: texto(vp, 'unidad', rv) };
+  const magnitudDeValidacion = L.uno(o, 'magnitudDeValidacion', ruta, [MAGNITUD_DE_VALIDACION] as const);
+  let conversion: ResultadoDeReferencia['conversion'];
+  if ('conversion' in o) {
+    const rcv = `${ruta}.conversion`;
+    const cv = L.tabla(o.conversion, rcv, ['formula', 'masasMolaresCon']);
+    const formula = L.cadena(cv, 'formula', rcv);
+    if (formula !== FORMULA_FRACCION_MOLAR) L.falla(`${rcv}.formula`, `el texto «${FORMULA_FRACCION_MOLAR}»`);
+    const rm = `${rcv}.masasMolaresCon`;
+    const m = L.tabla(cv.masasMolaresCon, rm, ['nombre', 'version']);
+    conversion = { formula: FORMULA_FRACCION_MOLAR, masasMolaresCon: { nombre: texto(m, 'nombre', rm), version: texto(m, 'version', rm) } };
+  }
+  const positivoReal = (t: Obj, k: string, r: string, que: string) => {
+    const x = L.numero(t, k, r);
+    if (x <= 0) L.falla(`${r}.${k}`, `un número mayor que cero (${que})`);
+    return x;
+  };
   const pares = L.lista(o.pares, `${ruta}.pares`).map((x, i): ParDeReferencia => {
     const r = `${ruta}.pares[${i + 1}]`;
-    const t = L.tabla(x, r, ['solvente', 'smiles', 'experimental', 'rt_ln_gamma']);
-    const experimental = L.numero(t, 'experimental', r);
-    if (experimental <= 0) L.falla(`${r}.experimental`, 'un número mayor que cero (el valor de la tabla)');
-    return { solvente: texto(t, 'solvente', r), smiles: texto(t, 'smiles', r), experimental, rt_ln_gamma: L.numero(t, 'rt_ln_gamma', r) };
+    const t = L.tabla(x, r, ['solvente', 'smiles', 'publicado', 'valorDeValidacion', 'rt_ln_gamma'], ['masasMolares']);
+    const solvente = texto(t, 'solvente', r);
+    const smiles = texto(t, 'smiles', r);
+    const publicado = positivoReal(t, 'publicado', r, 'el valor de la tabla');
+    const valor = positivoReal(t, 'valorDeValidacion', r, 'una fracción molar');
+    if (valor >= 1) L.falla(`${r}.valorDeValidacion`, 'una fracción molar, menor que 1');
+    let masasMolares: ParDeReferencia['masasMolares'];
+    if ('masasMolares' in t) {
+      const rm = `${r}.masasMolares`;
+      const m = L.tabla(t.masasMolares, rm, ['soluto', 'solvente']);
+      masasMolares = { soluto: positivoReal(m, 'soluto', rm, 'g/mol'), solvente: positivoReal(m, 'solvente', rm, 'g/mol') };
+    }
+    return { solvente, smiles, publicado, valorDeValidacion: valor, ...(masasMolares ? { masasMolares } : {}), rt_ln_gamma: L.numero(t, 'rt_ln_gamma', r) };
   });
   if (pares.length < 2) L.falla(`${ruta}.pares`, 'al menos dos pares (solvente, valor experimental, rt_ln_gamma)');
   const rg = `${ruta}.generado`;
@@ -149,6 +213,9 @@ export function leerResultadoDeReferencia(L: Lector, v: unknown, ruta: string): 
     },
     parametros: { semilla: positivo(p, 'semilla', rp), max_iteraciones: positivo(p, 'max_iteraciones', rp) },
     temperaturaK,
+    valorPublicado,
+    magnitudDeValidacion,
+    ...(conversion ? { conversion } : {}),
     n,
     spearman: correlacion('spearman'),
     kendall: correlacion('kendall'),
@@ -166,9 +233,13 @@ export function huellaDeCalculo(r: Pick<ResultadoDeReferencia, 'motores' | 'conf
 }
 
 /**
- * Cruza un resultado con su conjunto experimental: el id existe; la temperatura
- * es la del conjunto; cada par es una fila de la tabla (SMILES canónico, mismo
- * nombre y mismo valor experimental), sin repetir; y n, Spearman, Kendall y los
+ * Cruza un resultado con su conjunto experimental: el id existe; la temperatura,
+ * la magnitud y la unidad publicadas son las del conjunto; hay `conversion` si y
+ * sólo si el conjunto no publica fracción molar (con el OpenChemLib instalado);
+ * cada par es una fila de la tabla (SMILES canónico, mismo nombre y mismo valor
+ * publicado), sin repetir, y su `valorDeValidacion` (y sus masas molares, si hay
+ * conversión) son los que da `valorDeValidacion` de referencia.ts hoy, con
+ * igualdad exacta; y n, Spearman, Kendall y los
  * peores casos son los que dan los pares (recalculados con `estadistica.ts`,
  * redondeados a `DECIMALES_CORRELACION`). Lo usan este lector y el del archivo de
  * ordenamiento.
@@ -177,23 +248,50 @@ export function verificarContraConjunto(L: Lector, r: ResultadoDeReferencia, rut
   const c = CONJUNTOS.find((x) => x.id === r.conjunto);
   if (!c) L.falla(`${ruta}.conjunto`, `el id de un conjunto experimental (${CONJUNTOS.map((x) => x.id).join(', ')})`);
   if (r.temperaturaK !== c.temperaturaK) L.falla(`${ruta}.temperaturaK`, `la temperatura del conjunto ${c.id} (${c.temperaturaK} K)`);
+  if (r.valorPublicado.magnitud !== c.magnitud) L.falla(`${ruta}.valorPublicado.magnitud`, `la magnitud publicada del conjunto ${c.id} (${c.magnitud})`);
+  if (r.valorPublicado.unidad !== c.unidad) L.falla(`${ruta}.valorPublicado.unidad`, `la unidad del conjunto ${c.id} («${c.unidad}»)`);
+  const convierte = c.magnitud !== MAGNITUD_DE_VALIDACION;
+  if (convierte && !r.conversion) L.falla(`${ruta}.conversion`, `la conversión a fracción molar (el conjunto ${c.id} publica ${c.magnitud}): fórmula y motor de las masas molares`);
+  if (!convierte && r.conversion) L.falla(`${ruta}.conversion`, `ninguna conversión (el conjunto ${c.id} publica la fracción molar y se usa tal cual)`);
+  if (r.conversion && (r.conversion.masasMolaresCon.nombre !== MOTOR_DE_MASAS_MOLARES.nombre || r.conversion.masasMolaresCon.version !== MOTOR_DE_MASAS_MOLARES.version)) {
+    L.falla(`${ruta}.conversion.masasMolaresCon`, `el OpenChemLib instalado (${MOTOR_DE_MASAS_MOLARES.nombre}@${MOTOR_DE_MASAS_MOLARES.version}), que es el que recalcula las masas molares`);
+  }
   const filas = new Map(c.filas.map((f) => [smilesCanonico(f.smiles), f]));
   const vistos = new Set<string>();
   r.pares.forEach((p, i) => {
     const rp = `${ruta}.pares[${i + 1}]`;
-    let canonico: string;
+    // El SMILES del par tiene que ser exactamente el canónico de OpenChemLib de una
+    // fila (`smilesCanonico(fila.smiles)`). No se exige que sea un punto fijo de
+    // `smilesCanonico`: para algunas moléculas (antraceno, 1,3-dimetilbenceno)
+    // `toSmiles` de OpenChemLib 9.26.0 alterna entre dos escrituras al aplicarlo
+    // otra vez sobre su propia salida.
+    let clave: string;
     try {
-      canonico = smilesCanonico(p.smiles);
+      clave = Molecule.fromSmiles(p.smiles).getIDCode();
     } catch {
       L.falla(`${rp}.smiles`, `un SMILES que OpenChemLib pueda leer (llegó «${p.smiles}»)`);
     }
-    if (canonico !== p.smiles) L.falla(`${rp}.smiles`, `el SMILES canónico de OpenChemLib («${canonico}»; llegó «${p.smiles}»)`);
-    const fila = filas.get(canonico);
-    if (!fila) L.falla(`${rp}.smiles`, `un solvente de la tabla del conjunto ${c.id} (por SMILES canónico; ${p.smiles} no está)`);
-    if (vistos.has(canonico)) L.falla(`${rp}.smiles`, `un solvente que no se repita (${p.smiles} ya está)`);
-    vistos.add(canonico);
+    const fila = filas.get(p.smiles);
+    if (!fila) {
+      const misma = c.filas.find((f) => Molecule.fromSmiles(f.smiles).getIDCode() === clave);
+      if (misma) L.falla(`${rp}.smiles`, `el SMILES canónico de OpenChemLib de la fila «${misma.solvente}» del conjunto ${c.id} («${smilesCanonico(misma.smiles)}»; llegó «${p.smiles}»)`);
+      L.falla(`${rp}.smiles`, `un solvente de la tabla del conjunto ${c.id} (por SMILES canónico; ${p.smiles} no está)`);
+    }
+    if (vistos.has(p.smiles)) L.falla(`${rp}.smiles`, `un solvente que no se repita (${p.smiles} ya está)`);
+    vistos.add(p.smiles);
     if (p.solvente !== fila.solvente) L.falla(`${rp}.solvente`, `el nombre de la tabla («${fila.solvente}»)`);
-    if (p.experimental !== fila.valor) L.falla(`${rp}.experimental`, `el valor de la tabla del conjunto ${c.id} para ${fila.solvente} (${fila.valor} ${c.unidad})`);
+    if (p.publicado !== fila.valor) L.falla(`${rp}.publicado`, `el valor de la tabla del conjunto ${c.id} para ${fila.solvente} (${fila.valor} ${c.unidad})`);
+    const v = valorDeValidacion(c, fila);
+    if (v.masasMolares) {
+      if (!p.masasMolares) L.falla(`${rp}.masasMolares`, `las masas molares de soluto y solvente (g/mol), con las que se derivó la fracción molar`);
+      if (p.masasMolares.soluto !== v.masasMolares.soluto) L.falla(`${rp}.masasMolares.soluto`, `la masa molar del soluto que da OpenChemLib (${v.masasMolares.soluto} g/mol)`);
+      if (p.masasMolares.solvente !== v.masasMolares.solvente) L.falla(`${rp}.masasMolares.solvente`, `la masa molar de ${fila.solvente} que da OpenChemLib (${v.masasMolares.solvente} g/mol)`);
+    } else if (p.masasMolares) {
+      L.falla(`${rp}.masasMolares`, `ninguna masa molar (el conjunto ${c.id} publica la fracción molar)`);
+    }
+    if (p.valorDeValidacion !== v.valor) {
+      L.falla(`${rp}.valorDeValidacion`, v.masasMolares ? `la fracción molar derivada del valor publicado (${v.valor}; ${FORMULA_FRACCION_MOLAR})` : `el valor publicado (${v.valor}): el conjunto ${c.id} publica la fracción molar`);
+    }
   });
   const e = estadisticaDePares(r.pares);
   if (r.n !== e.n) L.falla(`${ruta}.n`, `el número de pares (${e.n})`);

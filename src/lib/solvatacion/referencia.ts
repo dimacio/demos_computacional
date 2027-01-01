@@ -5,9 +5,18 @@
  * cita, su temperatura y su unidad (`src/data/referencia/*.json`). Este módulo
  * las lee con un lector estricto (S8): un conjunto incompleto no entra, y lo
  * que la fuente no informa se escribe «no informada por la fuente», no se
- * infiere. No calcula nada a partir de los valores.
+ * infiere. El valor publicado no se toca.
+ *
+ * Magnitud de validación (decisión del dueño, issue #18, 1-ene-2027): el orden
+ * calculado se compara siempre con la fracción molar del soluto. Si la fuente la
+ * publica (antraceno, Acree 2013), se usa tal cual, sin conversión. Si publica
+ * g de soluto por kg de solvente (paracetamol, Granberg y Rasmuson 1999), la
+ * fracción molar se deriva al cargar, con `FORMULA_FRACCION_MOLAR` y las masas
+ * molares que calcula OpenChemLib desde los SMILES (`valorDeValidacion`); el
+ * valor publicado queda junto a ella.
  */
 import { Molecule } from 'openchemlib';
+import { MOTORES, type MotorRegistrado } from '../../engines/versiones';
 import antracenoAcree2013 from '../../data/referencia/antraceno-acree2013.json';
 import paracetamolGranberg1999 from '../../data/referencia/paracetamol-granberg1999.json';
 
@@ -201,3 +210,59 @@ function unirSolventes(): ReadonlyArray<{ nombre: string; smiles: string; conjun
 
 /** Unión de los solventes de ambos conjuntos, por SMILES canónico; el nombre es el de la primera fuente que lo trae. */
 export const SOLVENTES_DE_LISTA = unirSolventes();
+
+/** La magnitud experimental con que se compara el orden calculado, para todos los conjuntos. */
+export const MAGNITUD_DE_VALIDACION = 'fraccion_molar' as const;
+
+/** Conversión de g/kg a fracción molar. Texto fijo: va donde se muestre el valor derivado o la correlación. */
+export const FORMULA_FRACCION_MOLAR =
+  'x₁ = (m/M₁) / (m/M₁ + 1000/M₂), con m = g de soluto por kg de solvente (el valor publicado), M₁ = masa molar del soluto y M₂ = masa molar del solvente, en g/mol, calculadas por OpenChemLib (relativeWeight de la fórmula molecular) desde el SMILES del conjunto';
+
+/** Quién calcula las masas molares de la conversión (el OpenChemLib instalado). */
+export const MOTOR_DE_MASAS_MOLARES: MotorRegistrado = MOTORES.openchemlib;
+
+/** Masa molar (g/mol) de la molécula de un SMILES, con la tabla de masas atómicas de OpenChemLib. */
+export function masaMolar(smiles: string): number {
+  let mol: Molecule;
+  try {
+    mol = Molecule.fromSmiles(smiles);
+  } catch (e) {
+    throw new ErrorDeReferencia('(masa molar)', smiles, `no es un SMILES que OpenChemLib pueda leer (${e instanceof Error ? e.message : String(e)})`);
+  }
+  const m = mol.getMolecularFormula().relativeWeight;
+  if (!Number.isFinite(m) || m <= 0) throw new ErrorDeReferencia('(masa molar)', smiles, `da una masa molar que no es un número positivo (${m})`);
+  return m;
+}
+
+/** `FORMULA_FRACCION_MOLAR`. Estricta: toda entrada tiene que ser un número finito mayor que cero. */
+export function fraccionMolarDesdeGPorKg(m: number, masaSoluto: number, masaSolvente: number): number {
+  for (const [nombre, v] of [['m (g/kg)', m], ['M₁', masaSoluto], ['M₂', masaSolvente]] as const) {
+    if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) {
+      throw new Error(`No se puede calcular la fracción molar: ${nombre} tiene que ser un número finito mayor que cero (llegó ${String(v)}).`);
+    }
+  }
+  const nSoluto = m / masaSoluto;
+  return nSoluto / (nSoluto + 1000 / masaSolvente);
+}
+
+export interface ValorDeValidacion {
+  /** Fracción molar del soluto. */
+  valor: number;
+  /** Sólo si se derivó de g/kg: las masas molares usadas (g/mol). */
+  masasMolares?: { soluto: number; solvente: number };
+}
+
+/** El valor experimental con que se valida una fila: la fracción molar publicada, o la derivada de g/kg. */
+export function valorDeValidacion(c: ConjuntoExperimental, fila: FilaExperimental): ValorDeValidacion {
+  if (c.magnitud === 'fraccion_molar') return { valor: fila.valor };
+  const soluto = masaMolar(c.soluto.smiles);
+  const solvente = masaMolar(fila.smiles);
+  return { valor: fraccionMolarDesdeGPorKg(fila.valor, soluto, solvente), masasMolares: { soluto, solvente } };
+}
+
+/** Qué se correlaciona en un conjunto, en palabras (va en `DEFINICION_CORRELACION`). */
+export function descripcionDeValidacion(c: ConjuntoExperimental): string {
+  return c.magnitud === 'fraccion_molar'
+    ? `la fracción molar publicada (${c.unidad}), sin conversión`
+    : `la fracción molar derivada de los valores publicados (${c.unidad}), que se conservan al lado: ${FORMULA_FRACCION_MOLAR}`;
+}

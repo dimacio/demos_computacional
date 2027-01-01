@@ -1,4 +1,5 @@
 import { INTERLOCKS_ACTIVOS } from '../lib/reglasActivas';
+import { DEFINICION_CORRELACION, resultadosDeReferencia } from '../lib/solvatacion/referenciaCalculada';
 import { HELP_SCREENSHOTS, HelpScreenshotId } from './helpScreenshots';
 
 export interface HelpBlock {
@@ -248,6 +249,17 @@ export const HELP_TOPICS: HelpTopic[] = [
         type: 'table',
         headers: ['Regla', 'Qué exige', 'Qué pasa si no se cumple'],
         rows: INTERLOCKS_ACTIVOS.map((r) => [r.regla, r.titulo, r.siNoSeCumple]),
+      },
+      {
+        // S6: los números salen del caso de referencia empaquetado (src/data/referencia-calculada/resultado-calculado.json).
+        type: 'bullets',
+        items: [
+          `Caso de referencia del ordenamiento de solventes (S6), calculado con el motor de la app: ${
+            resultadosDeReferencia()
+              .map((r) => `${r.conjunto}: n = ${r.n}, Spearman ${r.spearman}, Kendall ${r.kendall} (${r.temperaturaK} K; ${r.conversion ? 'fracción molar derivada de los valores publicados' : 'fracción molar publicada'})`)
+              .join('; ') || 'la app no trae ninguno, y sin él no ordena'
+          }. Qué se correlaciona: ${DEFINICION_CORRELACION}. Detalle por solvente y comparación con la línea de comandos: docs/validacion/caso-de-referencia.md.`,
+        ],
       },
       {
         type: 'bullets',

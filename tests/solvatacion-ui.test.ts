@@ -9,6 +9,7 @@ import { puedeCalcular, puedeOrdenar, SolvatacionPanel } from '../src/components
 import { TOOL_CATALOG } from '../src/data/herramientas-catalogo';
 import { buildHelpPlainTextForRag } from '../src/data/helpManual';
 import { INTERLOCKS_ACTIVOS } from '../src/lib/reglasActivas';
+import { DEFINICION_CORRELACION } from '../src/lib/solvatacion/referenciaCalculada';
 import { textToBytes } from '../src/lib/provenance';
 import type { WorkspaceFile } from '../src/types/workspace';
 
@@ -167,8 +168,9 @@ const ORDEN = {
     'de menor a mayor rt_ln_gamma: menor valor, antes en el orden; los iguales comparten el puesto y, entre ellos, van por número de paso creciente (orden relativo entre solventes para este soluto a esta temperatura)',
   unidad: 'kJ/mol',
   definicion: 'rt_ln_gamma = residual + combinatorial (kJ/mol)',
-  correlacion:
-    'Spearman y Kendall tau-b entre el valor experimental del conjunto (mayor = más soluto disuelto) y −rt_ln_gamma (mayor = antes en el ordenamiento); puesto experimental 1 = mayor valor experimental, puesto calculado 1 = menor rt_ln_gamma; los iguales comparten el puesto',
+  // El texto fijo de la app (el lector exige ese texto exacto); lo que muestra el
+  // inspector de él se comprueba abajo con fragmentos escritos a mano.
+  correlacion: DEFINICION_CORRELACION,
   soluto: { nombre: 'acetona.smi', sha256: sha('acetona'), smiles: 'CC(C)=O' },
   temperaturaK: 298.15,
   configuracion: CONFIG,
@@ -189,6 +191,8 @@ const ORDEN = {
       configuracion: CONFIG,
       parametros: { semilla: 42, max_iteraciones: 4000 },
       temperaturaK: 298.15,
+      valorPublicado: { magnitud: 'fraccion_molar', unidad: 'fracción molar del soluto (x1)' },
+      magnitudDeValidacion: 'fraccion_molar',
       n: 4,
       spearman: -0.8,
       kendall: -0.667,
@@ -197,10 +201,10 @@ const ORDEN = {
         { solvente: 'methanol', smiles: 'CO', puestoExperimental: 4, puestoCalculado: 1 },
       ],
       pares: [
-        { solvente: 'decane', smiles: 'CCCCCCCCCC', experimental: 0.002345, rt_ln_gamma: 8.5 },
-        { solvente: '1-pentanol', smiles: 'CCCCCO', experimental: 0.001097, rt_ln_gamma: 6.25 },
-        { solvente: 'ethanol', smiles: 'CCO', experimental: 0.00046, rt_ln_gamma: 7 },
-        { solvente: 'methanol', smiles: 'CO', experimental: 0.000243, rt_ln_gamma: 5 },
+        { solvente: 'decane', smiles: 'CCCCCCCCCC', publicado: 0.002345, valorDeValidacion: 0.002345, rt_ln_gamma: 8.5 },
+        { solvente: '1-pentanol', smiles: 'CCCCCO', publicado: 0.001097, valorDeValidacion: 0.001097, rt_ln_gamma: 6.25 },
+        { solvente: 'ethanol', smiles: 'CCO', publicado: 0.00046, valorDeValidacion: 0.00046, rt_ln_gamma: 7 },
+        { solvente: 'methanol', smiles: 'CO', publicado: 0.000243, valorDeValidacion: 0.000243, rt_ln_gamma: 5 },
       ],
       generado: { fecha: '2026-12-31', commit: '0f67684', navegador: 'Chromium (prueba)' },
     },
@@ -259,6 +263,12 @@ describe('inspector de un ordenamiento escrito a mano', () => {
     expect(t).toContain('Dominio validado (texto de prueba escrito a mano)');
     expect(t).toContain('Fuera del dominio validado: línea de prueba escrita a mano.');
     expect(t).toContain('298.15 K');
+  });
+
+  test('la validación dice contra qué magnitud se correlacionó cada conjunto, con la fórmula de la conversión', () => {
+    expect(t).toMatch(/antraceno-acree2013.*fracción molar publicada, sin conversión/);
+    expect(t).toContain('x₁ = (m/M₁) / (m/M₁ + 1000/M₂)');
+    expect(t).toContain('paracetamol: la fracción molar derivada de los valores publicados (g de paracetamol por kg de solvente)');
   });
 
   test('ningún rótulo dice «solubilidad»', () => {

@@ -24,6 +24,7 @@ import {
   type EstadoCola,
 } from '../src/lib/solvatacion/cola';
 import type { ResultadoDeReferencia } from '../src/lib/solvatacion/referenciaCalculada';
+import { magnitudDe, parDe } from './fixtures/paresDeReferencia';
 import type { Campaign, FileKind, ProtonationDeclaration, WorkspaceFile } from '../src/types/workspace';
 import type { PedidoDeclaracionIonizacion } from '../src/components/InterlockModals';
 import { leerArchivoOrdenamiento } from '../src/lib/solvatacion/archivoOrdenamiento';
@@ -309,7 +310,8 @@ describe('nombres de salida: dos solventes del mismo soluto no comparten nombre'
 /**
  * Resultado de referencia escrito a mano, con el motor instalado y la
  * configuración fija (copiado de tests/solvatacion-ordenamiento.test.ts, donde
- * están las cuentas a mano y con SciPy de cada número).
+ * están las cuentas a mano y con SciPy de cada número), contra la fracción molar
+ * (tests/fixtures/paresDeReferencia.ts).
  */
 function refDe(): ResultadoDeReferencia[] {
   const comun = {
@@ -323,6 +325,7 @@ function refDe(): ResultadoDeReferencia[] {
       ...comun,
       conjunto: 'paracetamol-granberg1999',
       temperaturaK: 303.15,
+      ...magnitudDe('paracetamol-granberg1999'),
       n: 5,
       spearman: 0.4,
       kendall: 0.4,
@@ -332,17 +335,18 @@ function refDe(): ResultadoDeReferencia[] {
         { solvente: 'ethanol', smiles: 'CCO', puestoExperimental: 2, puestoCalculado: 3 },
       ],
       pares: [
-        { solvente: 'water', smiles: 'O', experimental: 17.39, rt_ln_gamma: 22 },
-        { solvente: 'methanol', smiles: 'CO', experimental: 371.61, rt_ln_gamma: 10.75 },
-        { solvente: 'ethanol', smiles: 'CCO', experimental: 232.75, rt_ln_gamma: 11.25 },
-        { solvente: '1,2-ethanediol', smiles: 'OCCO', experimental: 144.3, rt_ln_gamma: 15 },
-        { solvente: 'acetone', smiles: 'CC(C)=O', experimental: 111.65, rt_ln_gamma: 9.5 },
+        parDe('paracetamol-granberg1999', 'water', 'O', 17.39, 22),
+        parDe('paracetamol-granberg1999', 'methanol', 'CO', 371.61, 10.75),
+        parDe('paracetamol-granberg1999', 'ethanol', 'CCO', 232.75, 11.25),
+        parDe('paracetamol-granberg1999', '1,2-ethanediol', 'OCCO', 144.3, 15),
+        parDe('paracetamol-granberg1999', 'acetone', 'CC(C)=O', 111.65, 9.5),
       ],
     },
     {
       ...comun,
       conjunto: 'antraceno-acree2013',
       temperaturaK: 298.15,
+      ...magnitudDe('antraceno-acree2013'),
       n: 4,
       spearman: -0.8,
       kendall: -0.667,
@@ -351,10 +355,10 @@ function refDe(): ResultadoDeReferencia[] {
         { solvente: 'methanol', smiles: 'CO', puestoExperimental: 4, puestoCalculado: 1 },
       ],
       pares: [
-        { solvente: 'decane', smiles: 'CCCCCCCCCC', experimental: 0.002345, rt_ln_gamma: 8.5 },
-        { solvente: '1-pentanol', smiles: 'CCCCCO', experimental: 0.001097, rt_ln_gamma: 6.25 },
-        { solvente: 'ethanol', smiles: 'CCO', experimental: 0.00046, rt_ln_gamma: 7 },
-        { solvente: 'methanol', smiles: 'CO', experimental: 0.000243, rt_ln_gamma: 5 },
+        { solvente: 'decane', smiles: 'CCCCCCCCCC', publicado: 0.002345, valorDeValidacion: 0.002345, rt_ln_gamma: 8.5 },
+        { solvente: '1-pentanol', smiles: 'CCCCCO', publicado: 0.001097, valorDeValidacion: 0.001097, rt_ln_gamma: 6.25 },
+        { solvente: 'ethanol', smiles: 'CCO', publicado: 0.00046, valorDeValidacion: 0.00046, rt_ln_gamma: 7 },
+        { solvente: 'methanol', smiles: 'CO', publicado: 0.000243, valorDeValidacion: 0.000243, rt_ln_gamma: 5 },
       ],
     },
   ];
@@ -371,7 +375,8 @@ describe('registrarPaso graba un solvent_order desde la interfaz', () => {
     expect(experimentoSueltoDe({ files: [...base, acetona()], experimentosEscritos: [] }, acetona())).toBeNull();
   });
 
-  test('bloqueado por S6 (la app no trae resultado de referencia): queda como paso 3, con la lista de pasos y su veredicto, sin salida', async () => {
+  test('bloqueado por S6 (sin ningún resultado de referencia: fixture vacío explícito): queda como paso 3, con la lista de pasos y su veredicto, sin salida', async () => {
+    referencia.actual = [];
     const { camp } = await dosSolvation();
     const { experimento } = experimentoSueltoDe(camp, acetona())!;
     const e = await ejecutarPaso('solvent_order', acetona(), { tipo: 'pasos', numeros: [1, 2] }, { files: camp.files, experimento, ahora: AHORA }).catch((x: unknown) => x);
@@ -506,7 +511,8 @@ describe('correr un solvente desde el panel (motor reemplazado)', () => {
     expect([p.estado, p.veredictos[0]?.regla]).toEqual(['bloqueado', 'S1']);
   });
 
-  test('«Ordenar» con menos de dos pasos solvation no corre ni graba; con dos y sin referencia, el paso queda bloqueado por S6', async () => {
+  test('«Ordenar» con menos de dos pasos solvation no corre ni graba; con dos y sin ningún resultado de referencia (fixture vacío explícito), el paso queda bloqueado por S6', async () => {
+    referencia.actual = [];
     motor.falso = porSolvente;
     const { u, estado, abiertos } = entorno([...base, etanol()]);
     expect(await ordenarDesdeElPanel(u, { campaignId: 'c1', solutoId: 'f_etanol', temperaturaK: 303.15 })).toMatch(/^Comprobación previa del panel \(regla S4\): .*al menos dos solventes distintos.*hay 0 solventes distintos en 0 pasos ok.*No se corrió el ordenamiento y no se grabó ningún paso en el experimento\./);

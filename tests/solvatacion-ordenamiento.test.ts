@@ -20,6 +20,7 @@ import {
   type SalidaDePaso,
 } from '../src/lib/solvatacion/ordenamiento';
 import { DEFINICION_CORRELACION, leerResultadosCalculados, type ResultadoDeReferencia } from '../src/lib/solvatacion/referenciaCalculada';
+import { magnitudDe, parDe } from './fixtures/paresDeReferencia';
 import { GEOMETRIA_GENERADA_DESDE, NOTA_ANILLOS, serializarSalidaSolvatacion, DEFINICION_RT_LN_GAMMA, type SalidaSolvatacion } from '../src/lib/solvatacion/salida';
 import type { Campaign, FileKind, WorkspaceFile } from '../src/types/workspace';
 
@@ -59,8 +60,9 @@ vi.mock('../src/engines/cosmors', async (original) => {
   const m = await original<typeof import('../src/engines/cosmors')>();
   return { ...m, cosmoRs: async (e: EntradaCosmoRs, o: { signal?: AbortSignal } = {}) => (motor.falso ? motor.falso(e) : m.cosmoRs(e, o)) };
 });
-// El resultado de referencia empaquetado está vacío en esta tarea: para probar el
-// camino que ordena se reemplaza por `REF` sólo donde el test lo dice.
+// El resultado de referencia que usa el ejecutor se reemplaza por `REF` (o por una
+// lista vacía, para probar la negativa de S6) sólo donde el test lo dice; si no,
+// es el empaquetado.
 const referencia = vi.hoisted(() => ({ actual: null as null | ResultadoDeReferencia[] }));
 vi.mock('../src/lib/solvatacion/referenciaCalculada', async (original) => {
   const m = await original<typeof import('../src/lib/solvatacion/referenciaCalculada')>();
@@ -162,8 +164,13 @@ function armar(casos: Caso[], muestra: { nombre: string; sha256: string } = SOLU
 /**
  * Un resultado de referencia escrito a mano para cada conjunto, con el motor y la
  * configuración de las salidas de arriba. Los pares usan filas reales de las
- * tablas (nombre, SMILES canónico y valor experimental copiados de
- * src/data/referencia/*.json) y rt_ln_gamma inventados. Estadística, a mano y
+ * tablas (nombre, SMILES canónico y valor publicado copiados de
+ * src/data/referencia/*.json) y rt_ln_gamma inventados. Se correlaciona contra la
+ * fracción molar (issue #18, 1-ene-2027): la publicada en antraceno, la derivada
+ * de los g/kg en paracetamol (ver tests/fixtures/paresDeReferencia.ts); para estas
+ * cinco filas de paracetamol el orden por fracción molar es el mismo que por g/kg
+ * (methanol 0.0730, ethanol 0.0662, 1,2-ethanediol 0.0559, acetone 0.0411,
+ * water 0.00207), así que las cuentas de abajo no cambian. Estadística, a mano y
  * con SciPy 1.18.1 (`stats.spearmanr(x, [-v for v in rt])`, `stats.kendalltau(...)`):
  *
  * Paracetamol (5 pares). Puesto experimental (1 = mayor valor): methanol 1,
@@ -184,17 +191,17 @@ function armar(casos: Caso[], muestra: { nombre: string; sha256: string } = SOLU
  * methanol 4→1.
  */
 const PARES_PARACETAMOL = [
-  { solvente: 'water', smiles: 'O', experimental: 17.39, rt_ln_gamma: 22 },
-  { solvente: 'methanol', smiles: 'CO', experimental: 371.61, rt_ln_gamma: 10.75 },
-  { solvente: 'ethanol', smiles: 'CCO', experimental: 232.75, rt_ln_gamma: 11.25 },
-  { solvente: '1,2-ethanediol', smiles: 'OCCO', experimental: 144.3, rt_ln_gamma: 15 },
-  { solvente: 'acetone', smiles: 'CC(C)=O', experimental: 111.65, rt_ln_gamma: 9.5 },
+  parDe('paracetamol-granberg1999', 'water', 'O', 17.39, 22),
+  parDe('paracetamol-granberg1999', 'methanol', 'CO', 371.61, 10.75),
+  parDe('paracetamol-granberg1999', 'ethanol', 'CCO', 232.75, 11.25),
+  parDe('paracetamol-granberg1999', '1,2-ethanediol', 'OCCO', 144.3, 15),
+  parDe('paracetamol-granberg1999', 'acetone', 'CC(C)=O', 111.65, 9.5),
 ];
 const PARES_ANTRACENO = [
-  { solvente: 'decane', smiles: 'CCCCCCCCCC', experimental: 0.002345, rt_ln_gamma: 8.5 },
-  { solvente: '1-pentanol', smiles: 'CCCCCO', experimental: 0.001097, rt_ln_gamma: 6.25 },
-  { solvente: 'ethanol', smiles: 'CCO', experimental: 0.00046, rt_ln_gamma: 7 },
-  { solvente: 'methanol', smiles: 'CO', experimental: 0.000243, rt_ln_gamma: 5 },
+  { solvente: 'decane', smiles: 'CCCCCCCCCC', publicado: 0.002345, valorDeValidacion: 0.002345, rt_ln_gamma: 8.5 },
+  { solvente: '1-pentanol', smiles: 'CCCCCO', publicado: 0.001097, valorDeValidacion: 0.001097, rt_ln_gamma: 6.25 },
+  { solvente: 'ethanol', smiles: 'CCO', publicado: 0.00046, valorDeValidacion: 0.00046, rt_ln_gamma: 7 },
+  { solvente: 'methanol', smiles: 'CO', publicado: 0.000243, valorDeValidacion: 0.000243, rt_ln_gamma: 5 },
 ];
 function refDe(cambios: Partial<ResultadoDeReferencia> = {}): ResultadoDeReferencia[] {
   const base = (conjunto: string, temperaturaK: number, pares: ResultadoDeReferencia['pares'], spearman: number, kendall: number, peoresCasos: ResultadoDeReferencia['peoresCasos']): ResultadoDeReferencia => ({
@@ -203,6 +210,7 @@ function refDe(cambios: Partial<ResultadoDeReferencia> = {}): ResultadoDeReferen
     configuracion: { ...CONFIG },
     parametros: { semilla: 42, max_iteraciones: 4000 },
     temperaturaK,
+    ...magnitudDe(conjunto),
     n: pares.length,
     spearman,
     kendall,
@@ -577,8 +585,13 @@ describe('src/data/referencia-calculada/: el resultado de referencia calculado, 
     }
   });
 
-  test('en esta tarea está vacío: { "conjuntos": [] } (la Tarea 7 lo llena con el motor de la app)', () => {
-    expect(JSON.parse(readFileSync(join(dir, 'resultado-calculado.json'), 'utf8'))).toEqual({ conjuntos: [] });
+  test('trae un resultado por conjunto (lo llenó la Tarea 7 con el motor de la app; el contenido se prueba en solvatacion-referencia-calculada.test.ts)', () => {
+    const r = leerResultadosCalculados(JSON.parse(readFileSync(join(dir, 'resultado-calculado.json'), 'utf8')), 'resultado-calculado.json');
+    expect(r.map((x) => x.conjunto).sort()).toEqual(['antraceno-acree2013', 'paracetamol-granberg1999']);
+  });
+
+  test('un archivo vacío ({ "conjuntos": [] }) se lee: no trae ningún resultado', () => {
+    expect(leerResultadosCalculados({ conjuntos: [] }, 'vacio.json')).toEqual([]);
   });
 
   const archivo = (conjuntos: unknown[]) => ({ conjuntos });
@@ -597,8 +610,20 @@ describe('src/data/referencia-calculada/: el resultado de referencia calculado, 
     ['un Kendall que no es el de los pares', { ...REF[1], kendall: -0.666 }, /«conjuntos\[1\]\.kendall».*-0\.667/],
     ['el signo dado vuelta (Spearman de +rt_ln_gamma)', { ...REF[0], spearman: -0.4, kendall: -0.4 }, /«conjuntos\[1\]\.spearman»/],
     ['un par que falta (n y estadística de 5)', { ...REF[0], pares: REF[0].pares.slice(1) }, /«conjuntos\[1\]\.n»/],
-    ['un par que no es una fila del conjunto', { ...REF[0], pares: [...REF[0].pares.slice(1), { solvente: 'benzene', smiles: 'C1=CC=CC=C1', experimental: 17.39, rt_ln_gamma: 22 }] }, /«conjuntos\[1\]\.pares\[5\]\.smiles»/],
-    ['un valor experimental alterado', { ...REF[0], pares: [{ ...REF[0].pares[0], experimental: 17.4 }, ...REF[0].pares.slice(1)] }, /«conjuntos\[1\]\.pares\[1\]\.experimental».*17\.39/],
+    ['un par que no es una fila del conjunto', { ...REF[0], pares: [...REF[0].pares.slice(1), { solvente: 'benzene', smiles: 'C1=CC=CC=C1', publicado: 17.39, valorDeValidacion: 0.002, rt_ln_gamma: 22 }] }, /«conjuntos\[1\]\.pares\[5\]\.smiles»/],
+    ['un valor publicado alterado', { ...REF[0], pares: [{ ...REF[0].pares[0], publicado: 17.4 }, ...REF[0].pares.slice(1)] }, /«conjuntos\[1\]\.pares\[1\]\.publicado».*17\.39/],
+    ['una fracción molar derivada que no es la del valor publicado', { ...REF[0], pares: [{ ...REF[0].pares[0], valorDeValidacion: REF[0].pares[0].valorDeValidacion * 1.001 }, ...REF[0].pares.slice(1)] }, /«conjuntos\[1\]\.pares\[1\]\.valorDeValidacion».*derivada/],
+    ['una masa molar que no es la de OpenChemLib', { ...REF[0], pares: [{ ...REF[0].pares[0], masasMolares: { ...REF[0].pares[0].masasMolares!, solvente: 18.015 } }, ...REF[0].pares.slice(1)] }, /«conjuntos\[1\]\.pares\[1\]\.masasMolares\.solvente»/],
+    ['paracetamol sin masas molares', { ...REF[0], pares: [(({ masasMolares: _m, ...p }) => p)(REF[0].pares[0]), ...REF[0].pares.slice(1)] }, /«conjuntos\[1\]\.pares\[1\]\.masasMolares»/],
+    ['paracetamol sin conversión', (({ conversion: _c, ...r }) => r)(REF[0]), /«conjuntos\[1\]\.conversion».*fracción molar/],
+    ['una fórmula de conversión distinta', { ...REF[0], conversion: { ...REF[0].conversion!, formula: 'x = m' } }, /«conjuntos\[1\]\.conversion\.formula»/],
+    ['masas molares de otra versión de OpenChemLib', { ...REF[0], conversion: { ...REF[0].conversion!, masasMolaresCon: { nombre: 'openchemlib', version: '1.0.0' } } }, /«conjuntos\[1\]\.conversion\.masasMolaresCon»/],
+    ['la magnitud publicada equivocada', { ...REF[0], valorPublicado: { ...REF[0].valorPublicado, magnitud: 'fraccion_molar' } }, /«conjuntos\[1\]\.valorPublicado\.magnitud»/],
+    ['otra magnitud de validación', { ...REF[0], magnitudDeValidacion: 'g_por_kg_solvente' }, /«conjuntos\[1\]\.magnitudDeValidacion»/],
+    ['antraceno con conversión', { ...REF[1], conversion: REF[0].conversion }, /«conjuntos\[1\]\.conversion».*ninguna/],
+    ['antraceno con masas molares', { ...REF[1], pares: [{ ...REF[1].pares[0], masasMolares: { soluto: 178.2334, solvente: 142.28 } }, ...REF[1].pares.slice(1)] }, /«conjuntos\[1\]\.pares\[1\]\.masasMolares»/],
+    ['antraceno con un valor de validación distinto del publicado', { ...REF[1], pares: [{ ...REF[1].pares[0], valorDeValidacion: 0.0023 }, ...REF[1].pares.slice(1)] }, /«conjuntos\[1\]\.pares\[1\]\.valorDeValidacion».*publicado/],
+    ['una fracción molar de 1 o más', { ...REF[1], pares: [{ ...REF[1].pares[0], valorDeValidacion: 1 }, ...REF[1].pares.slice(1)] }, /«conjuntos\[1\]\.pares\[1\]\.valorDeValidacion».*menor que 1/],
     ['un nombre de solvente distinto del de la tabla', { ...REF[0], pares: [{ ...REF[0].pares[0], solvente: 'agua' }, ...REF[0].pares.slice(1)] }, /«conjuntos\[1\]\.pares\[1\]\.solvente».*water/],
     ['un SMILES que no es el canónico', { ...REF[0], pares: [{ ...REF[0].pares[0], smiles: '[H]O[H]' }, ...REF[0].pares.slice(1)] }, /«conjuntos\[1\]\.pares\[1\]\.smiles».*canónico/],
     ['un par repetido', { ...REF[0], pares: [...REF[0].pares, REF[0].pares[0]], n: 6 }, /«conjuntos\[1\]\.pares\[6\]\.smiles»/],
@@ -701,7 +726,8 @@ describe('ejecutarPaso(solvent_order)', () => {
     expect(() => leerExperimento(serializarExperimento(solvConS4), 'x.experimento.toml')).toThrow(/pasos\[1\]\.veredictos\[1\]\.regla/);
   });
 
-  test('sin referencia empaquetada (el archivo está vacío en esta tarea): S6 bloquea, sin archivo ni número', async () => {
+  test('sin ningún resultado de referencia (fixture vacío explícito): S6 bloquea, sin archivo ni número', async () => {
+    referencia.actual = [];
     const { r } = ordenarPorEjecutor([{ salida: METANOL(3.25) }, { salida: ETANOL(-1) }], [1, 2]);
     const e = await r.catch((x: unknown) => x);
     expect(e).toBeInstanceOf(PasoBloqueado);
@@ -925,7 +951,8 @@ numeros = [1, 2]
     expect(rep.detenidoEn).toBe(3);
   });
 
-  test('sin referencia empaquetada: los solvation quedan ok y el ordenamiento bloqueado por S6, sin archivo', async () => {
+  test('sin ningún resultado de referencia (fixture vacío explícito): los solvation quedan ok y el ordenamiento bloqueado por S6, sin archivo', async () => {
+    referencia.actual = [];
     motor.falso = porSolvente;
     const c = camp();
     const r = await aplicarMetodo(c.files.find((f) => f.kind === 'method')!, c.files.find((f) => f.name === 'acetona.smi')!, c, { ahora: AHORA });
