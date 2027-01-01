@@ -21,7 +21,7 @@
 - Valor para ordenar: `rt_ln_gamma = residual + combinatorial` (kJ/mol). Menor valor, antes en el ordenamiento.
 - Soluto y solvente: neutros y de un solo fragmento, o no se calcula. El soluto además pasa por S1 como siempre.
 - Los pasos `solvation` corren de a uno. Un worker nuevo por cálculo.
-- El chat no lanza `solvation` ni `solvent_ranking`: `server.ts` no declara funciones para ellos.
+- El chat no lanza `solvation` ni `solvent_order`: `server.ts` no declara funciones para ellos.
 - Tests anteriores a esta rama: no se modifican, salvo los tres que este plan nombra (Tareas 3 y 6). Cualquier otro que falle por una razón que no sea un error propio: frenar e informar.
 - TDD: cada test primero en rojo, también los de interfaz. Textos y commits en español.
 - Verificación de cada tarea: `npm test` y `npm run lint`; las que tocan `src/App.tsx`, componentes o motores, además `npm run test:browser`; la última, además `npx vite build`.
@@ -131,8 +131,8 @@ export function cosmoRs(e: EntradaCosmoRs, opts?: { signal?: AbortSignal }): Pro
 ### Task 3: Formato y parámetros para la solvatación
 
 **Files:**
-- Modify: `src/engines/parametros.ts`, `src/lib/experimentos/formato.ts`, `src/types/workspace.ts` (`FileKind` gana `'solvation' | 'solvent_ranking'`), `src/lib/storage.ts` (`KINDS_VIGENTES`), `src/lib/provenance.ts` (auditor e `inferFileKind` de los dos tipos), `src/components/FileTreePanel.tsx` (etiquetas)
-- Modify (test anterior a la rama, **autorizado por este plan**): `tests/campanas-viejas.test.ts` — la lista exacta de tipos pasa de 11 a 13, agregando `solvation` y `solvent_ranking`; nada más.
+- Modify: `src/engines/parametros.ts`, `src/lib/experimentos/formato.ts`, `src/types/workspace.ts` (`FileKind` gana `'solvation' | 'solvent_order'`), `src/lib/storage.ts` (`KINDS_VIGENTES`), `src/lib/provenance.ts` (auditor e `inferFileKind` de los dos tipos), `src/components/FileTreePanel.tsx` (etiquetas)
+- Modify (test anterior a la rama, **autorizado por este plan**): `tests/campanas-viejas.test.ts` — la lista exacta de tipos pasa de 11 a 13, agregando `solvation` y `solvent_order`; nada más.
 - Test: `tests/solvatacion-formato.test.ts`
 
 **Interfaces:**
@@ -141,13 +141,13 @@ export function cosmoRs(e: EntradaCosmoRs, opts?: { signal?: AbortSignal }): Pro
 ```ts
 // parametros.ts
 export interface ParametrosPaso { semilla: number; max_iteraciones: number; temperatura?: number }   // temperatura: sólo `solvation`
-export type HerramientaConParametros = 'descriptors' | 'geometry_3d' | 'minimize' | 'electronic' | 'solvation' | 'solvent_ranking';
-// clavesUsadas('solvation', *) = ['temperatura', 'semilla', 'max_iteraciones']; clavesUsadas('solvent_ranking', *) = []
+export type HerramientaConParametros = 'descriptors' | 'geometry_3d' | 'minimize' | 'electronic' | 'solvation' | 'solvent_order';
+// clavesUsadas('solvation', *) = ['temperatura', 'semilla', 'max_iteraciones']; clavesUsadas('solvent_order', *) = []
 // `temperatura`: número finito > 0 (no entero), sin valor por defecto: parametrosEfectivos NO la completa;
 // para una herramienta que la usa y no la recibe, error que nombra la clave.
 
 // formato.ts
-export type IdHerramienta = 'descriptors' | 'geometry_3d' | 'minimize' | 'electronic' | 'solvation' | 'solvent_ranking';
+export type IdHerramienta = 'descriptors' | 'geometry_3d' | 'minimize' | 'electronic' | 'solvation' | 'solvent_order';
 export type EntradaPaso = { tipo: 'muestra' } | { tipo: 'paso'; numero: number } | { tipo: 'pasos'; numeros: number[] };
 export interface SolventeReceta { nombre: string; smiles: string }               // smiles canónico
 export interface SolventeRegistrado extends SolventeReceta { archivo: ArchivoRef }
@@ -156,10 +156,10 @@ export interface SolventeRegistrado extends SolventeReceta { archivo: ArchivoRef
 // DiferenciaR1.que gana 'solvente'
 ```
 
-- Reglas de lectura y escritura nuevas, cada una con `ErrorDeFormato` que nombra la clave: `solvente` obligatorio en `solvation` y prohibido en las demás; `entrada` de tipo `pasos` sólo en `solvent_ranking`, con al menos dos números, todos de pasos anteriores, sin repetidos, y todos de herramienta `solvation`; `solvent_ranking` no admite otra entrada; `cancelado` no lleva `salida`, `ionizacion` ni `comparacion`; `temperatura` sólo en `parametros` de `solvation`.
+- Reglas de lectura y escritura nuevas, cada una con `ErrorDeFormato` que nombra la clave: `solvente` obligatorio en `solvation` y prohibido en las demás; `entrada` de tipo `pasos` sólo en `solvent_order`, con al menos dos números, todos de pasos anteriores, sin repetidos, y todos de herramienta `solvation`; `solvent_order` no admite otra entrada; `cancelado` no lleva `salida`, `ionizacion` ni `comparacion`; `temperatura` sólo en `parametros` de `solvation`.
 - Un experimento o método escrito antes de esta rama (sin ninguna de estas claves) se lee igual que hoy.
 
-- [ ] **Step 1: Tests en rojo:** un caso por regla, con TOML escrito a mano; ida y vuelta de un experimento con un paso `solvation` `ok`, uno `cancelado` y un `solvent_ranking`; ida y vuelta de un método con dos `solvation` y un `solvent_ranking`; los fixtures de `tests/experimentos-formato.test.ts` (anteriores) siguen leyéndose; `parametrosEfectivos` con `temperatura` 303.15 la acepta y con `temperatura` 0, `NaN` o texto la rechaza nombrándola; sin `temperatura` no la inventa.
+- [ ] **Step 1: Tests en rojo:** un caso por regla, con TOML escrito a mano; ida y vuelta de un experimento con un paso `solvation` `ok`, uno `cancelado` y un `solvent_order`; ida y vuelta de un método con dos `solvation` y un `solvent_order`; los fixtures de `tests/experimentos-formato.test.ts` (anteriores) siguen leyéndose; `parametrosEfectivos` con `temperatura` 303.15 la acepta y con `temperatura` 0, `NaN` o texto la rechaza nombrándola; sin `temperatura` no la inventa.
 - [ ] **Step 2:** Correr. Esperado: FALLA.
 - [ ] **Step 3:** Implementar. `FORMATO_VIGENTE` no cambia (decisión del diseño, punto 3).
 - [ ] **Step 4:** `npm test`, `npm run lint`, `npm run test:browser`.
@@ -197,7 +197,7 @@ export interface SolvatacionGobernada {
 
 - Bloqueos con nombre, antes de calcular y sin número: soluto o solvente con carga formal o más de un fragmento (regla S1, veredicto «bloquea»); soluto que S1 bloquea por su declaración (como hoy); falta `ctx.solvente`; el solvente no es un archivo `smiles` legible; falta la temperatura.
 - El texto de S5 se arma de los parámetros: «un confórmero por molécula, MMFF94, semilla N, tope M iteraciones».
-- `cadena.ts`: `correrCadena` resuelve el solvente de cada paso `solvation` buscando en la campaña un archivo `smiles` con ese SMILES canónico; si no hay, error con nombre antes de correr nada (en `verificarCadena`); un paso cancelado detiene la cadena igual que uno bloqueado. `solvent_ranking` no se ejecuta en esta tarea: `ejecutarPaso` lo rechaza con un error que dice que llega en la Tarea 5 (se reemplaza ahí).
+- `cadena.ts`: `correrCadena` resuelve el solvente de cada paso `solvation` buscando en la campaña un archivo `smiles` con ese SMILES canónico; si no hay, error con nombre antes de correr nada (en `verificarCadena`); un paso cancelado detiene la cadena igual que uno bloqueado. `solvent_order` no se ejecuta en esta tarea: `ejecutarPaso` lo rechaza con un error que dice que llega en la Tarea 5 (se reemplaza ahí).
 - `repeticion.ts`: `diferenciasR1` suma, por cada paso `solvation`, la comparación de la huella del archivo del solvente con la registrada (`que: 'solvente'`, con el nombre); solvente ausente → error con nombre, sin confirmación posible, como la muestra ausente.
 - `registro.ts`: un paso `solvation` se graba en el experimento del **soluto**.
 
@@ -217,7 +217,7 @@ export interface SolvatacionGobernada {
 
 **Files:**
 - Create: `src/lib/solvatacion/ordenamiento.ts`, `src/lib/solvatacion/estadistica.ts`, `src/data/referencia/resultado-calculado.json` (vacío de resultados en esta tarea: `{ "conjuntos": [] }`)
-- Modify: `src/lib/experimentos/ejecutor.ts` (`solvent_ranking`), `src/lib/experimentos/cadena.ts`
+- Modify: `src/lib/experimentos/ejecutor.ts` (`solvent_order`), `src/lib/experimentos/cadena.ts`
 - Test: `tests/solvatacion-ordenamiento.test.ts`
 
 **Interfaces:**
@@ -256,7 +256,7 @@ export interface Ordenamiento {
 - Menos de dos solventes con resultado → error con nombre (no es S4 ni S6).
 - Repetidos: mismo SMILES canónico con más de un resultado → entra el de número de paso mayor; los demás van a `repetidos` con su valor.
 - S7: `dominio.texto` se genera de `CONJUNTOS` y `validacion` (solutos, número de solventes, cita, Spearman y Kendall, peores casos, «un confórmero por molécula»); `fueraDeDominio` lista, en una línea cada uno, el soluto con elementos fuera de C, H, N, O y cada solvente cuyo SMILES canónico no está en `SOLVENTES_DE_LISTA`. No bloquea.
-- El archivo de ordenamiento es JSON, kind `solvent_ranking`, nombre `${base}_ordenamiento.json`; el paso se registra con `entrada: { tipo: 'pasos', numeros }`, sin motores, `salida.valores` vacío (los números viven en los pasos de origen; el ordenamiento los cita por paso).
+- El archivo de ordenamiento es JSON, kind `solvent_order`, nombre `${base}_ordenamiento.json`; el paso se registra con `entrada: { tipo: 'pasos', numeros }`, sin motores, `salida.valores` vacío (los números viven en los pasos de origen; el ordenamiento los cita por paso).
 
 - [ ] **Step 1: Tests en rojo**
   - `spearman` y `kendallTauB`: un ejemplo de cinco puntos resuelto a mano en el comentario del test; y los 26 pares (x experimental, −RT ln γ calculado) de la tabla de paracetamol del issue #18, copiados en el test con su cita, dan 0.824 y 0.698 a tres decimales (valores calculados con SciPy el 31-dic, otra implementación).
@@ -292,14 +292,14 @@ export function crearColaDeSolvatacion(o: {
 
 - De a uno, en orden. `cancelar()` aborta el que corre y vacía los pendientes. Un error de uno no frena los siguientes; un `cancelado` sí (porque vació la cola).
 - Panel: elegir el soluto (archivo de estructura), la temperatura en K (campo obligatorio, sin valor precargado), tildar solventes de `SOLVENTES_DE_LISTA` o agregar un archivo SMILES propio, «Calcular en estos solventes», avance con el solvente en curso y el **tiempo transcurrido** (nunca un estimado), «Cancelar», y «Ordenar» sobre el experimento del soluto. Elegir un solvente de la lista crea su archivo `.smi` en la campaña si no existe uno con ese SMILES canónico (origen `generated`, nota de linaje con el conjunto de donde sale).
-- Inspector: una salida `solvation` muestra términos, `rt_ln_gamma`, temperatura, configuración, texto de S5 y motor; un `solvent_ranking` muestra la tabla ordenada, los «sin resultado», los repetidos, la validación (S6) y el dominio (S7). En ningún lugar se rotula `rt_ln_gamma` como solubilidad.
-- `INTERLOCKS_ACTIVOS`: entradas S4–S9 con título y «qué pasa si no se cumple» copiados del cuadro de reglas del diseño; S7 dice que declara y no bloquea. `gobierna`: `solvation` y/o `solvent_ranking` según corresponda.
-- Catálogo: herramientas `solvation` y `solvent_ranking` (panel). `server.ts` no cambia.
+- Inspector: una salida `solvation` muestra términos, `rt_ln_gamma`, temperatura, configuración, texto de S5 y motor; un `solvent_order` muestra la tabla ordenada, los «sin resultado», los repetidos, la validación (S6) y el dominio (S7). En ningún lugar se rotula `rt_ln_gamma` como solubilidad.
+- `INTERLOCKS_ACTIVOS`: entradas S4–S9 con título y «qué pasa si no se cumple» copiados del cuadro de reglas del diseño; S7 dice que declara y no bloquea. `gobierna`: `solvation` y/o `solvent_order` según corresponda.
+- Catálogo: herramientas `solvation` y `solvent_order` (panel). `server.ts` no cambia.
 
 - [ ] **Step 1: Tests en rojo**
   - Cola (nodo): tres solventes corren en orden, nunca dos a la vez (contador de concurrencia máxima = 1); `cancelar()` durante el segundo → primero `ok`, segundo `cancelado`, tercero nunca arranca, `pendientes` vacío; un error en el primero no impide el segundo; los segundos salen del reloj inyectado.
   - Interfaz (render estático): el panel no ofrece calcular sin temperatura; no muestra ningún texto con «estimado»/«faltan»; el inspector de un ordenamiento escrito a mano muestra validación y dominio; ningún rótulo dice «solubilidad» junto a `rt_ln_gamma`.
-  - Guardas de fuente: `server.ts` no contiene `solvation` ni `solvent_ranking`; `SolvatacionPanel.tsx` no llama a `cosmoRs(` ni a `calcularSolvatacion(` directamente (pasa por `ejecutarPaso`).
+  - Guardas de fuente: `server.ts` no contiene `solvation` ni `solvent_order`; `SolvatacionPanel.tsx` no llama a `cosmoRs(` ni a `calcularSolvatacion(` directamente (pasa por `ejecutarPaso`).
   - Navegador, con la app montada: etanol como soluto, 303.15 K, dos solventes de la lista (etanol y metanol) → dos salidas, un experimento con dos pasos `solvation`; «Ordenar» se niega por S6 (todavía no hay caso de referencia) con el mensaje que lo dice. (El caso que ordena se prueba en la Tarea 7.)
 - [ ] **Step 2:** Correr. Esperado: FALLA.
 - [ ] **Step 3:** Implementar.
@@ -333,3 +333,5 @@ export function crearColaDeSolvatacion(o: {
 - [ ] **Step 3:** Escribir. Bitácora: entrada en «Cambios de alcance» con las decisiones del dueño del 31-dic (20:34, 20:44, 21:12) y el cambio de S6.
 - [ ] **Step 4: Medición, no test.** En el navegador, paracetamol a 303.15 K en tres solventes de su tabla: tiempo de cada par, valores, y el ordenamiento resultante contra el experimental, en `docs/validacion/solvatacion-en-la-app.md` con fecha, commit, versiones, navegador y comando.
 - [ ] **Step 5:** `npm test`, `npm run lint`, `npm run test:browser`, `npx vite build`. Commit.
+
+> **Cambio de nombre (31-dic 22:00, decisión del coordinador):** la herramienta y el tipo de archivo que el diseño aprobado llamaba con la palabra inglesa para «ordenamiento por puesto» pasan a llamarse `solvent_order`. Motivo: `tests/sin-docking.test.ts` prohíbe esa palabra en todo `src/` (venía del vocabulario de docking) y el control no se toca. No cambia qué hace la herramienta.

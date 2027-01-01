@@ -33,10 +33,10 @@ Que un fisicoquímico pueda preguntar «¿en cuál de estos solventes se disuelv
 1. **Paso nuevo `solvation`.** Entradas: un soluto y **un** solvente, los dos archivos de estructura de la campaña. Parámetros: temperatura (K), semilla y tope de iteraciones del confórmero (los de siempre, para las dos moléculas). Salida: un archivo con los términos de openCOSMO-RS y el valor que se usa para ordenar, `rt_ln_gamma = residual + combinatorial`, con su bloque del harness. Se graba como paso del experimento del soluto, como los demás.
 2. **Fuera del hilo principal y cancelable.** Corre en un worker; «Cancelar» lo termina y el paso no deja número (queda registrado como cancelado, sin salida).
 3. **Lista de solventes.** El usuario elige de una lista que trae la app (los solventes de los dos casos de referencia, cada uno con nombre y SMILES) o agrega el suyo como archivo SMILES. «Calcular en estos solventes» encola un paso por solvente y muestra el avance.
-4. **Ordenamiento.** Herramienta `solvent_ranking`: toma los pasos `solvation` con resultado de **un** experimento y escribe un archivo de ordenamiento, de menor a mayor `rt_ln_gamma`, con el valor de cada solvente, las condiciones comunes y el texto del dominio validado.
+4. **Ordenamiento.** Herramienta `solvent_order`: toma los pasos `solvation` con resultado de **un** experimento y escribe un archivo de ordenamiento, de menor a mayor `rt_ln_gamma`, con el valor de cada solvente, las condiciones comunes y el texto del dominio validado.
 5. **Reglas S4–S9 activas** (abajo), en código salvo donde se diga.
 6. **Caso de referencia incluido.** La app trae los dos conjuntos experimentales (con su procedencia completa) y el resultado del caso de referencia calculado con el motor de esta versión.
-7. **Repetible.** `solvation` y `solvent_ranking` son pasos de experimento: se repiten con «Repetir» bajo R1 y entran en un método.
+7. **Repetible.** `solvation` y `solvent_order` son pasos de experimento: se repiten con «Repetir» bajo R1 y entran en un método.
 
 ## No objetivos
 
@@ -68,9 +68,9 @@ Que un fisicoquímico pueda preguntar «¿en cuál de estos solventes se disuelv
 
 | Regla | Qué exige | Cómo se impone |
 |---|---|---|
-| S4 | Un ordenamiento sólo compara pasos con el mismo soluto (huella del archivo), la misma temperatura, el mismo método y base, los mismos parámetros de confórmero y el mismo motor (nombre y versión) | Código: `solvent_ranking` se niega y nombra el paso y el campo que difiere |
+| S4 | Un ordenamiento sólo compara pasos con el mismo soluto (huella del archivo), la misma temperatura, el mismo método y base, los mismos parámetros de confórmero y el mismo motor (nombre y versión) | Código: `solvent_order` se niega y nombra el paso y el campo que difiere |
 | S5 | Se declara qué se hizo con los confórmeros: «un confórmero por molécula, MMFF94, semilla N» | Código: el texto va en cada salida y en el ordenamiento, generado de los parámetros registrados |
-| S6 | El ordenamiento sólo se ofrece si el caso de referencia fue calculado con el **mismo motor** (nombre y versión) y la misma configuración que los pasos que se ordenan | Código: si no coincide, `solvent_ranking` se niega y dice qué versión validó y cuál corre. El resultado del caso de referencia (Spearman y Kendall de cada conjunto) va escrito en todo ordenamiento |
+| S6 | El ordenamiento sólo se ofrece si el caso de referencia fue calculado con el **mismo motor** (nombre y versión) y la misma configuración que los pasos que se ordenan | Código: si no coincide, `solvent_order` se niega y dice qué versión validó y cuál corre. El resultado del caso de referencia (Spearman y Kendall de cada conjunto) va escrito en todo ordenamiento |
 | S7 | Todo ordenamiento declara el dominio validado: dos solutos neutros (paracetamol, antraceno), elementos C, H, N, O en el soluto, los solventes de esas dos tablas, un confórmero, y los peores casos conocidos | Código: texto fijo generado desde los datos de referencia; si el soluto tiene un elemento fuera de C, H, N, O o el solvente no está en las tablas, el ordenamiento lo dice en una línea de «fuera del dominio validado» (no bloquea) |
 | S8 | Todo dato experimental lleva fuente (DOI), tabla, temperatura, unidad y forma sólida | Código: el lector de datos de referencia rechaza una fila a la que le falte alguno |
 | S9 | El solvente se identifica por SMILES además del nombre | Código: el paso registra nombre, SMILES canónico y huella del archivo del solvente; S4 compara por SMILES canónico |
@@ -91,7 +91,7 @@ Que un fisicoquímico pueda preguntar «¿en cuál de estos solventes se disuelv
 - Un paso `solvation` tiene **dos entradas**: el soluto (como hoy: la muestra o un paso anterior) y el solvente (un archivo de la campaña, registrado con nombre, SMILES canónico y huella). El formato del experimento y del método gana ese campo, con la lectura estricta de siempre.
 - En un método, el solvente es parte de la receta (nombre y SMILES); al aplicarlo se busca en la campaña un archivo con ese SMILES canónico y, si no está, es un error con nombre antes de correr.
 - R1 suma una comparación: la huella del archivo de cada solvente.
-- `solvent_ranking` es un paso sin motor de cálculo propio: su entrada son pasos anteriores del mismo experimento; registra de cuáles salió.
+- `solvent_order` es un paso sin motor de cálculo propio: su entrada son pasos anteriores del mismo experimento; registra de cuáles salió.
 - Parámetros que usa `solvation`: `temperatura`, `semilla`, `max_iteraciones`. Método, base y puntos angulares no son parámetros del usuario en esta versión: se registran en la salida como parte del motor.
 
 ## Restricciones
@@ -121,7 +121,9 @@ Un revisor aparte leyó este documento como quien tiene que planificarlo y devol
 2. **Worker.** Uno nuevo por paso, que se termina al acabar o al cancelar. Los pasos `solvation` corren de a uno, en cola; no hay dos en paralelo. «Cancelar» termina el que corre y vacía la cola.
 3. **Estados.** Se agrega el estado `cancelado` (sin salida, sin números). Un paso que no converge es `bloqueado` por S3, como hoy. La versión del formato no cambia: se mergeó hoy y no hay archivos en uso que otra versión tenga que leer; se deja anotado.
 4. **Qué entra al ordenamiento.** Todos los pasos `solvation` con resultado del experimento. Los solventes pedidos que no tienen resultado (cancelados, bloqueados) figuran nombrados como «sin resultado», sin número. Hacen falta al menos dos solventes con resultado. Si el mismo solvente (por SMILES canónico) tiene dos resultados en las mismas condiciones, entra el más reciente y el ordenamiento lo dice, mostrando los dos valores; en condiciones distintas S4 ya se niega.
-5. **Método con varios solventes.** N pasos `solvation`, uno por solvente, y un paso `solvent_ranking` cuya entrada es la lista de esos pasos. La entrada de un paso pasa a admitir una lista de pasos anteriores, sólo para `solvent_ranking`.
+5. **Método con varios solventes.** N pasos `solvation`, uno por solvente, y un paso `solvent_order` cuya entrada es la lista de esos pasos. La entrada de un paso pasa a admitir una lista de pasos anteriores, sólo para `solvent_order`.
 6. **Caso de referencia en la app.** El resultado calculado va empaquetado como dato de la app (se lee al ordenar, para S6 y para escribir Spearman y Kendall). Lo genera quien implementa, con una corrida automatizada en el navegador que puede tardar horas; `docs/validacion/` guarda el cuaderno de esa medición. «Misma configuración» es: motor y versión, método, base, puntos angulares, semilla y tope de iteraciones del confórmero. La temperatura no: cada conjunto de referencia tiene la suya.
 7. **Anillos y demás ajustes.** El número de anillos es el del conjunto mínimo de anillos de OpenChemLib (1 para paracetamol, 3 para antraceno, los valores usados en lo medido), se pasa explícito y se registra. Volumen de líquido, radio de sonda y puntos angulares quedan en los valores por defecto de la librería, como en lo medido, y se registran.
 8. **Solventes de la lista.** Elegir uno crea su archivo SMILES en la campaña si no hay ya uno con el mismo SMILES canónico; si lo hay, se reutiliza. Así cada solvente tiene huella y entra en R1 como cualquier archivo.
+
+> **Cambio de nombre (31-dic 22:00, decisión del coordinador):** la herramienta y el tipo de archivo que el diseño aprobado llamaba con la palabra inglesa para «ordenamiento por puesto» pasan a llamarse `solvent_order`. Motivo: `tests/sin-docking.test.ts` prohíbe esa palabra en todo `src/` (venía del vocabulario de docking) y el control no se toca. No cambia qué hace la herramienta.
