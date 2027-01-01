@@ -1,3 +1,5 @@
+import { COSMORS_METHOD } from '../../engines/cosmors';
+import { EngineError } from '../../engines/errors';
 import { clavesUsadas, parametrosEfectivos, parametrosUsados, type ParametrosPaso } from '../../engines/parametros';
 import { MOTORES, type MotorRegistrado } from '../../engines/versiones';
 import type { FileKind, WorkspaceFile } from '../../types/workspace';
@@ -5,6 +7,7 @@ import {
   calcularDescriptores,
   calcularElectronica,
   calcularGeometria3D,
+  calcularSolvatacion,
   declaracionDeArchivo,
   minimizarGeometria,
   smilesDeArchivo,
@@ -13,17 +16,24 @@ import { DEFAULT_CRITERIA_FILENAME, resolveCampaignCriteria } from '../criteria'
 import type { RegistroIonizacion, VeredictoInterlock } from '../harnessContenido';
 import { InterlockError } from '../interlocks';
 import { bytesToText, computeSha256, textToBytes } from '../provenance';
-import type { ArchivoRef, EntradaPaso, IdHerramienta, PasoRegistrado } from './formato';
+import { DEFINICION_RT_LN_GAMMA, NOTA_ANILLOS, serializarSalidaSolvatacion } from '../solvatacion/salida';
+import { smilesCanonico } from '../solvatacion/referencia';
+import type { ArchivoRef, EntradaPaso, IdHerramienta, PasoRegistrado, SolventeRegistrado } from './formato';
 
 // Corre UN paso (una herramienta sobre un archivo) por las funciones gobernadas
 // de `calculos.ts` y devuelve el archivo de salida más el registro del paso.
 // No toca la interfaz ni el estado de la campaña: quien llama decide qué hacer
 // con el archivo (crearlo en el árbol, comparar, etc.).
 
-/** Las herramientas que hoy corren (`solvation` y `solvent_order` existen en el formato pero todavía no se ejecutan). */
+/**
+ * Las herramientas que corren sobre un solo archivo (las que la interfaz lanza
+ * hoy). `solvation` también corre, pero necesita además el archivo del solvente
+ * (`ContextoPaso.solvente`); `solvent_order` existe en el formato pero todavía no
+ * se ejecuta.
+ */
 export type HerramientaImplementada = Exclude<IdHerramienta, 'solvation' | 'solvent_order'>;
 
-/** Tipos de archivo que admite cada herramienta que corre, en el orden en que los busca el panel. */
+/** Tipos de archivo que admite cada herramienta de un solo archivo, en el orden en que los busca el panel. */
 export const TIPOS_ADMITIDOS: Record<HerramientaImplementada, Array<'smiles' | 'mol3d'>> = {
   descriptors: ['smiles', 'mol3d'],
   geometry_3d: ['smiles', 'mol3d'],
@@ -32,6 +42,7 @@ export const TIPOS_ADMITIDOS: Record<HerramientaImplementada, Array<'smiles' | '
 };
 
 const TIPOS_ADMITIDOS_NUEVAS: Record<Exclude<IdHerramienta, HerramientaImplementada>, Array<'smiles' | 'mol3d'>> = {
+  // El soluto; el solvente es siempre un archivo smiles (`ContextoPaso.solvente`).
   solvation: ['smiles', 'mol3d'],
   // Su entrada son pasos anteriores, nunca un archivo de estructura.
   solvent_order: [],
@@ -42,8 +53,9 @@ export function tiposAdmitidos(herramienta: IdHerramienta): Array<'smiles' | 'mo
   return herramienta === 'solvation' || herramienta === 'solvent_order' ? TIPOS_ADMITIDOS_NUEVAS[herramienta] : TIPOS_ADMITIDOS[herramienta];
 }
 
-export function esImplementada(herramienta: IdHerramienta): herramienta is HerramientaImplementada {
-  return herramienta !== 'solvation' && herramienta !== 'solvent_order';
+/** Si la herramienta corre (hoy todas menos `solvent_order`). */
+export function esImplementada(herramienta: IdHerramienta): boolean {
+  return herramienta !== 'solvent_order';
 }
 
 /**
@@ -51,7 +63,7 @@ export function esImplementada(herramienta: IdHerramienta): herramienta is Herra
  * Nunca se devuelve un resultado ni se omite el paso en silencio.
  */
 export function motivoNoImplementada(herramienta: IdHerramienta): string {
-  return `La herramienta «${herramienta}» todavía no está implementada: no corre, no deja ningún número y el paso no se registra como hecho.`;
+  return `La herramienta «${herramienta}» todavía no está implementada (llega en la Tarea 5 del plan de solvatación): no corre, no deja ningún número y el paso no se registra como hecho.`;
 }
 
 export interface ResultadoPaso {
@@ -74,8 +86,20 @@ export class PasoBloqueado extends Error {
   }
 }
 
+/** El cálculo se canceló a pedido: no hay archivo de salida ni números; el registro queda en estado `cancelado`. */
+export class PasoCancelado extends Error {
+  constructor(public registro: PasoRegistrado) {
+    super(`Se canceló «${registro.herramienta}»: no dejó ningún número.`);
+    this.name = 'PasoCancelado';
+  }
+}
+
 export interface ContextoPaso {
   files: WorkspaceFile[];
+  /** Sólo `solvation`: el archivo smiles del solvente (el soluto es la entrada). */
+  solvente?: WorkspaceFile;
+  /** Sólo `solvation`: el nombre del solvente (el de la receta); si falta, el título del .smi o el nombre del archivo. */
+  nombreSolvente?: string;
   parametros?: Partial<ParametrosPaso>;
   signal?: AbortSignal;
   ahora?: string;
@@ -116,6 +140,29 @@ function valoresDe(resultado: object): Record<string, number> {
 /** La regla de qué parámetros usa cada herramienta vive en `engines/parametros.ts`; se reexporta para la cadena y la repetición. */
 export { clavesUsadas };
 
+/**
+ * El SMILES y el nombre del archivo de un solvente: la primera línea que no está
+ * vacía ni es comentario; el primer campo es el SMILES y el resto, si hay, el
+ * nombre. Tiene que ser un archivo smiles que OpenChemLib lea; si no, error que
+ * nombra el archivo.
+ */
+export function leerSolvente(f: WorkspaceFile): { smiles: string; canonico: string; titulo: string } {
+  if (f.kind !== 'smiles') throw new Error(`El solvente «${f.name}» no es un archivo smiles (es de tipo «${f.kind}»): el solvente se da por su SMILES.`);
+  const linea = bytesToText(f.bytes)
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .find((l) => l && !l.startsWith('#'));
+  const [smiles = '', ...resto] = (linea ?? '').split(/\s+/);
+  let canonico: string;
+  try {
+    if (!smiles) throw new Error('no tiene ningún SMILES');
+    canonico = smilesCanonico(smiles);
+  } catch (e) {
+    throw new Error(`No se pudo leer el solvente «${f.name}»: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  return { smiles, canonico, titulo: resto.join(' ') };
+}
+
 function conSufijo(base: string, sufijo: string | undefined, extension: string): string {
   return `${base}${sufijo ?? ''}${extension}`;
 }
@@ -127,9 +174,9 @@ export async function ejecutarPaso(
   ctx: ContextoPaso
 ): Promise<ResultadoPaso> {
   if (!esImplementada(herramienta)) throw new Error(motivoNoImplementada(herramienta));
-  if (!(TIPOS_ADMITIDOS[herramienta] as FileKind[]).includes(entrada.kind)) {
+  if (!(tiposAdmitidos(herramienta) as FileKind[]).includes(entrada.kind)) {
     throw new Error(
-      `La herramienta «${herramienta}» no admite archivos de tipo «${entrada.kind}» (${entrada.name}); admite: ${TIPOS_ADMITIDOS[herramienta].join(', ')}.`
+      `La herramienta «${herramienta}» no admite archivos de tipo «${entrada.kind}» (${entrada.name}); admite: ${tiposAdmitidos(herramienta).join(', ')}.`
     );
   }
   const fecha = ctx.ahora ?? new Date().toISOString();
@@ -145,6 +192,20 @@ export async function ejecutarPaso(
   const entradaArchivo: ArchivoRef = { nombre: entrada.name, sha256: entrada.sha256 };
   // Valida los pedidos antes de calcular: una clave desconocida o inválida es un error, no un valor por defecto.
   const parametros = parametrosUsados(herramienta, entrada.kind, parametrosEfectivos(ctx.parametros, herramienta));
+  // El solvente se valida antes de calcular: sin él, o ilegible, no hay paso.
+  let solvente: { smiles: string; registrado: SolventeRegistrado } | undefined;
+  if (herramienta === 'solvation') {
+    if (!ctx.solvente) throw new Error(`La herramienta «solvation» necesita el archivo del solvente y no se lo pasaron (${entrada.name}): no corre.`);
+    const leido = leerSolvente(ctx.solvente);
+    solvente = {
+      smiles: leido.smiles,
+      registrado: {
+        nombre: ctx.nombreSolvente ?? (leido.titulo || sanitizeBaseName(ctx.solvente.name)),
+        smiles: leido.canonico,
+        archivo: { nombre: ctx.solvente.name, sha256: ctx.solvente.sha256 },
+      },
+    };
+  }
   const calculo = {
     files: ctx.files,
     declaracion: declaracionDeArchivo(entrada),
@@ -191,6 +252,46 @@ export async function ejecutarPaso(
       ionizacion = min.ionizacion;
       motores = min.motores;
       valores = valoresDe(min);
+    } else if (herramienta === 'solvation') {
+      const sv = solvente!;
+      const smilesSoluto = smilesDeArchivo(entrada);
+      const r = await calcularSolvatacion({ smiles: smilesSoluto }, { smiles: sv.smiles, nombre: sv.registrado.nombre }, { ...calculo, signal: ctx.signal });
+      nombre = conSufijo(`${base}_solv_${sanitizeBaseName(ctx.solvente!.name)}`, ctx.sufijo, '.json');
+      kind = 'solvation';
+      const geometria = (g: typeof r.soluto.geometria) => ({ numeros_atomicos: [...g.atomicNumbers], xyz_angstrom: [...g.xyz] });
+      texto = serializarSalidaSolvatacion({
+        rt_ln_gamma: r.rt_ln_gamma,
+        unidad: 'kJ/mol',
+        definicion: DEFINICION_RT_LN_GAMMA,
+        temperatura_k: r.temperaturaK,
+        soluto: {
+          archivo: entradaArchivo,
+          smiles: smilesSoluto,
+          smiles_canonico: smilesCanonico(smilesSoluto),
+          anillos: r.soluto.anillos,
+          geometria: geometria(r.soluto.geometria),
+        },
+        solvente: {
+          nombre: sv.registrado.nombre,
+          archivo: sv.registrado.archivo,
+          smiles: sv.smiles,
+          smiles_canonico: sv.registrado.smiles,
+          anillos: r.solvente.anillos,
+          geometria: geometria(r.solvente.geometria),
+        },
+        anillos_al_motor: NOTA_ANILLOS,
+        confórmeros: r.confórmeros,
+        configuracion: { ...r.configuracion },
+        metodo: COSMORS_METHOD,
+        motor: MOTORES.occjs,
+        terminos: r.terminos,
+        harness: r.harness,
+      });
+      resumen = `RT ln γ (residual + combinatorial) ${r.rt_ln_gamma} kJ/mol: ${entrada.name} en ${sv.registrado.nombre} a ${r.temperaturaK} K (${COSMORS_METHOD}; ${r.confórmeros})`;
+      veredictos = r.harness.veredictos;
+      ionizacion = r.harness.ionizacion;
+      motores = r.harness.motores ?? motores;
+      valores = { ...valoresDe(r.terminos), rt_ln_gamma: r.rt_ln_gamma };
     } else {
       const el = await calcularElectronica(smilesDeArchivo(entrada), { ...calculo, signal: ctx.signal });
       nombre = conSufijo(`${base}_electronica`, ctx.sufijo, '.json');
@@ -204,20 +305,21 @@ export async function ejecutarPaso(
       valores = valoresDe(el);
     }
   } catch (e) {
-    if (e instanceof InterlockError) {
-      const registro: PasoRegistrado = {
-        herramienta,
-        entrada: entradaPaso,
-        parametros,
-        estado: 'bloqueado',
-        fecha,
-        entradaArchivo,
-        motores,
-        criterios: refCriterios,
-        veredictos: [e.veredicto],
-      };
-      throw new PasoBloqueado(e, registro);
-    }
+    const sinSalida = (estado: 'bloqueado' | 'cancelado', veredictosDelPaso: VeredictoInterlock[]): PasoRegistrado => ({
+      herramienta,
+      entrada: entradaPaso,
+      parametros,
+      ...(solvente ? { solvente: solvente.registrado } : {}),
+      estado,
+      fecha,
+      entradaArchivo,
+      motores,
+      criterios: refCriterios,
+      veredictos: veredictosDelPaso,
+    });
+    if (e instanceof InterlockError) throw new PasoBloqueado(e, sinSalida('bloqueado', [e.veredicto]));
+    // Sólo `solvation` registra la cancelación (las demás herramientas no la registran todavía).
+    if (herramienta === 'solvation' && e instanceof EngineError && e.cancelado) throw new PasoCancelado(sinSalida('cancelado', []));
     throw e;
   }
 
@@ -226,6 +328,7 @@ export async function ejecutarPaso(
     herramienta,
     entrada: entradaPaso,
     parametros,
+    ...(solvente ? { solvente: solvente.registrado } : {}),
     estado: 'ok',
     fecha,
     entradaArchivo,

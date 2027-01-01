@@ -622,7 +622,7 @@ describe('parámetros de solvatación', () => {
   });
 });
 
-describe('las dos herramientas nuevas no se ejecutan todavía', () => {
+describe('solvent_order no se ejecuta todavía (solvation corre desde la Tarea 4: tests/solvatacion-paso.test.ts)', () => {
   const smiles: WorkspaceFile = {
     id: 'f1',
     name: 'soluto.smi',
@@ -637,17 +637,17 @@ describe('las dos herramientas nuevas no se ejecutan todavía', () => {
     selectedForContext: true,
   };
 
-  test.each(['solvation', 'solvent_order'] as const)('ejecutarPaso rechaza «%s» nombrándola, sin resultado', async (h) => {
+  test.each(['solvent_order'] as const)('ejecutarPaso rechaza «%s» nombrándola, sin resultado', async (h) => {
     const e = await ejecutarPaso(h, smiles, { tipo: 'muestra' }, { files: [smiles], parametros: { temperatura: 303.15 } }).catch((x: unknown) => x);
     expect(e).toBeInstanceOf(Error);
     expect((e as Error).message).toContain(h);
     expect((e as Error).message).toContain('todavía no está implementada');
   });
 
-  test('una cadena con solvation se rechaza entera antes de correr nada, con el número de paso', () => {
+  test('una cadena con solvent_order se rechaza entera antes de correr nada, con el número de paso', () => {
     const pasos = [
       { herramienta: 'descriptors' as const, entrada: { tipo: 'muestra' as const }, parametros: {} },
-      { herramienta: 'solvation' as const, entrada: { tipo: 'muestra' as const }, parametros: { temperatura: 303.15, semilla: 42, max_iteraciones: 4000 }, solvente: { nombre: 'metanol', smiles: 'CO' } },
+      { herramienta: 'solvent_order' as const, entrada: { tipo: 'pasos' as const, numeros: [1, 1] }, parametros: {} },
     ];
     let dicho = '';
     expect(() =>
@@ -660,8 +660,8 @@ describe('las dos herramientas nuevas no se ejecutan todavía', () => {
         },
         () => new Error('muestra no admitida')
       )
-    ).toThrow(/solvation/);
-    expect(dicho).toMatch(/^2: .*solvation.*todavía no está implementada/);
+    ).toThrow(/solvent_order/);
+    expect(dicho).toMatch(/^2: .*solvent_order.*todavía no está implementada/);
   });
 
   test('tipos admitidos y motores de las dos herramientas', () => {

@@ -1,4 +1,7 @@
+import { Molecule } from 'openchemlib';
+import { CONFIGURACION_COSMORS, cosmoRs, type TerminosCosmoRs } from '../engines/cosmors';
 import { EngineError } from '../engines/errors';
+import { generateConformer, minimizeMmff94, registerOclResources, type Geometry3D } from '../engines/ocl3d';
 import { parametrosEfectivos, parametrosUsados, type ParametrosPaso } from '../engines/parametros';
 import { MOTORES, type MotorRegistrado } from '../engines/versiones';
 import type { ProtonationDeclaration, WorkspaceFile } from '../types/workspace';
@@ -303,4 +306,136 @@ export async function calcularElectronica(
   exigirCarga(el.charge, registro, criterios, ctx.ahora);
   const v3 = veredicto('S3', 'pasa', 'S3: MMFF94 y el SCF de GFN2-xTB convergieron.', criterios, ctx.ahora);
   return { ...el, harness: bloque(criterios, registro, [v1, v3], motores, parametros) };
+}
+
+/** Conjunto mínimo de anillos de OpenChemLib (SSSR): 1 en paracetamol, 3 en antraceno, 0 en etanol. */
+export function anillosDe(smiles: string): number {
+  const mol = Molecule.fromSmiles(smiles);
+  mol.ensureHelperArrays(Molecule.cHelperRings);
+  return mol.getRingSet().getSize();
+}
+
+export interface SolvatacionGobernada {
+  terminos: TerminosCosmoRs;
+  /** residual + combinatorial (kJ/mol). */
+  rt_ln_gamma: number;
+  temperaturaK: number;
+  soluto: { smiles: string; anillos: number; geometria: Geometry3D };
+  /** Los anillos del solvente se cuentan y se registran; occjs recibe sólo los del soluto. */
+  solvente: { nombre: string; smiles: string; anillos: number; geometria: Geometry3D };
+  configuracion: typeof CONFIGURACION_COSMORS;
+  /** Qué se hizo con los confórmeros, armado de los parámetros. */
+  confórmeros: string;
+  harness: BloqueHarness;
+}
+
+/** «un confórmero por molécula, MMFF94, semilla N, tope M iteraciones». */
+export function textoConformeros(p: { semilla: number; max_iteraciones: number }): string {
+  return `un confórmero por molécula, MMFF94, semilla ${p.semilla}, tope ${p.max_iteraciones} iteraciones`;
+}
+
+/** openCOSMO-RS sólo se calcula con especies neutras (carga total 0) de un solo fragmento: si no, S1 bloquea sin calcular. */
+function exigirNeutraDeUnFragmento(
+  rol: 'soluto' | 'solvente',
+  etiqueta: string,
+  e: { cargaFormal: number; fragmentos: number },
+  criterios: ResolvedCampaignCriteria,
+  ahora?: string
+) {
+  const problemas = [
+    ...(e.cargaFormal !== 0 ? [`tiene carga formal total ${e.cargaFormal}`] : []),
+    ...(e.fragmentos > 1 ? [`tiene ${e.fragmentos} fragmentos`] : []),
+  ];
+  if (problemas.length === 0) return;
+  throw new InterlockError(
+    veredicto(
+      'S1',
+      'bloquea',
+      `S1: el ${rol} ${etiqueta} ${problemas.join(' y ')}; openCOSMO-RS se calcula sólo con especies neutras de un solo fragmento. No se calculó.`,
+      criterios,
+      ahora
+    )
+  );
+}
+
+/** Confórmero de OpenChemLib + MMFF94; una minimización que no convergió es S3 (nombra la molécula). */
+function geometriaMmff(
+  rol: 'soluto' | 'solvente',
+  smiles: string,
+  p: { semilla: number; max_iteraciones: number },
+  criterios: ResolvedCampaignCriteria,
+  ahora?: string
+): Geometry3D {
+  try {
+    const res = minimizeMmff94(generateConformer(smiles, p.semilla).molfile, { maxIterations: p.max_iteraciones });
+    if (!res.converged) {
+      throw new EngineError('ocl', `MMFF94 no convergió en el tope de ${res.iterationsUpperBound} iteraciones para el ${rol}; no se calcula con una geometría a medio minimizar.`, {
+        noConvergio: true,
+      });
+    }
+    return res.geometry;
+  } catch (e) {
+    throw comoS3(e, criterios, ahora);
+  }
+}
+
+/**
+ * Energía libre de solvatación openCOSMO-RS de un soluto en un solvente,
+ * gobernada. Antes de calcular: soluto y solvente neutros y de un solo
+ * fragmento (S1 bloquea), y el soluto además pasa por S1 como siempre. Cada
+ * molécula: un confórmero de OpenChemLib + MMFF94 con la semilla y el tope de los
+ * parámetros. Los anillos del soluto (OpenChemLib, conjunto mínimo) se pasan
+ * explícitos al motor. Sin convergencia (MMFF94 o un SCF de openCOSMO-RS) → S3,
+ * sin número; un cálculo cancelado sale como el `EngineError` con `cancelado`
+ * del motor; cualquier otro error del motor sale tal cual, nombrándolo. La
+ * temperatura es obligatoria (no tiene valor por defecto).
+ */
+export async function calcularSolvatacion(
+  soluto: { smiles: string },
+  solvente: { smiles: string; nombre: string },
+  ctx: ContextoCalculo & { signal?: AbortSignal }
+): Promise<SolvatacionGobernada> {
+  const efectivos = parametrosEfectivos(ctx.parametros, 'solvation');
+  const parametros = parametrosUsados('solvation', 'smiles', efectivos);
+  const temperaturaK = parametros.temperatura as number;
+  const motores = [MOTORES.openchemlib, MOTORES.occjs];
+  const criterios = resolveCampaignCriteria(ctx.files);
+  const eSoluto = estructuraParaIonizacion({ smiles: soluto.smiles });
+  exigirNeutraDeUnFragmento('soluto', `«${soluto.smiles}»`, eSoluto, criterios, ctx.ahora);
+  const eSolvente = estructuraParaIonizacion({ smiles: solvente.smiles });
+  exigirNeutraDeUnFragmento('solvente', `«${solvente.nombre}» («${solvente.smiles}»)`, eSolvente, criterios, ctx.ahora);
+  const { v1, registro } = gobernarS1(eSoluto, ctx);
+  exigirCarga(0, registro, criterios, ctx.ahora);
+
+  await registerOclResources();
+  const gSoluto = geometriaMmff('soluto', soluto.smiles, efectivos, criterios, ctx.ahora);
+  const gSolvente = geometriaMmff('solvente', solvente.smiles, efectivos, criterios, ctx.ahora);
+  exigirCarga(gSoluto.formalCharge, registro, criterios, ctx.ahora);
+  const anillos = anillosDe(soluto.smiles);
+  const anillosSolvente = anillosDe(solvente.smiles);
+
+  let terminos: TerminosCosmoRs;
+  try {
+    terminos = await cosmoRs({ soluto: gSoluto, solvente: gSolvente, temperaturaK, anillosSoluto: anillos }, { signal: ctx.signal });
+  } catch (e) {
+    throw comoS3(e, criterios, ctx.ahora);
+  }
+  if (terminos.numRings !== anillos) {
+    throw new EngineError('cosmors', `occjs informó ${String(terminos.numRings)} anillos y se le pasaron ${anillos}; no se informa el resultado.`);
+  }
+  const noFinitos = Object.entries(terminos).filter(([, v]) => typeof v !== 'number' || !Number.isFinite(v));
+  if (noFinitos.length > 0) {
+    throw new EngineError('cosmors', `openCOSMO-RS devolvió valores que no son números finitos: ${noFinitos.map(([k]) => k).join(', ')}.`);
+  }
+  const v3 = veredicto('S3', 'pasa', 'S3: MMFF94 (soluto y solvente) y los SCF de openCOSMO-RS convergieron.', criterios, ctx.ahora);
+  return {
+    terminos: { ...terminos },
+    rt_ln_gamma: terminos.residual + terminos.combinatorial,
+    temperaturaK,
+    soluto: { smiles: soluto.smiles, anillos, geometria: gSoluto },
+    solvente: { nombre: solvente.nombre, smiles: solvente.smiles, anillos: anillosSolvente, geometria: gSolvente },
+    configuracion: CONFIGURACION_COSMORS,
+    confórmeros: textoConformeros(efectivos),
+    harness: bloque(criterios, registro, [v1, v3], motores, parametros),
+  };
 }

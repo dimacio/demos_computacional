@@ -1,7 +1,18 @@
 import { parametrosEfectivos } from '../../engines/parametros';
 import type { Campaign, FileKind, WorkspaceFile } from '../../types/workspace';
 import { auditFileContent, computeSha256, textToBytes } from '../provenance';
-import { clavesUsadas, ejecutarPaso, esImplementada, MOTORES_POR_HERRAMIENTA, motivoNoImplementada, PasoBloqueado, tiposAdmitidos } from './ejecutor';
+import { smilesCanonico } from '../solvatacion/referencia';
+import {
+  clavesUsadas,
+  ejecutarPaso,
+  esImplementada,
+  leerSolvente,
+  MOTORES_POR_HERRAMIENTA,
+  motivoNoImplementada,
+  PasoBloqueado,
+  PasoCancelado,
+  tiposAdmitidos,
+} from './ejecutor';
 import {
   ErrorDeFormato,
   leerExperimento,
@@ -11,6 +22,8 @@ import {
   type IdHerramienta,
   type PasoMetodo,
   type PasoRegistrado,
+  type SolventeReceta,
+  type SolventeRegistrado,
 } from './formato';
 
 // Lo que comparten repetir un experimento y aplicar un método: correr una cadena
@@ -39,18 +52,55 @@ const KIND_DE_SALIDA: Record<IdHerramienta, FileKind> = {
 };
 
 /**
+ * El archivo del solvente de un paso `solvation` en la campaña: un archivo smiles
+ * con el mismo SMILES canónico que el solvente (la identidad es el SMILES, nunca
+ * el nombre del solvente). Si el paso es de un experimento (trae la huella del
+ * archivo con el que corrió) y hay varios candidatos, gana el de la misma huella
+ * y después el del mismo nombre de archivo. Sin candidatos: null. Varios sin
+ * forma de elegir: error que los nombra.
+ */
+export function resolverSolvente(solvente: SolventeReceta | SolventeRegistrado, files: WorkspaceFile[]): WorkspaceFile | null {
+  const buscado = smilesCanonico(solvente.smiles);
+  const candidatos = files.filter((f) => {
+    if (f.kind !== 'smiles') return false;
+    try {
+      return leerSolvente(f).canonico === buscado;
+    } catch {
+      return false;
+    }
+  });
+  if (candidatos.length <= 1) return candidatos[0] ?? null;
+  const archivo = 'archivo' in solvente ? solvente.archivo : undefined;
+  const elegido = archivo && (candidatos.find((f) => f.sha256 === archivo.sha256) ?? candidatos.find((f) => f.name === archivo.nombre));
+  if (elegido) return elegido;
+  throw new Error(
+    `Hay ${candidatos.length} archivos smiles con el SMILES del solvente «${solvente.nombre}» (${buscado}): ${candidatos.map((f) => f.name).join(', ')}; dejá uno solo: la app no elige uno por su cuenta.`
+  );
+}
+
+/** Mensaje de un solvente que no está en la campaña. */
+export function motivoSolventeAusente(solvente: SolventeReceta | SolventeRegistrado): string {
+  return `no hay en la campaña un archivo smiles con el SMILES canónico del solvente «${solvente.nombre}» (${solvente.smiles})${
+    'archivo' in solvente ? `; se registró ${solvente.archivo.nombre} (SHA-256 ${solvente.archivo.sha256})` : ''
+  }. Cargalo antes de correr.`;
+}
+
+/**
  * Verifica TODA la cadena antes de correr nada: la entrada de cada paso es de un
  * tipo que su herramienta admite y los parámetros escritos son exactamente los que
  * el motor usa con esa entrada (ni uno de más ni uno de menos: un valor por defecto
  * silencioso sería una afirmación falsa sobre lo que se corrió). El tipo de la
  * entrada es el de la muestra o el de la salida del paso anterior que la provee.
+ * El solvente de cada paso `solvation` tiene que estar en `files` (por SMILES
+ * canónico, `resolverSolvente`).
  * `falla` arma el error del que llama (método o experimento) con número de paso.
  */
 export function verificarCadena(
   pasos: PasoMetodo[],
   tipoMuestra: FileKind,
   falla: (paso: number, motivo: string) => Error,
-  muestraNoAdmitida: (herramienta: IdHerramienta, tipo: string) => Error
+  muestraNoAdmitida: (herramienta: IdHerramienta, tipo: string) => Error,
+  files?: WorkspaceFile[]
 ): void {
   pasos.forEach((p, i) => {
     // Una herramienta que el formato conoce pero que todavía no corre rechaza la cadena entera antes de correr nada.
@@ -82,6 +132,17 @@ export function verificarCadena(
     } catch (e) {
       throw falla(i + 1, e instanceof Error ? e.message : String(e));
     }
+    if (p.herramienta === 'solvation') {
+      if (!p.solvente) throw falla(i + 1, '«solvation» no dice cuál es el solvente.');
+      if (!files) throw falla(i + 1, `no se pasaron los archivos de la campaña: no se puede buscar el solvente «${p.solvente.nombre}».`);
+      let archivo: WorkspaceFile | null;
+      try {
+        archivo = resolverSolvente(p.solvente, files);
+      } catch (e) {
+        throw falla(i + 1, e instanceof Error ? e.message : String(e));
+      }
+      if (!archivo) throw falla(i + 1, motivoSolventeAusente(p.solvente));
+    }
   });
 }
 
@@ -108,13 +169,27 @@ export async function correrCadena(o: OpcionesCadena): Promise<{ files: Workspac
   let detenidoEn: number | undefined;
 
   for (const [i, original] of o.pasos.entries()) {
-    o.signal?.throwIfAborted();
+    // Detenida la cadena (bloqueo o cancelación), el resto se registra `no_corrido` aunque la señal esté abortada.
+    if (detenidoEn === undefined) o.signal?.throwIfAborted();
     // Defensa en profundidad: `verificarCadena` ya rechaza estas herramientas antes de correr; acá ni un paso se omite en silencio.
     if (!esImplementada(original.herramienta)) throw new Error(`Paso ${i + 1}: ${motivoNoImplementada(original.herramienta)}`);
+    // El solvente de un `solvation` se busca en la campaña de partida (verificarCadena ya comprobó que está).
+    let solvente: { archivo: WorkspaceFile; registrado: SolventeRegistrado } | undefined;
+    if (original.herramienta === 'solvation') {
+      const archivo = original.solvente ? resolverSolvente(original.solvente, o.files) : null;
+      if (!original.solvente || !archivo) {
+        throw new Error(`Paso ${i + 1}: ${original.solvente ? motivoSolventeAusente(original.solvente) : '«solvation» no dice cuál es el solvente.'}`);
+      }
+      solvente = {
+        archivo,
+        registrado: { nombre: original.solvente.nombre, smiles: leerSolvente(archivo).canonico, archivo: { nombre: archivo.name, sha256: archivo.sha256 } },
+      };
+    }
     const noCorrido = (): PasoRegistrado => ({
       herramienta: original.herramienta,
       entrada: original.entrada,
       parametros: original.parametros,
+      ...(solvente ? { solvente: solvente.registrado } : {}),
       estado: 'no_corrido',
       fecha: o.ahora,
       motores: MOTORES_POR_HERRAMIENTA[original.herramienta],
@@ -141,6 +216,7 @@ export async function correrCadena(o: OpcionesCadena): Promise<{ files: Workspac
         signal: o.signal,
         ahora: o.ahora,
         sufijo: o.sufijo,
+        ...(solvente ? { solvente: solvente.archivo, nombreSolvente: solvente.registrado.nombre } : {}),
       });
       const bytes = r.archivo.bytes;
       const salida: WorkspaceFile = {
@@ -152,7 +228,7 @@ export async function correrCadena(o: OpcionesCadena): Promise<{ files: Workspac
         sha256: r.registro.salida!.sha256,
         createdAt: o.ahora,
         version: 1,
-        origin: { type: 'generated', toolId: original.herramienta, toolLabel: o.etiqueta(original.herramienta), parentFileIds: [entrada.id] },
+        origin: { type: 'generated', toolId: original.herramienta, toolLabel: o.etiqueta(original.herramienta), parentFileIds: [entrada.id, ...(solvente ? [solvente.archivo.id] : [])] },
         audit: auditFileContent(r.archivo.nombre, r.archivo.kind, bytes),
         selectedForContext: true,
         lineageNotes: [o.notaDeLinaje(i, original)],
@@ -162,7 +238,8 @@ export async function correrCadena(o: OpcionesCadena): Promise<{ files: Workspac
       salidas.push(salida);
       files = [...files, salida];
     } catch (e) {
-      if (!(e instanceof PasoBloqueado)) throw e;
+      // Un paso cancelado detiene la cadena igual que uno bloqueado: queda registrado, sin salida.
+      if (!(e instanceof PasoBloqueado) && !(e instanceof PasoCancelado)) throw e;
       pasos.push(e.registro);
       salidas.push(undefined);
       detenidoEn = i + 1;

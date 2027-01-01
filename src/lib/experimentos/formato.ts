@@ -186,7 +186,8 @@ function problemaDeCancelado(p: PasoRegistrado): { clave: string; esperado: stri
 /** Herramientas que no registran ionización: no parten de una estructura que S1 tenga que mirar. */
 const sinIonizacion = (h: IdHerramienta) => h === 'descriptors' || h === 'solvent_order';
 
-class Lector {
+/** Lector estricto de tablas (también lo usa el lector de la salida de solvatación). */
+export class Lector {
   constructor(private archivo: string) {}
 
   falla(clave: string, esperado: string): never {

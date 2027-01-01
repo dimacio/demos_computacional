@@ -10,7 +10,9 @@ import {
   type PasoRegistrado,
 } from './formato';
 
-// Cada paso que termina (ok o bloqueado) se agrega al experimento de su muestra.
+// Cada paso que termina (ok, bloqueado o cancelado) se agrega al experimento de su
+// muestra. Un paso `solvation` va al experimento del SOLUTO (su entrada), nunca al
+// del solvente.
 // Funciones puras sobre los archivos de la campaña: no tocan el estado de la
 // interfaz; quien llama aplica el resultado (ver `fusionarRegistro`).
 
@@ -154,6 +156,12 @@ export async function registrarPaso(
 ): Promise<CampanaRegistro> {
   if (!esEstructura(entrada)) {
     throw new Error(`No se puede registrar el paso: la entrada «${entrada.name}» no es una estructura (tipo ${entrada.kind}).`);
+  }
+  // El solvente no es la muestra de un paso solvation: la entrada tiene que ser el archivo sobre el que corrió, el soluto.
+  if (registro.herramienta === 'solvation' && registro.entradaArchivo && registro.entradaArchivo.sha256 !== entrada.sha256) {
+    throw new Error(
+      `No se puede registrar el paso solvation en el experimento de «${entrada.name}»: corrió sobre el soluto «${registro.entradaArchivo.nombre}» y se graba en el experimento del soluto.`
+    );
   }
   const { muestra, ubicado, desde } = ubicarPaso(campana, entrada);
   const tipo = muestra.kind as TipoMuestra;

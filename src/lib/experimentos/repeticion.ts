@@ -4,7 +4,7 @@ import { declaracionDeArchivo, evaluarS1Previo } from '../calculos';
 import { resolveCampaignCriteria } from '../criteria';
 import { InterlockError, veredicto } from '../interlocks';
 import { auditFileContent, bytesToText, computeSha256, textToBytes } from '../provenance';
-import { correrCadena, grabarExperimentoCerrado, idNuevo, numeroLibre, verificarCadena } from './cadena';
+import { correrCadena, grabarExperimentoCerrado, idNuevo, motivoSolventeAusente, numeroLibre, resolverSolvente, verificarCadena } from './cadena';
 import { clavesUsadas, MOTORES_POR_HERRAMIENTA, tiposAdmitidos } from './ejecutor';
 import {
   FORMATO_VIGENTE,
@@ -17,6 +17,7 @@ import {
   type IdHerramienta,
   type Metodo,
   type PasoRegistrado,
+  type SolventeRegistrado,
 } from './formato';
 import { escritoPorLaApp } from './registro';
 
@@ -34,6 +35,17 @@ export class MuestraAusente extends Error {
       `No se puede repetir: la muestra «${muestra.nombre}» (SHA-256 ${muestra.sha256}) ya no está en la campaña. Volvé a cargarla con ese nombre o no repitas este experimento.`
     );
     this.name = 'MuestraAusente';
+  }
+}
+
+/** El archivo del solvente de un paso `solvation` ya no está en la campaña: no hay nada que repetir ni confirmar. */
+export class SolventeAusente extends Error {
+  constructor(
+    public paso: number,
+    public solvente: SolventeRegistrado
+  ) {
+    super(`No se puede repetir: paso ${paso}: ${motivoSolventeAusente(solvente)}`);
+    this.name = 'SolventeAusente';
   }
 }
 
@@ -88,6 +100,10 @@ function muestraVigente(exp: Experimento, files: WorkspaceFile[]): WorkspaceFile
  * hizo: metadato, no decisión; es el único campo así). «Ninguna» frente a «alguna» es una diferencia. Un
  * experimento sin ningún paso con ionización (sólo descriptores) no la usó y no se
  * compara.
+ *
+ * Solvente: por cada paso `solvation`, la huella del archivo del solvente vigente
+ * (el de la campaña con el mismo SMILES canónico, `resolverSolvente`) contra la
+ * registrada. Si ya no hay ninguno, tira `SolventeAusente` (como la muestra).
  */
 export function diferenciasR1(exp: Experimento, archivoExp: WorkspaceFile, campana: CampanaRepeticion): DiferenciaR1[] {
   const muestra = muestraVigente(exp, campana.files);
@@ -111,6 +127,20 @@ export function diferenciasR1(exp: Experimento, archivoExp: WorkspaceFile, campa
     const registrado = textoMotores(p.motores);
     const vigente = textoMotores(MOTORES_POR_HERRAMIENTA[p.herramienta]);
     if (registrado !== vigente) difs.push({ que: 'motor', paso: i + 1, registrado, vigente });
+  });
+
+  exp.pasos.forEach((p, i) => {
+    if (p.herramienta !== 'solvation' || !p.solvente) return;
+    const vigente = resolverSolvente(p.solvente, campana.files);
+    if (!vigente) throw new SolventeAusente(i + 1, p.solvente);
+    if (vigente.sha256 !== p.solvente.archivo.sha256) {
+      difs.push({
+        que: 'solvente',
+        paso: i + 1,
+        registrado: `«${p.solvente.nombre}»: ${textoArchivo(p.solvente.archivo.nombre, p.solvente.archivo.sha256)}`,
+        vigente: `«${p.solvente.nombre}»: ${textoArchivo(vigente.name, vigente.sha256)}`,
+      });
+    }
   });
 
   if (muestra.sha256 !== exp.muestra.sha256) {
@@ -203,7 +233,8 @@ export async function repetirExperimento(
     exp.pasos,
     muestra.kind,
     (paso, motivo) => new ExperimentoInvalido(archivoExp.name, paso, motivo),
-    (herramienta, tipo) => new ExperimentoInvalido(archivoExp.name, exp.pasos.findIndex((p) => p.herramienta === herramienta && p.entrada.tipo === 'muestra') + 1, `la herramienta «${herramienta}» no admite una muestra de tipo «${tipo}».`)
+    (herramienta, tipo) => new ExperimentoInvalido(archivoExp.name, exp.pasos.findIndex((p) => p.herramienta === herramienta && p.entrada.tipo === 'muestra') + 1, `la herramienta «${herramienta}» no admite una muestra de tipo «${tipo}».`),
+    campana.files
   );
 
   const shaOriginal = await computeSha256(archivoExp.bytes);
@@ -410,7 +441,7 @@ export class FaltaDeclaracion extends InterlockError {
 }
 
 /** Verifica el método contra la muestra antes de correr nada: tipo admitido por el método y, cadena entera, entradas y parámetros exactos. */
-function verificarMetodo(metodo: Metodo, nombreMetodo: string, muestra: WorkspaceFile): void {
+function verificarMetodo(metodo: Metodo, nombreMetodo: string, muestra: WorkspaceFile, files: WorkspaceFile[]): void {
   const primero = metodo.pasos.find((p) => p.entrada.tipo === 'muestra') ?? metodo.pasos[0];
   if (!(metodo.tipoMuestra as string[]).includes(muestra.kind)) {
     throw new MuestraNoAdmitida(
@@ -423,7 +454,8 @@ function verificarMetodo(metodo: Metodo, nombreMetodo: string, muestra: Workspac
     metodo.pasos,
     muestra.kind,
     (paso, motivo) => new MetodoInvalido(nombreMetodo, paso, motivo),
-    (herramienta, tipo) => new MuestraNoAdmitida(herramienta, tipo, `la herramienta «${herramienta}» no admite una muestra de tipo «${tipo}».`)
+    (herramienta, tipo) => new MuestraNoAdmitida(herramienta, tipo, `la herramienta «${herramienta}» no admite una muestra de tipo «${tipo}».`),
+    files
   );
 }
 
@@ -448,7 +480,7 @@ export async function aplicarMetodo(
   opts: { signal?: AbortSignal; ahora: string }
 ): Promise<{ campana: CampanaRepeticion; experimento: WorkspaceFile; detenidoEn?: number }> {
   const metodo = leerMetodo(bytesToText(archivoMetodo.bytes), archivoMetodo.name);
-  verificarMetodo(metodo, archivoMetodo.name, muestra);
+  verificarMetodo(metodo, archivoMetodo.name, muestra, campana.files);
   const criterios = resolveCampaignCriteria(campana.files);
   if (criterios.fileName === null || criterios.sha256 === null) {
     throw new Error('La campaña no tiene archivo de criterios que gobierne los pasos: no se aplica el método y no corrió ningún paso.');
