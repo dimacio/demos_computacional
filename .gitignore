@@ -7,3 +7,5 @@ coverage/
 .env*
 !.env.example
 .vitest/
+# Avance de la corrida del caso de referencia (npm run referencia): se arma resultado-calculado.json a partir de él
+.referencia/
