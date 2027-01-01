@@ -5,7 +5,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test, vi } from 'vitest';
 import { FileInspector } from '../src/components/FileInspector';
-import { puedeCalcular, SolvatacionPanel } from '../src/components/SolvatacionPanel';
+import { puedeCalcular, puedeOrdenar, SolvatacionPanel } from '../src/components/SolvatacionPanel';
 import { TOOL_CATALOG } from '../src/data/herramientas-catalogo';
 import { buildHelpPlainTextForRag } from '../src/data/helpManual';
 import { INTERLOCKS_ACTIVOS } from '../src/lib/reglasActivas';
@@ -108,10 +108,17 @@ describe('panel de solvatación', () => {
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Calcular en estos solventes<\/button>/);
   });
 
-  test('«Ordenar» está, y ningún texto del panel dice «solubilidad»', () => {
+  test('«Ordenar» está, deshabilitado sin temperatura (dice por qué), y ningún texto del panel dice «solubilidad»', () => {
     const html = panel();
-    expect(html).toMatch(/<button[^>]*>Ordenar<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Ordenar<\/button>/);
+    expect(visible(html)).toMatch(/Ordenar toma los pasos a la temperatura escrita/);
     expect(visible(html)).not.toMatch(/solubilidad/i);
+  });
+
+  test('puedeOrdenar exige soluto y una temperatura válida', () => {
+    expect(puedeOrdenar({ solutoId: 'f', temperaturaTexto: '298.15' })).toBeNull();
+    expect(puedeOrdenar({ solutoId: 'f', temperaturaTexto: '' })).toMatch(/temperatura/);
+    expect(puedeOrdenar({ solutoId: '', temperaturaTexto: '298.15' })).toMatch(/soluto/);
   });
 });
 
@@ -351,11 +358,37 @@ describe('reglas S4–S9 declaradas, con el texto del cuadro del diseño', () =>
   test('el manual las lista (la tabla sale de INTERLOCKS_ACTIVOS) y su título las nombra', () => {
     const texto = buildHelpPlainTextForRag();
     for (const r of ['S4', 'S5', 'S6', 'S7', 'S8', 'S9']) expect(texto, r).toContain(regla(r)!.titulo);
-    expect(texto).toMatch(/reglas del harness \(S1, S2, S3, R1, S4–S9\)/);
+    expect(texto).toContain(`reglas del harness (${INTERLOCKS_ACTIVOS.map((r) => r.regla).join(', ')})`);
+    // El título sale de la lista, no está escrito a mano.
+    expect(leer('src', 'data', 'helpManual.ts')).not.toMatch(/reglas del harness \(S1/);
   });
 
   test('los comentarios que decían que S4–S9 no corren ya no lo dicen', () => {
     expect(leer('src', 'lib', 'reglasActivas.ts')).not.toMatch(/S4–S9 no figuran/);
     expect(leer('src', 'lib', 'interlocks.ts')).not.toMatch(/S4–S9 están especificadas en el diseño y entran con la herramienta/);
+  });
+});
+
+describe('correcciones de revisión: textos declarados que no queden viejos', () => {
+  const regla = (r: string) => INTERLOCKS_ACTIVOS.find((x) => x.regla === r)!;
+
+  test('R1 no enumera a mano qué controles corren en cada herramienta, y dice que compara el solvente', () => {
+    const r1 = regla('R1').siNoSeCumple;
+    expect(r1).not.toMatch(/S1 y S3 en geometría 3D, minimización y energías electrónicas; los descriptores no tienen ninguno/);
+    expect(r1).toMatch(/los que esta lista declara para su herramienta/);
+    expect(r1).toMatch(/solvente/);
+  });
+
+  test('S8 dice lo que pasa con un conjunto incompleto: la app no carga', () => {
+    expect(regla('S8').siNoSeCumple).toMatch(/la app no carga/);
+  });
+
+  test('S6 dice que desde el panel «Ordenar» deja afuera (y nombra) los pasos de otro motor o temperatura', () => {
+    expect(regla('S6').siNoSeCumple).toMatch(/desde el panel, «Ordenar» deja afuera/);
+  });
+
+  test('el texto del catálogo de solvent_order no enumera (de menos) las reglas', () => {
+    const t = TOOL_CATALOG.find((x) => x.id === 'solvent_order')!;
+    expect(`${t.shortDesc} ${t.defaultPrompt}`).not.toMatch(/S\d/);
   });
 });

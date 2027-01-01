@@ -98,7 +98,7 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     category: 'chemistry',
     executionMode: 'local_browser',
     defaultPrompt:
-      'Ordenar los pasos de solvatación del experimento del soluto de menor a mayor rt_ln_gamma (orden relativo entre solventes), bajo las reglas S4–S7, con lo que se validó y el dominio validado.',
+      'Ordenar los pasos de solvatación del experimento del soluto a la temperatura indicada, de menor a mayor rt_ln_gamma (orden relativo entre solventes), bajo las reglas del ordenamiento de la tabla de reglas activas, con lo que se validó y el dominio validado.',
     outputHint: '*_ordenamiento.json',
   },
 

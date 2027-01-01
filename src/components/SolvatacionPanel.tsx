@@ -29,7 +29,7 @@ interface SolvatacionPanelProps {
   mensaje?: string | null;
   onCalcular: (pedido: PedidoSolvatacion) => void;
   onCancelar: () => void;
-  onOrdenar: (solutoId: string) => void;
+  onOrdenar: (solutoId: string, temperaturaK: number) => void;
   onCerrar?: () => void;
 }
 
@@ -46,6 +46,13 @@ export function puedeCalcular(o: { solutoId: string; temperaturaTexto: string; s
   if (!o.solutoId) return 'Elegí el soluto (un archivo .smi de la campaña).';
   if (leerTemperatura(o.temperaturaTexto) === null) return 'Escribí la temperatura en K (un número mayor que cero): no hay temperatura por defecto.';
   if (o.solventes === 0) return 'Elegí al menos un solvente.';
+  return null;
+}
+
+/** Por qué no se puede ordenar todavía, o null si se puede: «Ordenar» toma los pasos a la temperatura escrita. */
+export function puedeOrdenar(o: { solutoId: string; temperaturaTexto: string }): string | null {
+  if (!o.solutoId) return 'Elegí el soluto (un archivo .smi de la campaña).';
+  if (leerTemperatura(o.temperaturaTexto) === null) return 'Escribí la temperatura en K para ordenar: Ordenar toma los pasos a esa temperatura.';
   return null;
 }
 
@@ -100,6 +107,7 @@ export const SolvatacionPanel: React.FC<SolvatacionPanelProps> = ({
   const alternar = (clave: string) => setElegidos((prev) => (prev.includes(clave) ? prev.filter((k) => k !== clave) : [...prev, clave]));
   const vigentes = elegidos.filter((k) => lista.some((s) => claveLista(s.canonico) === k) || propios.some((p) => !p.error && claveArchivo(p.archivo.id) === k));
   const motivo = puedeCalcular({ solutoId: soluto ? solutoId : '', temperaturaTexto, solventes: vigentes.length });
+  const motivoOrden = puedeOrdenar({ solutoId: soluto ? solutoId : '', temperaturaTexto });
 
   const calcular = () => {
     const temperaturaK = leerTemperatura(temperaturaTexto);
@@ -221,14 +229,21 @@ export const SolvatacionPanel: React.FC<SolvatacionPanelProps> = ({
           )}
           <button
             type="button"
-            disabled={!soluto || enMarcha || ordenando}
-            onClick={() => soluto && onOrdenar(soluto.id)}
+            disabled={Boolean(motivoOrden) || enMarcha || ordenando}
+            onClick={() => {
+              const t = leerTemperatura(temperaturaTexto);
+              if (soluto && t !== null) onOrdenar(soluto.id, t);
+            }}
             className="px-3 py-1.5 font-medium bg-[#f3f1e8] border border-[#684d5e] text-[#684d5e] hover:bg-[#e2dfd5] disabled:opacity-40"
           >
             Ordenar
           </button>
           {motivo && !enMarcha && <span className="text-[11px] text-[#6a665e]">{motivo}</span>}
         </div>
+        <p className="text-[11px] text-[#6a665e]">
+          Ordenar toma los pasos a la temperatura escrita, en estado ok y calculados con el motor y la configuración instalados; los demás pasos del experimento no entran y se nombran con su motivo.
+          {motivoOrden && !enMarcha ? ` ${motivoOrden}` : ''}
+        </p>
 
         {(enMarcha || estadoCola.terminados.length > 0) && (
           <div className="border border-[#e2dfd5] bg-[#ffffff] p-3 space-y-1" data-testid="avance-solvatacion">

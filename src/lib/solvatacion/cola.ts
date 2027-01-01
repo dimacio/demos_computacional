@@ -11,12 +11,20 @@
  * - Los tiempos son los MEDIDOS con el reloj (`ahoraMs`): el inicio del que corre y
  *   los segundos de cada terminado. La cola no estima cuánto falta.
  */
-import type { Campaign, FileKind, FileOrigin, WorkspaceFile } from '../../types/workspace';
+import type { PedidoDeclaracionIonizacion } from '../../components/InterlockModals';
+import { CONFIGURACION_COSMORS } from '../../engines/cosmors';
+import { PARAMETROS_POR_DEFECTO } from '../../engines/parametros';
+import type { MotorRegistrado } from '../../engines/versiones';
+import type { Campaign, FileKind, FileOrigin, ProtonationDeclaration, WorkspaceFile } from '../../types/workspace';
+import { contextoDeclaracion, declaracionDeArchivo, evaluarS1Previo, smilesDeArchivo } from '../calculos';
 import { registrarIntentoBloqueado } from '../campanaBase';
+import { estructuraParaIonizacion, type InterlockError } from '../interlocks';
+import { guardarDeclaracion, notaS1 } from '../propuestasUi';
+import { leerSalidaSolvatacion, type ConfiguracionRegistrada } from './salida';
 import { resolverSolvente } from '../experimentos/cadena';
 import { grabarBloqueo, type Aplicar, type ColaRegistro } from '../experimentos/colaRegistro';
-import { ejecutarPaso, PasoBloqueado, PasoCancelado, sanitizeBaseName } from '../experimentos/ejecutor';
-import type { Experimento } from '../experimentos/formato';
+import { ejecutarPaso, MOTORES_POR_HERRAMIENTA, PasoBloqueado, PasoCancelado, sanitizeBaseName } from '../experimentos/ejecutor';
+import type { Experimento, PasoRegistrado } from '../experimentos/formato';
 import { experimentoSueltoDe } from '../experimentos/registro';
 import { textToBytes } from '../provenance';
 
@@ -39,8 +47,11 @@ export interface ColaDeSolvatacion<S extends SolventeDeCola> {
   estado(): EstadoCola;
 }
 
+/** Lo que devuelve correr un solvente: el estado y, si hay, el motivo (p. ej. el de un bloqueo), que queda en su terminado. */
+export type ResultadoDeUno = 'ok' | 'bloqueado' | 'cancelado' | { estado: 'ok' | 'bloqueado' | 'cancelado'; detalle?: string };
+
 export function crearColaDeSolvatacion<S extends SolventeDeCola>(o: {
-  correrUno: (solvente: S, signal: AbortSignal) => Promise<'ok' | 'bloqueado' | 'cancelado'>;
+  correrUno: (solvente: S, signal: AbortSignal) => Promise<ResultadoDeUno>;
   alCambiar: (e: EstadoCola) => void;
   ahoraMs?: () => number;
 }): ColaDeSolvatacion<S> {
@@ -69,7 +80,12 @@ export function crearColaDeSolvatacion<S extends SolventeDeCola>(o: {
         let resultado: EstadoTerminado;
         let detalle: string | undefined;
         try {
-          resultado = await o.correrUno(s, control.signal);
+          const r = await o.correrUno(s, control.signal);
+          if (typeof r === 'string') resultado = r;
+          else {
+            resultado = r.estado;
+            detalle = r.detalle;
+          }
         } catch (e) {
           resultado = 'error';
           detalle = e instanceof Error ? e.message : String(e);
@@ -159,6 +175,16 @@ export interface EntornoDelPanel {
   agregarSalida(f: WorkspaceFile, abrir: boolean, aplicar?: Aplicar): void;
   /** Aplica un cambio (el registro de un paso sin salida) al estado de la campaña. */
   aplicar(aplicar: Aplicar): void;
+  /**
+   * Cambia un archivo (el soluto: se le guarda la declaración de ionización) en la copia vigente y en el estado, ya.
+   * Es un cambio, no un archivo entero: en el estado, el archivo puede traer notas que la copia vigente todavía no tiene.
+   */
+  actualizarArchivo(campaignId: string, fileId: string, cambio: (f: WorkspaceFile) => WorkspaceFile): void;
+  /**
+   * Abre la ventana de declaración de S1 de siempre y espera: la declaración (o la constancia de omisión) que dio
+   * el usuario, o null si la cerró o si se canceló la tanda (`signal`). Mientras espera, la cola no sigue.
+   */
+  pedirDeclaracionS1(pedido: PedidoDeclaracionIonizacion, fileId: string, signal: AbortSignal): Promise<ProtonationDeclaration | null>;
   registro: ColaRegistro;
   avisar(texto: string): void;
 }
@@ -183,7 +209,44 @@ const mensajeDe = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export async function correrSolventeDelPanel(
   u: EntornoDelPanel,
   o: { campaignId: string; solutoId: string; temperaturaK: number; solvente: SolventeElegido; signal: AbortSignal }
-): Promise<{ estado: 'ok' | 'bloqueado' | 'cancelado'; mensaje?: string }> {
+): Promise<{ estado: 'ok' | 'bloqueado' | 'cancelado'; detalle?: string }> {
+  return correrUnaVez(u, o, true);
+}
+
+/**
+ * S1 bloqueó al soluto y la ventana lo puede destrabar: el bloqueo es el de la
+ * declaración del soluto (el mismo motivo que da S1 evaluado antes de correr),
+ * no el de una especie con carga o de varios fragmentos, que ninguna declaración
+ * destraba, ni el del solvente.
+ */
+function ventanaS1Aplica(soluto: WorkspaceFile, files: WorkspaceFile[], causa: InterlockError): boolean {
+  if (causa.regla !== 'S1') return false;
+  const e = estructuraParaIonizacion({ smiles: smilesDeArchivo(soluto) });
+  if (e.cargaFormal !== 0 || e.fragmentos > 1) return false;
+  const previo = evaluarS1Previo(soluto, 'solvation', files);
+  return previo.ventana && previo.veredicto.motivo === causa.message;
+}
+
+/**
+ * Envuelve `pedirDeclaracionS1` para una tanda: si el usuario cerró la ventana una
+ * vez, en esa tanda no se vuelve a abrir (los solventes siguientes quedan
+ * bloqueados con su motivo, sin preguntar de nuevo).
+ */
+export function preguntarUnaVezPorTanda(pedir: EntornoDelPanel['pedirDeclaracionS1']): EntornoDelPanel['pedirDeclaracionS1'] {
+  let cerrada = false;
+  return async (pedido, fileId, signal) => {
+    if (cerrada) return null;
+    const d = await pedir(pedido, fileId, signal);
+    if (d === null) cerrada = true;
+    return d;
+  };
+}
+
+async function correrUnaVez(
+  u: EntornoDelPanel,
+  o: { campaignId: string; solutoId: string; temperaturaK: number; solvente: SolventeElegido; signal: AbortSignal },
+  puedePreguntar: boolean
+): Promise<{ estado: 'ok' | 'bloqueado' | 'cancelado'; detalle?: string }> {
   const camp = u.leer(o.campaignId);
   const soluto = camp?.files.find((f) => f.id === o.solutoId);
   if (!camp || !soluto) throw new Error('El soluto ya no está en la campaña.');
@@ -229,10 +292,26 @@ export async function correrSolventeDelPanel(
     return { estado: 'ok' };
   } catch (e) {
     if (e instanceof PasoBloqueado) {
+      // Como en las demás herramientas: el intento bloqueado queda grabado (y anotado en el linaje del soluto) antes de la ventana.
       const r = await grabarBloqueo(u.registro, o.campaignId, soluto, e.registro, (aplicar) =>
         u.aplicar((c) => aplicar({ ...c, files: registrarIntentoBloqueado(c.files, soluto.id, 'solvation', e.causa) }))
       );
-      return { estado: 'bloqueado', mensaje: `${o.solvente.nombre}: ${e.message}${r.grabado ? '' : ` ${r.aviso}`}` };
+      const detalle = `${e.message}${r.grabado ? '' : ` ${r.aviso}`}`;
+      if (puedePreguntar && !o.signal.aborted && ventanaS1Aplica(soluto, files, e.causa)) {
+        const ctx = contextoDeclaracion(soluto, 'solvation', files);
+        const decl = await u.pedirDeclaracionS1(
+          { ...ctx, fileName: soluto.name, motivo: e.message, inicial: declaracionDeArchivo(soluto) },
+          soluto.id,
+          o.signal
+        );
+        if (decl && !o.signal.aborted) {
+          const nota = notaS1(decl, ctx.criteriosArchivo, ctx.criteriosSha256);
+          u.actualizarArchivo(o.campaignId, soluto.id, (f) => guardarDeclaracion([f], f.id, decl, nota)[0]);
+          // Una sola ventana por intento: si vuelve a bloquear, queda bloqueado.
+          return correrUnaVez(u, o, false);
+        }
+      }
+      return { estado: 'bloqueado', detalle };
     }
     if (e instanceof PasoCancelado) {
       try {
@@ -253,14 +332,25 @@ export async function correrSolventeDelPanel(
  * al árbol y se abre; negado por S4 o S6: el paso queda grabado como bloqueado,
  * sin archivo. Devuelve el texto para el panel.
  */
-export async function ordenarDesdeElPanel(u: EntornoDelPanel, o: { campaignId: string; solutoId: string }): Promise<string> {
+export async function ordenarDesdeElPanel(u: EntornoDelPanel, o: { campaignId: string; solutoId: string; temperaturaK: number }): Promise<string> {
   const camp = u.leer(o.campaignId);
   const soluto = camp?.files.find((f) => f.id === o.solutoId);
   if (!camp || !soluto) return 'El soluto ya no está en la campaña.';
   const ubicado = experimentoSueltoDe(camp, soluto);
-  const numeros = ubicado ? pasosSolvationDe(ubicado.experimento) : [];
+  const sel = ubicado
+    ? seleccionarParaOrdenar({
+        experimento: ubicado.experimento,
+        temperaturaK: o.temperaturaK,
+        motoresVigentes: MOTORES_POR_HERRAMIENTA.solvation,
+        parametrosVigentes: { semilla: PARAMETROS_POR_DEFECTO.semilla, max_iteraciones: PARAMETROS_POR_DEFECTO.max_iteraciones },
+        configuracionVigente: { ...CONFIGURACION_COSMORS },
+        files: camp.files,
+      })
+    : { numeros: [], fuera: [] };
+  const afuera = sel.fuera.length > 0 ? ` Quedaron afuera: ${sel.fuera.map((f) => `paso ${f.paso} (${f.solvente}): ${f.motivo}`).join('; ')}.` : '';
+  const numeros = sel.numeros;
   if (!ubicado || numeros.length < 2) {
-    return `Ordenar compara al menos dos pasos solvation del experimento de ${soluto.name}; hay ${numeros.length}. No se ordenó (no se grabó ningún paso).`;
+    return `S4: un ordenamiento compara al menos dos solventes distintos con resultado, y en el experimento de ${soluto.name}, a ${o.temperaturaK} K y con el motor y la configuración instalados, hay ${numeros.length} paso(s) ok. No se ordenó (no se grabó ningún paso).${afuera}`;
   }
   try {
     const paso = await ejecutarPaso('solvent_order', soluto, { tipo: 'pasos', numeros }, { files: camp.files, experimento: ubicado.experimento });
@@ -288,12 +378,70 @@ export async function ordenarDesdeElPanel(u: EntornoDelPanel, o: { campaignId: s
       aviso = ` AVISO: no se pudo grabar el paso en el experimento: ${mensajeDe(e)}`;
     }
     if (!agregada) u.agregarSalida(wf, true);
-    return paso.resumen + aviso;
+    return paso.resumen + aviso + afuera;
   } catch (e) {
     if (e instanceof PasoBloqueado) {
       const r = await grabarBloqueo(u.registro, o.campaignId, soluto, e.registro, (aplicar) => u.aplicar(aplicar));
-      return `${e.message}${r.grabado ? '' : ` ${r.aviso}`}`;
+      return `${e.message}${r.grabado ? '' : ` ${r.aviso}`}${afuera}`;
     }
     return mensajeDe(e);
   }
+}
+
+const textoMotor = (m: MotorRegistrado) => `${m.nombre}@${m.version}`;
+
+/**
+ * Qué pasos `solvation` pasa «Ordenar» desde el panel (decisión del coordinador del
+ * 1-ene-2027, al final del diseño): sólo los `ok`, del soluto del experimento, a la
+ * temperatura escrita en el panel y calculados con los motores instalados, la
+ * configuración fija y los parámetros de la interfaz. Los demás se devuelven con
+ * su motivo, para nombrarlos. Los repetidos (mismo solvente, mismas condiciones)
+ * quedan adentro: los resuelve el ordenamiento (entra el más reciente). En un
+ * método no se usa: su lista de pasos es explícita y S4 rechaza mezclas.
+ */
+export function seleccionarParaOrdenar(o: {
+  experimento: Pick<Experimento, 'muestra' | 'pasos'>;
+  temperaturaK: number;
+  motoresVigentes: readonly MotorRegistrado[];
+  parametrosVigentes: { semilla: number; max_iteraciones: number };
+  configuracionVigente: ConfiguracionRegistrada;
+  files: readonly WorkspaceFile[];
+}): { numeros: number[]; fuera: Array<{ paso: number; solvente: string; motivo: string }> } {
+  const numeros: number[] = [];
+  const fuera: Array<{ paso: number; solvente: string; motivo: string }> = [];
+  const vigentes = new Set(o.motoresVigentes.map(textoMotor));
+  const cfg = (c: ConfiguracionRegistrada) => `${c.metodo}/${c.base}, ${c.puntos_angulares} puntos angulares, radio de sonda ${c.radio_sonda}, volumen de líquido ${c.volumen_liquido}`;
+  o.experimento.pasos.forEach((p: PasoRegistrado, i) => {
+    if (p.herramienta !== 'solvation') return;
+    const n = i + 1;
+    const solvente = p.solvente?.nombre ?? '(sin solvente)';
+    const motivo = ((): string | null => {
+      if (p.estado !== 'ok') return `estado ${p.estado}`;
+      if (p.entradaArchivo && p.entradaArchivo.sha256 !== o.experimento.muestra.sha256) return `otro soluto (${p.entradaArchivo.nombre})`;
+      if (p.parametros.temperatura !== o.temperaturaK) return `otra temperatura: ${String(p.parametros.temperatura)} K`;
+      const otros = p.motores.filter((m) => !vigentes.has(textoMotor(m)));
+      if (otros.length > 0 || p.motores.length !== o.motoresVigentes.length) {
+        const instalados = o.motoresVigentes.filter((v) => otros.some((m) => m.nombre === v.nombre));
+        return `otro motor: ${(otros.length ? otros : p.motores).map(textoMotor).join(', ')} (instalado: ${(instalados.length ? instalados : o.motoresVigentes).map(textoMotor).join(', ')})`;
+      }
+      const pv = o.parametrosVigentes;
+      if (p.parametros.semilla !== pv.semilla || p.parametros.max_iteraciones !== pv.max_iteraciones) {
+        return `otros parámetros: semilla ${String(p.parametros.semilla)}, tope ${String(p.parametros.max_iteraciones)} iteraciones (los de ahora: semilla ${pv.semilla}, tope ${pv.max_iteraciones})`;
+      }
+      // La configuración va en la salida: si se puede leer y es otra, queda afuera (si no se puede leer, el ordenamiento lo dice como «sin resultado»).
+      const f = p.salida && o.files.find((x) => x.name === p.salida!.nombre && x.sha256 === p.salida!.sha256);
+      if (f) {
+        try {
+          const c = leerSalidaSolvatacion(new TextDecoder().decode(f.bytes), f.name).configuracion;
+          if (cfg(c) !== cfg(o.configuracionVigente)) return `otra configuración: ${cfg(c)} (la de ahora: ${cfg(o.configuracionVigente)})`;
+        } catch {
+          // la lee y la objeta el ordenamiento
+        }
+      }
+      return null;
+    })();
+    if (motivo === null) numeros.push(n);
+    else fuera.push({ paso: n, solvente, motivo });
+  });
+  return { numeros, fuera };
 }

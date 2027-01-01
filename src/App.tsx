@@ -26,6 +26,7 @@ import {
   correrSolventeDelPanel,
   crearColaDeSolvatacion,
   ordenarDesdeElPanel,
+  preguntarUnaVezPorTanda,
   type ColaDeSolvatacion,
   type EntornoDelPanel,
   type EstadoCola,
@@ -143,8 +144,10 @@ export default function App() {
   const [propuestasDescartadas, setPropuestasDescartadas] = useState(0);
   /** Interlock S1: cálculo en espera de la declaración de ionización. */
   const [pedidoS1, setPedidoS1] = useState<
-    | (PedidoDeclaracionIonizacion & { fileId: string; payload: ToolRunPayload; metodo?: undefined })
-    | (PedidoDeclaracionIonizacion & { fileId: string; payload?: undefined; metodo: { metodoId: string; muestraId: string } })
+    | (PedidoDeclaracionIonizacion & { fileId: string; payload: ToolRunPayload; metodo?: undefined; solvatacion?: undefined })
+    | (PedidoDeclaracionIonizacion & { fileId: string; payload?: undefined; metodo: { metodoId: string; muestraId: string }; solvatacion?: undefined })
+    // Un solvente de la cola de solvatación espera la declaración: `responder` le devuelve la declaración o null.
+    | (PedidoDeclaracionIonizacion & { fileId: string; payload?: undefined; metodo?: undefined; solvatacion: { responder: (d: ProtonationDeclaration | null) => void } })
     | null
   >(null);
 
@@ -682,6 +685,30 @@ export default function App() {
       },
       agregarSalida: (f, abrir, aplicar) => appendFileToCampaign(f, abrir, undefined, aplicar),
       aplicar: (aplicar) => updateActiveCampaign((c) => aplicar(c)),
+      actualizarArchivo: (id, fileId, cambio) => {
+        const enCampana = (c: Campaign): Campaign => ({ ...c, files: c.files.map((g) => (g.id === fileId ? cambio(g) : g)) });
+        campaignsRef.current = campaignsRef.current.map((c) => (c.id === id ? enCampana(c) : c));
+        updateActiveCampaign(enCampana);
+      },
+      // La ventana de S1 de siempre; cancelar la tanda la cierra.
+      pedirDeclaracionS1: (pedido, fileId, signal) =>
+        new Promise((responder) => {
+          const alCancelar = () => {
+            setPedidoS1(null);
+            responder(null);
+          };
+          signal.addEventListener('abort', alCancelar, { once: true });
+          setPedidoS1({
+            ...pedido,
+            fileId,
+            solvatacion: {
+              responder: (d) => {
+                signal.removeEventListener('abort', alCancelar);
+                responder(d);
+              },
+            },
+          });
+        }),
       registro: colaRegistro,
       avisar: notify,
     }),
@@ -694,12 +721,11 @@ export default function App() {
       if (!activeCampaign) return;
       const campaignId = activeCampaign.id;
       setMensajeSolvatacion(null);
+      // Si el usuario cierra la ventana de S1, en esta tanda no se vuelve a abrir.
+      const entornoTanda: EntornoDelPanel = { ...entornoSolvatacion, pedirDeclaracionS1: preguntarUnaVezPorTanda(entornoSolvatacion.pedirDeclaracionS1) };
       const cola = crearColaDeSolvatacion<SolventeElegido>({
-        correrUno: async (solvente, signal) => {
-          const r = await correrSolventeDelPanel(entornoSolvatacion, { campaignId, solutoId: pedido.solutoId, temperaturaK: pedido.temperaturaK, solvente, signal });
-          if (r.mensaje) setMensajeSolvatacion(r.mensaje);
-          return r.estado;
-        },
+        correrUno: (solvente, signal) =>
+          correrSolventeDelPanel(entornoTanda, { campaignId, solutoId: pedido.solutoId, temperaturaK: pedido.temperaturaK, solvente, signal }),
         alCambiar: setEstadoSolvatacion,
       });
       colaSolvatacionRef.current = cola;
@@ -709,12 +735,12 @@ export default function App() {
   );
 
   const ordenarSolventes = useCallback(
-    async (solutoId: string) => {
+    async (solutoId: string, temperaturaK: number) => {
       if (!activeCampaign) return;
       setOrdenando(true);
       setMensajeSolvatacion(null);
       try {
-        const texto = await ordenarDesdeElPanel(entornoSolvatacion, { campaignId: activeCampaign.id, solutoId });
+        const texto = await ordenarDesdeElPanel(entornoSolvatacion, { campaignId: activeCampaign.id, solutoId, temperaturaK });
         setMensajeSolvatacion(texto);
       } finally {
         setOrdenando(false);
@@ -749,6 +775,12 @@ export default function App() {
   const handleDeclararIonizacion = useCallback(
     async (decl: ProtonationDeclaration) => {
       if (!activeCampaign || !pedidoS1) return;
+      // Un solvente de la cola de solvatación: la cola guarda la declaración en el archivo y vuelve a correr ese solvente.
+      if (pedidoS1.solvatacion) {
+        setPedidoS1(null);
+        pedidoS1.solvatacion.responder(decl);
+        return;
+      }
       const { payload, metodo, fileId, criteriosArchivo, criteriosSha256 } = pedidoS1;
       setPedidoS1(null);
       const files = guardarDeclaracion(activeCampaign.files, fileId, decl, notaS1(decl, criteriosArchivo, criteriosSha256));
@@ -1469,7 +1501,7 @@ export default function App() {
                 mensaje={mensajeSolvatacion}
                 onCalcular={encolarSolvatacion}
                 onCancelar={() => colaSolvatacionRef.current?.cancelar()}
-                onOrdenar={(id) => void ordenarSolventes(id)}
+                onOrdenar={(id, t) => void ordenarSolventes(id, t)}
                 onCerrar={() => setCenterView('chat')}
               />
             ) : centerView === 'inspector' && activeFile ? (
@@ -1534,7 +1566,13 @@ export default function App() {
         pedido={pedidoS1}
         onClose={() => {
           const eraMetodo = Boolean(pedidoS1?.metodo);
+          const solvatacion = pedidoS1?.solvatacion;
           setPedidoS1(null);
+          if (solvatacion) {
+            solvatacion.responder(null);
+            notify('S1: no se declaró la ionización; ese solvente queda bloqueado (sin número) y en esta tanda no se vuelve a preguntar.');
+            return;
+          }
           notify(eraMetodo ? 'S1: no se aplicó el método; no se declaró la ionización.' : 'S1: cálculo cancelado; no se declaró la ionización.');
         }}
         onDeclarar={(decl) => void handleDeclararIonizacion(decl)}

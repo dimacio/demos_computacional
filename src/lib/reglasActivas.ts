@@ -43,7 +43,7 @@ export const INTERLOCKS_ACTIVOS: readonly InterlockActivo[] = [
     titulo:
       'Un experimento no se repite si cambiaron los criterios, el motor, la muestra o la ionización desde la corrida original, hasta que el usuario lo confirme viendo la lista',
     siNoSeCumple:
-      'No corre ningún paso: la ventana lista cada diferencia con el valor registrado y el vigente, y sólo corre si el usuario confirma esa misma lista (la constancia queda en el experimento nuevo). La marca de «escrito por esta app» detecta ediciones a mano y archivos de otra campaña («origen no verificable»), pero no es una firma. Si la muestra ya no está, no se puede repetir. R1 no reemplaza a ningún control: cada paso de la repetición pasa por los que lo gobiernan hoy (S1 y S3 en geometría 3D, minimización y energías electrónicas; los descriptores no tienen ninguno). Se repite desde el inspector de un experimento: el chat no repite.',
+      'No corre ningún paso: la ventana lista cada diferencia con el valor registrado y el vigente, y sólo corre si el usuario confirma esa misma lista (la constancia queda en el experimento nuevo). La marca de «escrito por esta app» detecta ediciones a mano y archivos de otra campaña («origen no verificable»), pero no es una firma. Si la muestra ya no está, no se puede repetir. En un paso solvation también compara la huella del archivo de cada solvente; si el solvente ya no está en la campaña, no se puede repetir. R1 no reemplaza a ningún control: cada paso de la repetición pasa por los que esta lista declara para su herramienta. Se repite desde el inspector de un experimento: el chat no repite.',
     gobierna: ['repetir_experimento'],
   },
   // S4–S9: título («qué exige») y el comienzo de «qué pasa si no se cumple» («cómo se impone») copiados del cuadro
@@ -71,7 +71,7 @@ export const INTERLOCKS_ACTIVOS: readonly InterlockActivo[] = [
     titulo:
       'El ordenamiento sólo se ofrece si el caso de referencia fue calculado con el mismo motor (nombre y versión) y la misma configuración que los pasos que se ordenan',
     siNoSeCumple:
-      'Si no coincide, solvent_order se niega y dice qué versión validó y cuál corre. El resultado del caso de referencia (Spearman y Kendall de cada conjunto) va escrito en todo ordenamiento. Los motores registrados en los pasos tienen que ser los instalados y, además, iguales a los del resultado de referencia de cada conjunto, con la misma configuración, semilla y tope de iteraciones: un experimento viejo no se vuelve a ordenar después de actualizar el motor (hay que volver a calcular sus pasos). Si la app no trae ningún resultado de referencia calculado, no ordena. No hay un umbral de correlación: el número se muestra para que lo juzgue quien lee.',
+      'Si no coincide, solvent_order se niega y dice qué versión validó y cuál corre. El resultado del caso de referencia (Spearman y Kendall de cada conjunto) va escrito en todo ordenamiento. Los motores registrados en los pasos tienen que ser los instalados y, además, iguales a los del resultado de referencia de cada conjunto, con la misma configuración, semilla y tope de iteraciones: un experimento viejo no se vuelve a ordenar después de actualizar el motor (hay que volver a calcular sus pasos). Por eso, desde el panel, «Ordenar» deja afuera los pasos calculados con otro motor, otra configuración o a otra temperatura que la escrita, y los nombra con su motivo; en un método, la lista de pasos es explícita y S4 rechaza la mezcla. Si la app no trae ningún resultado de referencia calculado, no ordena. No hay un umbral de correlación: el número se muestra para que lo juzgue quien lee.',
     gobierna: ['solvent_order'],
   },
   {
@@ -88,7 +88,7 @@ export const INTERLOCKS_ACTIVOS: readonly InterlockActivo[] = [
     regla: 'S8',
     titulo: 'Todo dato experimental lleva fuente (DOI), tabla, temperatura, unidad y forma sólida',
     siNoSeCumple:
-      'El lector de datos de referencia rechaza una fila a la que le falte alguno. La fuente, la tabla, la temperatura, la unidad y la forma sólida van una vez por conjunto, y cada fila lleva solvente, SMILES y valor: un conjunto al que le falte cualquiera de ellos no se carga, y sin sus datos no hay ordenamiento.',
+      'El lector de datos de referencia rechaza una fila a la que le falte alguno. La fuente, la tabla, la temperatura, la unidad y la forma sólida van una vez por conjunto, y cada fila lleva solvente, SMILES y valor: un conjunto al que le falte cualquiera de ellos se rechaza al cargar el módulo de los datos de referencia, con un error que nombra el conjunto y el campo, y la app no carga: no hay forma de ordenar con un dato incompleto.',
     gobierna: ['solvent_order'],
   },
   {

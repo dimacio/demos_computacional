@@ -17,11 +17,15 @@ import {
   destinoDelSolvente,
   ordenarDesdeElPanel,
   pasosSolvationDe,
+  preguntarUnaVezPorTanda,
+  seleccionarParaOrdenar,
   type EntornoDelPanel,
   type EstadoCola,
 } from '../src/lib/solvatacion/cola';
 import type { ResultadoDeReferencia } from '../src/lib/solvatacion/referenciaCalculada';
-import type { Campaign, FileKind, WorkspaceFile } from '../src/types/workspace';
+import type { Campaign, FileKind, ProtonationDeclaration, WorkspaceFile } from '../src/types/workspace';
+import type { PedidoDeclaracionIonizacion } from '../src/components/InterlockModals';
+import { leerArchivoOrdenamiento } from '../src/lib/solvatacion/archivoOrdenamiento';
 
 // Cola de solventes de la interfaz (pura, sin React), qué archivo usa cada solvente
 // elegido, nombres de salida de dos solventes, y `registrarPaso` de un
@@ -409,8 +413,10 @@ describe('registrarPaso graba un solvent_order desde la interfaz', () => {
 });
 
 /** Un entorno del panel sobre una campaña en memoria, con la cola de registro de siempre. */
-function entorno(inicial: WorkspaceFile[]) {
-  const estado = { camp: { id: 'c1', name: 'c', description: '', createdAt: AHORA, updatedAt: AHORA, files: inicial, messages: [], experimentosEscritos: [] } as Campaign };
+function entorno(inicial: WorkspaceFile[], pedir: EntornoDelPanel['pedirDeclaracionS1'] = async () => null) {
+  // `camp` es la copia vigente (la que lee y escribe la cola de registro); `ui`, el estado de la interfaz (al que van los cambios de `aplicar`).
+  const c0 = { id: 'c1', name: 'c', description: '', createdAt: AHORA, updatedAt: AHORA, files: inicial, messages: [], experimentosEscritos: [] } as Campaign;
+  const estado = { camp: c0, ui: c0 };
   const avisos: string[] = [];
   const abiertos: string[] = [];
   const registro = crearColaRegistro(
@@ -421,13 +427,24 @@ function entorno(inicial: WorkspaceFile[]) {
   const u: EntornoDelPanel = {
     leer: () => estado.camp,
     crearArchivo: async (nombre, kind, bytes, origen) => ({ ...archivo(`f_nuevo_${++n}`, nombre, kind, bytesToText(bytes)), origin: origen }),
-    agregarArchivo: (_id, f) => { estado.camp = { ...estado.camp, files: [...estado.camp.files, f] }; },
+    agregarArchivo: (_id, f) => {
+      estado.camp = { ...estado.camp, files: [...estado.camp.files, f] };
+      estado.ui = { ...estado.ui, files: [...estado.ui.files, f] };
+    },
     agregarSalida: (f, abrir, aplicar) => {
       if (abrir) abiertos.push(f.name);
-      // Como la app: la copia vigente ya tiene lo que escribió la cola; el estado recibe la salida.
-      if (!aplicar && !estado.camp.files.some((g) => g.id === f.id)) estado.camp = { ...estado.camp, files: [...estado.camp.files, f] };
+      // Como la app: la copia vigente ya tiene lo que escribió la cola; el estado recibe lo que aplica el registro y la salida.
+      if (aplicar) estado.ui = aplicar(estado.ui);
+      else if (!estado.camp.files.some((g) => g.id === f.id)) estado.camp = { ...estado.camp, files: [...estado.camp.files, f] };
+      if (!estado.ui.files.some((g) => g.id === f.id)) estado.ui = { ...estado.ui, files: [...estado.ui.files, f] };
     },
-    aplicar: () => {},
+    aplicar: (a) => { estado.ui = a(estado.ui); },
+    actualizarArchivo: (_id, fileId, cambio) => {
+      const en = (c: Campaign): Campaign => ({ ...c, files: c.files.map((g) => (g.id === fileId ? cambio(g) : g)) });
+      estado.camp = en(estado.camp);
+      estado.ui = en(estado.ui);
+    },
+    pedirDeclaracionS1: pedir,
     registro,
     avisar: (t) => avisos.push(t),
   };
@@ -482,7 +499,7 @@ describe('correr un solvente desde el panel (motor reemplazado)', () => {
     const { u, estado } = entorno([...base, etanol()]);
     const r = await correrSolventeDelPanel(u, { campaignId: 'c1', solutoId: 'f_etanol', temperaturaK: 303.15, solvente: { nombre: 'acetato', smiles: 'CC(=O)[O-]' }, signal: senal() });
     expect(r.estado).toBe('bloqueado');
-    expect(r.mensaje).toMatch(/^acetato: S1/);
+    expect(r.detalle).toMatch(/^S1: el solvente/);
     expect(estado.camp.files.some((f) => f.kind === 'solvation')).toBe(false);
     const p = leer(estado.camp.files.find((f) => f.kind === 'experiment')!).pasos[0];
     expect([p.estado, p.veredictos[0]?.regla]).toEqual(['bloqueado', 'S1']);
@@ -491,11 +508,11 @@ describe('correr un solvente desde el panel (motor reemplazado)', () => {
   test('«Ordenar» con menos de dos pasos solvation no corre ni graba; con dos y sin referencia, el paso queda bloqueado por S6', async () => {
     motor.falso = porSolvente;
     const { u, estado, abiertos } = entorno([...base, etanol()]);
-    expect(await ordenarDesdeElPanel(u, { campaignId: 'c1', solutoId: 'f_etanol' })).toMatch(/al menos dos pasos solvation.*hay 0/);
+    expect(await ordenarDesdeElPanel(u, { campaignId: 'c1', solutoId: 'f_etanol', temperaturaK: 303.15 })).toMatch(/^S4: .*al menos dos solventes.*hay 0/);
     for (const solvente of [{ nombre: 'methanol', smiles: 'CO' }, { nombre: 'ethanol', smiles: 'CCO' }]) {
       await correrSolventeDelPanel(u, { campaignId: 'c1', solutoId: 'f_etanol', temperaturaK: 303.15, solvente, signal: senal() });
     }
-    const texto = await ordenarDesdeElPanel(u, { campaignId: 'c1', solutoId: 'f_etanol' });
+    const texto = await ordenarDesdeElPanel(u, { campaignId: 'c1', solutoId: 'f_etanol', temperaturaK: 303.15 });
     expect(texto).toMatch(/^S6: no hay ningún resultado del caso de referencia calculado/);
     const pasos = leer(estado.camp.files.find((f) => f.kind === 'experiment')!).pasos;
     expect(pasos.map((p) => [p.herramienta, p.estado])).toEqual([['solvation', 'ok'], ['solvation', 'ok'], ['solvent_order', 'bloqueado']]);
@@ -510,12 +527,236 @@ describe('correr un solvente desde el panel (motor reemplazado)', () => {
     for (const solvente of [{ nombre: 'methanol', smiles: 'CO' }, { nombre: 'ethanol', smiles: 'CCO' }]) {
       await correrSolventeDelPanel(u, { campaignId: 'c1', solutoId: 'f_etanol', temperaturaK: 298.15, solvente, signal: senal() });
     }
-    const texto = await ordenarDesdeElPanel(u, { campaignId: 'c1', solutoId: 'f_etanol' });
+    const texto = await ordenarDesdeElPanel(u, { campaignId: 'c1', solutoId: 'f_etanol', temperaturaK: 298.15 });
     expect(texto).toMatch(/^Ordenamiento de 2 solventes/);
     expect(abiertos).toEqual(['etanol_ordenamiento.json']);
     const orden = estado.camp.files.find((f) => f.kind === 'solvent_order')!;
     expect(orden.origin.parentFileIds).toEqual(estado.camp.files.filter((f) => f.kind === 'solvation').map((f) => f.id));
     const p = leer(estado.camp.files.find((f) => f.kind === 'experiment')!).pasos[2];
     expect([p.herramienta, p.estado, p.salida?.sha256]).toEqual(['solvent_order', 'ok', orden.sha256]);
+  });
+});
+
+describe('cola: cada terminado guarda su propio motivo', () => {
+  test('dos bloqueados: cada uno con su detalle (correrUno puede devolver estado y detalle)', async () => {
+    const cola = crearColaDeSolvatacion({
+      correrUno: async (s) => (s.nombre === 'agua' ? { estado: 'bloqueado' as const, detalle: 'S1: motivo del agua' } : { estado: 'bloqueado' as const, detalle: 'S1: motivo del metanol' }),
+      alCambiar: () => {},
+    });
+    cola.encolar([S('agua', 'O'), S('metanol', 'CO')]);
+    await vi.waitFor(() => expect(cola.estado().terminados).toHaveLength(2));
+    expect(cola.estado().terminados.map((t) => [t.solvente, t.estado, t.detalle])).toEqual([
+      ['agua', 'bloqueado', 'S1: motivo del agua'],
+      ['metanol', 'bloqueado', 'S1: motivo del metanol'],
+    ]);
+  });
+});
+
+describe('S1 desde el panel: la ventana de declaración, como en las demás herramientas', () => {
+  const acetico = () => archivo('f_acetico', 'acetico.smi', 'smiles', 'CC(=O)O\tacetico\n');
+  const senal = () => new AbortController().signal;
+  /** Lo que haría el usuario en la ventana: declarar neutro cada grupo detectado. */
+  const declararNeutro = (p: PedidoDeclaracionIonizacion): ProtonationDeclaration => ({
+    ph: p.ph,
+    groupsDetected: p.grupos,
+    decisions: Object.fromEntries(p.grupos.map((g) => [g.type, 'neutro'])),
+    declared: true,
+    declaredAt: AHORA,
+  });
+
+  test('soluto ionizable sin declarar: se graba el intento bloqueado, se abre la ventana una vez, la declaración queda en el archivo y el solvente corre', async () => {
+    motor.falso = porSolvente;
+    const pedir = vi.fn(async (p: PedidoDeclaracionIonizacion) => declararNeutro(p));
+    const { u, estado } = entorno([...base, acetico()], pedir);
+    const r = await correrSolventeDelPanel(u, { campaignId: 'c1', solutoId: 'f_acetico', temperaturaK: 298.15, solvente: { nombre: 'methanol', smiles: 'CO' }, signal: senal() });
+    expect(r.estado).toBe('ok');
+    expect(pedir).toHaveBeenCalledTimes(1);
+    const pedido = pedir.mock.calls[0][0];
+    expect(pedido.fileName).toBe('acetico.smi');
+    expect(pedido.grupos.map((g) => g.type)).toContain('acido_carboxilico');
+    expect(pedido.motivo).toMatch(/^S1/);
+    // En el estado de la interfaz el soluto tiene las dos cosas: la nota del intento bloqueado y la declaración.
+    const soluto = estado.ui.files.find((f) => f.id === 'f_acetico')!;
+    expect(estado.camp.files.find((f) => f.id === 'f_acetico')!.declaracionIonizacion?.declared).toBe(true);
+    expect(soluto.declaracionIonizacion?.declared).toBe(true);
+    expect((soluto.lineageNotes ?? []).join('\n')).toMatch(/S1: ionización declarada/);
+    expect((soluto.lineageNotes ?? []).join('\n')).toMatch(/Intento bloqueado · solvation · S1/);
+    const pasos = leer(estado.camp.files.find((f) => f.kind === 'experiment')!).pasos;
+    expect(pasos.map((p) => p.estado)).toEqual(['bloqueado', 'ok']);
+    expect(pasos[1].ionizacion?.estado).toBe('declarada');
+    expect(estado.camp.files.filter((f) => f.kind === 'solvation')).toHaveLength(1);
+  });
+
+  test('si se cierra la ventana: el paso queda bloqueado con su motivo, sin salida', async () => {
+    motor.falso = porSolvente;
+    const pedir = vi.fn(async () => null);
+    const { u, estado } = entorno([...base, acetico()], pedir);
+    const r = await correrSolventeDelPanel(u, { campaignId: 'c1', solutoId: 'f_acetico', temperaturaK: 298.15, solvente: { nombre: 'methanol', smiles: 'CO' }, signal: senal() });
+    expect(r.estado).toBe('bloqueado');
+    expect(r.detalle).toMatch(/^S1/);
+    expect(pedir).toHaveBeenCalledTimes(1);
+    expect(leer(estado.camp.files.find((f) => f.kind === 'experiment')!).pasos.map((p) => p.estado)).toEqual(['bloqueado']);
+    expect(estado.camp.files.some((f) => f.kind === 'solvation')).toBe(false);
+  });
+
+  test('mientras la ventana está abierta la cola espera en ese solvente: no arranca ningún otro', async () => {
+    motor.falso = porSolvente;
+    const respuesta = diferida<ProtonationDeclaration | null>();
+    let pedidoVisto: PedidoDeclaracionIonizacion | null = null;
+    const { u } = entorno([...base, acetico()], (p) => {
+      pedidoVisto = p;
+      return respuesta.promesa;
+    });
+    const cola = crearColaDeSolvatacion({
+      correrUno: (solvente, signal) => correrSolventeDelPanel(u, { campaignId: 'c1', solutoId: 'f_acetico', temperaturaK: 298.15, solvente, signal }),
+      alCambiar: () => {},
+    });
+    cola.encolar([S('methanol', 'CO'), S('ethanol', 'CCO')]);
+    await vi.waitFor(() => expect(pedidoVisto).not.toBeNull());
+    await tic();
+    expect(cola.estado().enCurso?.solvente).toBe('methanol');
+    expect(cola.estado().pendientes).toEqual(['ethanol']);
+    respuesta.resolver(declararNeutro(pedidoVisto!));
+    await vi.waitFor(() => expect(cola.estado().terminados).toHaveLength(2));
+    expect(cola.estado().terminados.map((t) => [t.solvente, t.estado])).toEqual([['methanol', 'ok'], ['ethanol', 'ok']]);
+  });
+
+  test('un soluto dibujado con carga no abre la ventana: queda bloqueado por especie no neutra', async () => {
+    motor.falso = porSolvente;
+    const pedir = vi.fn(async () => null);
+    const acetato = archivo('f_acetato', 'acetato.smi', 'smiles', 'CC(=O)[O-]\tacetato\n');
+    const { u } = entorno([...base, acetato], pedir);
+    const r = await correrSolventeDelPanel(u, { campaignId: 'c1', solutoId: 'f_acetato', temperaturaK: 298.15, solvente: { nombre: 'methanol', smiles: 'CO' }, signal: senal() });
+    expect(r.estado).toBe('bloqueado');
+    expect(r.detalle).toMatch(/especies neutras/);
+    expect(pedir).not.toHaveBeenCalled();
+  });
+
+  test('una sola ventana por intento: si después de declarar vuelve a bloquear, no se abre otra', async () => {
+    motor.falso = porSolvente;
+    // Omitir dejando constancia no destraba nada en esta prueba: se devuelve una declaración que no decide los grupos.
+    const pedir = vi.fn(async (p: PedidoDeclaracionIonizacion): Promise<ProtonationDeclaration> => ({ ph: p.ph, groupsDetected: p.grupos, decisions: {}, declared: true, declaredAt: AHORA }));
+    const { u, estado } = entorno([...base, acetico()], pedir);
+    const r = await correrSolventeDelPanel(u, { campaignId: 'c1', solutoId: 'f_acetico', temperaturaK: 298.15, solvente: { nombre: 'methanol', smiles: 'CO' }, signal: senal() });
+    expect(r.estado).toBe('bloqueado');
+    expect(pedir).toHaveBeenCalledTimes(1);
+    expect(leer(estado.camp.files.find((f) => f.kind === 'experiment')!).pasos.map((p) => p.estado)).toEqual(['bloqueado', 'bloqueado']);
+  });
+
+  test('preguntarUnaVezPorTanda: si el usuario cerró la ventana una vez, en esa tanda no se vuelve a abrir', async () => {
+    const interna = vi.fn(async () => null);
+    const pedir = preguntarUnaVezPorTanda(interna);
+    const p = {} as PedidoDeclaracionIonizacion;
+    expect(await pedir(p, 'f', senal())).toBeNull();
+    expect(await pedir(p, 'f', senal())).toBeNull();
+    expect(interna).toHaveBeenCalledTimes(1);
+  });
+});
+
+/** Un paso solvation registrado escrito a mano, para la selección. */
+function pasoSolv(o: { estado?: PasoRegistrado['estado']; temperatura: number; solvente: string; smiles: string; motores?: Array<{ nombre: string; version: string }>; semilla?: number; soluto?: string }): PasoRegistrado {
+  return {
+    herramienta: 'solvation',
+    entrada: { tipo: 'muestra' },
+    parametros: { temperatura: o.temperatura, semilla: o.semilla ?? 42, max_iteraciones: 4000 },
+    solvente: { nombre: o.solvente, smiles: o.smiles, archivo: { nombre: `${o.solvente}.smi`, sha256: sha(o.solvente) } },
+    estado: o.estado ?? 'ok',
+    fecha: AHORA,
+    entradaArchivo: { nombre: 'acetona.smi', sha256: o.soluto ?? acetona().sha256 },
+    motores: o.motores ?? [{ ...OCL }, { ...OCC }],
+    criterios: { nombre: 'criterios.toml', sha256: sha('c') },
+    veredictos: [],
+  } as PasoRegistrado;
+}
+
+describe('qué pasos pasa «Ordenar» desde el panel', () => {
+  const vigente = {
+    motoresVigentes: [{ ...OCL }, { ...OCC }],
+    parametrosVigentes: { semilla: 42, max_iteraciones: 4000 },
+    configuracionVigente: { metodo: 'b3lyp', base: 'def2-svp', puntos_angulares: 590, radio_sonda: 0, volumen_liquido: 0 },
+    files: [] as WorkspaceFile[],
+  };
+  const muestra = { nombre: 'acetona.smi', sha256: acetona().sha256, tipo: 'smiles' as const };
+  const pasos = [
+    pasoSolv({ temperatura: 298.15, solvente: 'metanol', smiles: 'CO' }),
+    pasoSolv({ temperatura: 298.15, solvente: 'etanol', smiles: 'CCO' }),
+    pasoSolv({ temperatura: 310, solvente: 'metanol', smiles: 'CO' }),
+    pasoSolv({ temperatura: 310, solvente: 'agua', smiles: 'O' }),
+    pasoSolv({ temperatura: 298.15, solvente: 'agua', smiles: 'O', estado: 'cancelado' }),
+    pasoSolv({ temperatura: 298.15, solvente: 'acetona', smiles: 'CC(C)=O', motores: [{ ...OCL }, { nombre: OCC.nombre, version: '0.0.1' }] }),
+    pasoSolv({ temperatura: 298.15, solvente: 'tolueno', smiles: 'Cc1ccccc1', semilla: 7 }),
+  ];
+
+  test('a 298.15 K: los ok de esa temperatura con el motor instalado; los demás, nombrados con su motivo', () => {
+    const r = seleccionarParaOrdenar({ ...vigente, experimento: { muestra, pasos }, temperaturaK: 298.15 });
+    expect(r.numeros).toEqual([1, 2]);
+    expect(r.fuera.map((f) => f.paso)).toEqual([3, 4, 5, 6, 7]);
+    expect(r.fuera[0]).toMatchObject({ paso: 3, solvente: 'metanol' });
+    expect(r.fuera[0].motivo).toMatch(/otra temperatura: 310 K/);
+    expect(r.fuera[2].motivo).toMatch(/cancelado/);
+    expect(r.fuera[3].motivo).toMatch(new RegExp(`otro motor: ${OCC.nombre}@0\\.0\\.1.*instalado.*${OCC.version.replace(/\./g, '\\.')}`));
+    expect(r.fuera[4].motivo).toMatch(/semilla 7/);
+  });
+
+  test('a 310 K: cada temperatura se ordena por separado', () => {
+    expect(seleccionarParaOrdenar({ ...vigente, experimento: { muestra, pasos }, temperaturaK: 310 }).numeros).toEqual([3, 4]);
+  });
+
+  test('un paso de otro soluto queda afuera', () => {
+    const otro = [...pasos.slice(0, 2), pasoSolv({ temperatura: 298.15, solvente: 'agua', smiles: 'O', soluto: sha('otro') })];
+    const r = seleccionarParaOrdenar({ ...vigente, experimento: { muestra, pasos: otro }, temperaturaK: 298.15 });
+    expect(r.numeros).toEqual([1, 2]);
+    expect(r.fuera[0].motivo).toMatch(/otro soluto/);
+  });
+});
+
+describe('«Ordenar» desde el panel, con la selección', () => {
+  const etanol = () => archivo('f_etanol', 'etanol.smi', 'smiles', 'CCO\tetanol\n');
+  const senal = () => new AbortController().signal;
+  const correr = (u: EntornoDelPanel, nombre: string, smiles: string, temperaturaK: number) =>
+    correrSolventeDelPanel(u, { campaignId: 'c1', solutoId: 'f_etanol', temperaturaK, solvente: { nombre, smiles }, signal: senal() });
+
+  test('dos temperaturas en el mismo experimento: cada una se ordena, y el mensaje nombra los pasos que dejó afuera', async () => {
+    motor.falso = porSolvente;
+    referencia.actual = refDe();
+    const { u, estado } = entorno([...base, etanol()]);
+    await correr(u, 'methanol', 'CO', 298.15);
+    await correr(u, 'ethanol', 'CCO', 298.15);
+    await correr(u, 'methanol', 'CO', 310);
+    await correr(u, 'ethanol', 'CCO', 310);
+    const t1 = await ordenarDesdeElPanel(u, { campaignId: 'c1', solutoId: 'f_etanol', temperaturaK: 298.15 });
+    expect(t1).toMatch(/^Ordenamiento de 2 solventes/);
+    expect(t1).toMatch(/Quedaron afuera: paso 3 \(methanol\): otra temperatura: 310 K; paso 4 \(ethanol\): otra temperatura: 310 K/);
+    const t2 = await ordenarDesdeElPanel(u, { campaignId: 'c1', solutoId: 'f_etanol', temperaturaK: 310 });
+    expect(t2).toMatch(/^Ordenamiento de 2 solventes/);
+    const pasos = leer(estado.camp.files.find((f) => f.kind === 'experiment')!).pasos;
+    expect(pasos.slice(4).map((p) => [p.herramienta, p.estado, p.entrada])).toEqual([
+      ['solvent_order', 'ok', { tipo: 'pasos', numeros: [1, 2] }],
+      ['solvent_order', 'ok', { tipo: 'pasos', numeros: [3, 4] }],
+    ]);
+  });
+
+  test('el mismo solvente dos veces a la misma temperatura: entra el más reciente (repetido), dentro del ordenamiento', async () => {
+    motor.falso = porSolvente;
+    referencia.actual = refDe();
+    const { u, estado } = entorno([...base, etanol()]);
+    await correr(u, 'methanol', 'CO', 298.15);
+    await correr(u, 'ethanol', 'CCO', 298.15);
+    await correr(u, 'methanol', 'CO', 298.15);
+    await ordenarDesdeElPanel(u, { campaignId: 'c1', solutoId: 'f_etanol', temperaturaK: 298.15 });
+    const orden = estado.camp.files.find((f) => f.kind === 'solvent_order')!;
+    const o = leerArchivoOrdenamiento(bytesToText(orden.bytes), orden.name);
+    expect(o.repetidos.map((x) => [x.smiles, x.pasoUsado, x.pasosDescartados.map((d) => d.paso)])).toEqual([['CO', 3, [1]]]);
+  });
+
+  test('menos de dos pasos que califican: la negativa de S4 lo dice, nombra los que quedaron afuera y no graba nada', async () => {
+    motor.falso = porSolvente;
+    const { u, estado } = entorno([...base, etanol()]);
+    await correr(u, 'methanol', 'CO', 298.15);
+    await correr(u, 'ethanol', 'CCO', 310);
+    const t = await ordenarDesdeElPanel(u, { campaignId: 'c1', solutoId: 'f_etanol', temperaturaK: 298.15 });
+    expect(t).toMatch(/^S4: .*al menos dos solventes.*hay 1/);
+    expect(t).toMatch(/paso 2 \(ethanol\): otra temperatura: 310 K/);
+    expect(leer(estado.camp.files.find((f) => f.kind === 'experiment')!).pasos).toHaveLength(2);
   });
 });

@@ -228,7 +228,8 @@ export const HELP_TOPICS: HelpTopic[] = [
     id: 'harness',
     chapterId: 'herramientas',
     chapterTitle: '4. Herramientas de cálculo',
-    title: 'Criterios de la campaña y reglas del harness (S1, S2, S3, R1, S4–S9)',
+    // El título lista las reglas desde la misma lista que corre (src/lib/reglasActivas.ts).
+    title: `Criterios de la campaña y reglas del harness (${INTERLOCKS_ACTIVOS.map((r) => r.regla).join(', ')})`,
     keywords: ['criterios', 'toml', 'interlock', 'ionizacion', 'protonacion', 'ph', 'pka', 'carga', 'convergencia', 'bloqueo', 'harness'],
     summary:
       'Reglas embebidas en el programa que bloquean un cálculo si no se cumplen, y un archivo de criterios editable cuyo SHA-256 queda en cada resultado.',
