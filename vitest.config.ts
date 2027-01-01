@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
 import { playwright } from '@vitest/browser-playwright';
-import { referenciaAgregarPar, referenciaContexto, referenciaLeerAvance } from './tests/referencia/comandos';
+import { referenciaAgregarPar, referenciaContexto, referenciaLeerAvance } from './tests/referencia/comandos.ts';
 
 // Mismos encabezados que server.ts:13-17: los motores WebAssembly necesitan
 // aislamiento de origen cruzado (SharedArrayBuffer).
