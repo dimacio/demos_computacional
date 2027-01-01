@@ -28,7 +28,8 @@ const proyectosDeReferencia =
           test: {
             name: 'referencia',
             include: ['tests/referencia/generar.browser.test.ts'],
-            browser: { ...chromium(), commands: { referenciaLeerAvance, referenciaAgregarPar, referenciaContexto } },
+            // Sin capturas de fallo: un par que no termina no deja archivos (el motivo va en su línea).
+            browser: { ...chromium(), screenshotFailures: false, commands: { referenciaLeerAvance, referenciaAgregarPar, referenciaContexto } },
           },
         },
         {

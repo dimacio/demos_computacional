@@ -33,6 +33,9 @@
  * Un par bloqueado o con error NO se reemplaza por otro cálculo ni se reintenta:
  * su línea queda y la corrida lo saltea como hecho.
  */
+import { EngineError } from '../../src/engines/errors';
+import { parametrosEfectivos, parametrosUsados } from '../../src/engines/parametros';
+import { MOTORES_POR_HERRAMIENTA, PasoBloqueado, PasoCancelado } from '../../src/lib/experimentos/ejecutor';
 import { CONJUNTOS, smilesCanonico, type ConjuntoExperimental } from '../../src/lib/solvatacion/referencia';
 
 export const FORMATO_AVANCE = 'referencia-pares/1';
@@ -157,4 +160,84 @@ export function leerAvance(texto: string | null): LineaAvance[] {
     if (typeof o.commit !== 'string' || !/^[0-9a-f]{40}$/.test(o.commit)) throw new Error(`${ARCHIVO_AVANCE}, línea ${n}: commit «${String(o.commit)}» no es un hash de git.`);
     return o as unknown as LineaAvance;
   });
+}
+
+/** Lo que aporta un par que terminó bien (el resto de la línea lo pone `correrPar`). */
+export type ParteOk = Required<Pick<LineaAvance, 'rt_ln_gamma' | 'terminos' | 'anillos' | 'geometria' | 'salida' | 'motor_cosmors' | 'configuracion' | 'metodo' | 'conformeros'>> &
+  Pick<LineaAvance, 'motores' | 'parametros'>;
+
+const SIN_MENSAJE = 'sin mensaje';
+
+/** Nombre de un valor lanzado: `name` o el constructor de un Error; si no es Error, su tipo. */
+function nombreDe(e: unknown): string {
+  if (e instanceof Error) return (e.name || e.constructor?.name || 'Error').trim() || 'Error';
+  return e === null ? 'null' : typeof e;
+}
+
+/** Motivo completo de un valor lanzado; nunca vacío («Nombre: sin mensaje» si no trae texto). */
+export function motivoDe(e: unknown): string {
+  const texto = e instanceof Error ? e.message : e === undefined || e === null ? '' : String(e);
+  return texto.trim() === '' ? `${nombreDe(e)}: ${SIN_MENSAJE}` : texto;
+}
+
+/**
+ * Corre UN par y devuelve SIEMPRE su línea (que `leerAvance` acepta): `calcular`
+ * hace todo lo del par (campaña, solvente, archivos, paso, lectura de la salida)
+ * y cualquier cosa que lance, en cualquier punto, termina en una línea
+ * `bloqueado` (PasoBloqueado: veredicto y regla) o `error` (motivo completo; el
+ * tope de tiempo cancela por la señal). Una parte ok que el lector no aceptaría
+ * también queda `error`, con el motivo del lector. No reintenta nada.
+ */
+export async function correrPar(
+  par: ParPedido,
+  ctx: { commit: string; navegador: string },
+  calcular: (signal: AbortSignal) => Promise<ParteOk>,
+  topeS: number,
+): Promise<LineaAvance> {
+  const base = {
+    formato: FORMATO_AVANCE,
+    conjunto: par.conjunto,
+    solvente: par.solvente,
+    smiles_solvente: par.smiles_solvente,
+    smiles_canonico_solvente: smilesCanonico(par.smiles_solvente),
+    soluto: par.soluto.nombre,
+    smiles_canonico_soluto: smilesCanonico(par.soluto.smiles),
+    temperaturaK: par.temperaturaK,
+  } as const;
+  const esperados = () => ({
+    motores: MOTORES_POR_HERRAMIENTA.solvation.map((m) => ({ ...m })),
+    parametros: parametrosUsados('solvation', 'smiles', parametrosEfectivos({ temperatura: par.temperaturaK }, 'solvation')) as Record<string, number>,
+  });
+  const control = new AbortController();
+  const tope = setTimeout(() => control.abort(), topeS * 1000);
+  const t0 = Date.now();
+  const cierre = () => ({ segundos: Math.round((Date.now() - t0) / 100) / 10, fecha: new Date().toISOString(), commit: ctx.commit, navegador: ctx.navegador });
+  const fallo = (e: unknown): LineaAvance => {
+    const comun = { ...base, ...cierre() };
+    if (e instanceof PasoBloqueado) {
+      return { ...comun, estado: 'bloqueado', motivo: motivoDe(e.causa), regla: e.causa.regla, motores: e.registro.motores, parametros: e.registro.parametros as Record<string, number> };
+    }
+    if (e instanceof PasoCancelado) {
+      return {
+        ...comun, estado: 'error',
+        motivo: `Cancelado por el tope de tiempo de la corrida de referencia (${topeS} s): no dejó ningún número. ${motivoDe(e)}`,
+        error: { nombre: 'PasoCancelado' }, motores: e.registro.motores, parametros: e.registro.parametros as Record<string, number>,
+      };
+    }
+    return { ...comun, estado: 'error', motivo: motivoDe(e), error: { nombre: nombreDe(e), ...(e instanceof EngineError ? { motor: e.engine } : {}) }, ...esperados() };
+  };
+  try {
+    const parte = await calcular(control.signal);
+    const linea: LineaAvance = { ...base, estado: 'ok', ...parte, ...cierre() };
+    try {
+      leerAvance(JSON.stringify(linea) + '\n');
+    } catch (e) {
+      return fallo(new Error(`La línea del par terminado no pasa el lector del archivo de avance: ${motivoDe(e)}`));
+    }
+    return linea;
+  } catch (e) {
+    return fallo(e);
+  } finally {
+    clearTimeout(tope);
+  }
 }

@@ -33,17 +33,14 @@
  */
 import { beforeAll, expect, test } from 'vitest';
 import { commands } from 'vitest/browser';
-import { EngineError } from '../../src/engines/errors';
-import { parametrosEfectivos, parametrosUsados } from '../../src/engines/parametros';
 import { registerOclResources } from '../../src/engines/ocl3d';
 import { crearCampanaVacia } from '../../src/lib/campanaBase';
-import { ejecutarPaso, MOTORES_POR_HERRAMIENTA, PasoBloqueado, PasoCancelado } from '../../src/lib/experimentos/ejecutor';
+import { ejecutarPaso } from '../../src/lib/experimentos/ejecutor';
 import { auditFileContent, bytesToText, computeSha256, textToBytes } from '../../src/lib/provenance';
 import { destinoDelSolvente } from '../../src/lib/solvatacion/cola';
-import { smilesCanonico } from '../../src/lib/solvatacion/referencia';
 import { leerSalidaSolvatacion, type GeometriaRegistrada } from '../../src/lib/solvatacion/salida';
 import type { FileKind, FileOrigin, WorkspaceFile } from '../../src/types/workspace';
-import { clavePar, FORMATO_AVANCE, leerAvance, paresPedidos, todosLosPares, type LineaAvance, type ParPedido } from './avance';
+import { clavePar, correrPar, leerAvance, paresPedidos, todosLosPares, type LineaAvance, type ParPedido, type ParteOk } from './avance';
 
 declare module 'vitest/browser' {
   interface BrowserCommands {
@@ -96,17 +93,12 @@ async function archivo(nombre: string, kind: FileKind, texto: string, origin: Fi
 const huellaGeometria = async (g: GeometriaRegistrada) =>
   computeSha256(textToBytes(JSON.stringify({ numeros_atomicos: g.numeros_atomicos, xyz_angstrom: g.xyz_angstrom })));
 
-async function calcularPar(par: ParPedido): Promise<LineaAvance> {
-  const base = {
-    formato: FORMATO_AVANCE,
-    conjunto: par.conjunto,
-    solvente: par.solvente,
-    smiles_solvente: par.smiles_solvente,
-    smiles_canonico_solvente: smilesCanonico(par.smiles_solvente),
-    soluto: par.soluto.nombre,
-    smiles_canonico_soluto: smilesCanonico(par.soluto.smiles),
-    temperaturaK: par.temperaturaK,
-  } as const;
+/**
+ * Todo lo del par, en el orden del panel, DENTRO de lo que `correrPar` protege:
+ * si algo lanza en cualquier punto (campaña, solvente, archivos, paso, lectura de
+ * la salida), el par queda registrado con su causa.
+ */
+async function calcular(par: ParPedido, signal: AbortSignal): Promise<ParteOk> {
   const camp = await crearCampanaVacia(`Caso de referencia ${par.conjunto}`, 'generado por tests/referencia/generar.browser.test.ts');
   const soluto = await archivo(`${par.soluto.nombre}.smi`, 'smiles', `${par.soluto.smiles}\t${par.soluto.nombre}\n`, { type: 'uploaded', parentFileIds: [] });
   let files = [...camp.files, soluto];
@@ -117,70 +109,28 @@ async function calcularPar(par: ParPedido): Promise<LineaAvance> {
     type: 'generated', toolId: 'solvation', toolLabel: 'Lista de solventes de la app', parentFileIds: [],
   });
   files = [...files, solvente];
-
-  const control = new AbortController();
-  const tope = setTimeout(() => control.abort(), TOPE_PAR_S * 1000);
-  const t0 = performance.now();
-  const cierre = (estado: LineaAvance['estado']) => ({
-    segundos: Math.round((performance.now() - t0) / 100) / 10,
-    fecha: new Date().toISOString(),
-    commit: contexto.commit,
-    navegador: navigator.userAgent,
-    estado,
+  // La misma llamada que `correrUnaVez` (cola.ts) hace para un solvente del panel.
+  const paso = await ejecutarPaso('solvation', soluto, { tipo: 'muestra' }, {
+    files, solvente, nombreSolvente: par.solvente, parametros: { temperatura: par.temperaturaK }, signal,
   });
-  try {
-    // La misma llamada que `correrUnaVez` (cola.ts) hace para un solvente del panel.
-    const paso = await ejecutarPaso('solvation', soluto, { tipo: 'muestra' }, {
-      files, solvente, nombreSolvente: par.solvente, parametros: { temperatura: par.temperaturaK }, signal: control.signal,
-    });
-    const fin = cierre('ok');
-    const s = leerSalidaSolvatacion(bytesToText(paso.archivo.bytes), paso.archivo.nombre);
-    if (!paso.registro.salida) throw new Error('El paso terminó ok sin salida registrada.');
-    return {
-      ...base,
-      estado: 'ok',
-      rt_ln_gamma: s.rt_ln_gamma,
-      terminos: { ...s.terminos },
-      anillos: { soluto: s.soluto.anillos, solvente: s.solvente.anillos },
-      geometria: {
-        soluto: { atomos: s.soluto.geometria.numeros_atomicos.length, sha256: await huellaGeometria(s.soluto.geometria) },
-        solvente: { atomos: s.solvente.geometria.numeros_atomicos.length, sha256: await huellaGeometria(s.solvente.geometria) },
-      },
-      salida: { nombre: paso.archivo.nombre, sha256: paso.registro.salida.sha256 },
-      motor_cosmors: { ...s.motor },
-      configuracion: { ...s.configuracion },
-      metodo: s.metodo,
-      conformeros: s.confórmeros,
-      motores: paso.registro.motores.map((m) => ({ ...m })),
-      parametros: { ...paso.registro.parametros } as Record<string, number>,
-      segundos: fin.segundos, fecha: fin.fecha, commit: fin.commit, navegador: fin.navegador,
-    };
-  } catch (e) {
-    const fin = cierre(e instanceof PasoBloqueado ? 'bloqueado' : 'error');
-    const esperados = {
-      motores: MOTORES_POR_HERRAMIENTA.solvation.map((m) => ({ ...m })),
-      parametros: parametrosUsados('solvation', 'smiles', parametrosEfectivos({ temperatura: par.temperaturaK }, 'solvation')) as Record<string, number>,
-    };
-    const comun = { ...base, segundos: fin.segundos, fecha: fin.fecha, commit: fin.commit, navegador: fin.navegador };
-    if (e instanceof PasoBloqueado) {
-      return { ...comun, estado: 'bloqueado', motivo: e.causa.message, regla: e.causa.regla, motores: e.registro.motores, parametros: e.registro.parametros as Record<string, number> };
-    }
-    if (e instanceof PasoCancelado) {
-      return {
-        ...comun, estado: 'error',
-        motivo: `Cancelado por el tope de tiempo de la corrida de referencia (${TOPE_PAR_S} s): no dejó ningún número. ${e.message}`,
-        error: { nombre: 'PasoCancelado' }, motores: e.registro.motores, parametros: e.registro.parametros as Record<string, number>,
-      };
-    }
-    return {
-      ...comun, estado: 'error',
-      motivo: e instanceof Error ? e.message : String(e),
-      error: { nombre: e instanceof Error ? e.name : typeof e, ...(e instanceof EngineError ? { motor: e.engine } : {}) },
-      ...esperados,
-    };
-  } finally {
-    clearTimeout(tope);
-  }
+  const s = leerSalidaSolvatacion(bytesToText(paso.archivo.bytes), paso.archivo.nombre);
+  if (!paso.registro.salida) throw new Error('El paso terminó ok sin salida registrada.');
+  return {
+    rt_ln_gamma: s.rt_ln_gamma,
+    terminos: { ...s.terminos },
+    anillos: { soluto: s.soluto.anillos, solvente: s.solvente.anillos },
+    geometria: {
+      soluto: { atomos: s.soluto.geometria.numeros_atomicos.length, sha256: await huellaGeometria(s.soluto.geometria) },
+      solvente: { atomos: s.solvente.geometria.numeros_atomicos.length, sha256: await huellaGeometria(s.solvente.geometria) },
+    },
+    salida: { nombre: paso.archivo.nombre, sha256: paso.registro.salida.sha256 },
+    motor_cosmors: { ...s.motor },
+    configuracion: { ...s.configuracion },
+    metodo: s.metodo,
+    conformeros: s.confórmeros,
+    motores: paso.registro.motores.map((m) => ({ ...m })),
+    parametros: { ...paso.registro.parametros } as Record<string, number>,
+  };
 }
 
 for (const par of todosLosPares()) {
@@ -189,11 +139,9 @@ for (const par of todosLosPares()) {
     if (!pedidos.has(clave)) ctx.skip('fuera de REFERENCIA_SOLO');
     const previo = hechos.get(clave);
     if (previo) ctx.skip(`ya tiene línea (estado ${previo.estado}); no se recalcula`);
-    const linea = await calcularPar(par);
-    const texto = JSON.stringify(linea);
-    // Se valida con el mismo lector con que se retoma antes de escribirla: una línea que no se podría retomar no se escribe.
-    leerAvance(texto + '\n');
-    await commands.referenciaAgregarPar(texto);
+    // `correrPar` devuelve siempre una línea que `leerAvance` acepta (ok, bloqueado o error con su causa).
+    const linea = await correrPar(par, { commit: contexto.commit, navegador: navigator.userAgent }, (signal) => calcular(par, signal), TOPE_PAR_S);
+    await commands.referenciaAgregarPar(JSON.stringify(linea));
     hechos.set(clave, linea);
     expect(linea.estado, linea.motivo).toBe('ok');
   }, TIMEOUT_TEST_MS);
