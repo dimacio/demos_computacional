@@ -216,7 +216,7 @@ export interface SolvatacionGobernada {
 ### Task 5: Ordenamiento de solventes y reglas S4–S7
 
 **Files:**
-- Create: `src/lib/solvatacion/ordenamiento.ts`, `src/lib/solvatacion/estadistica.ts`, `src/data/referencia/resultado-calculado.json` (vacío de resultados en esta tarea: `{ "conjuntos": [] }`)
+- Create: `src/lib/solvatacion/ordenamiento.ts`, `src/lib/solvatacion/estadistica.ts`, `src/data/referencia-calculada/resultado-calculado.json` (vacío de resultados en esta tarea: `{ "conjuntos": [] }`)
 - Modify: `src/lib/experimentos/ejecutor.ts` (`solvent_order`), `src/lib/experimentos/cadena.ts`
 - Test: `tests/solvatacion-ordenamiento.test.ts`
 
@@ -310,7 +310,7 @@ export function crearColaDeSolvatacion(o: {
 
 **Files:**
 - Create: `tests/referencia/generar.browser.test.ts` (fuera de las suites normales: sólo corre con `REFERENCIA=1`), `scripts/referencia-resumen.mjs`, `docs/validacion/caso-de-referencia.md`
-- Modify: `vitest.config.ts` (proyecto o condición para esa corrida, con un comando del lado del servidor que agrega cada par terminado a un archivo, para poder retomar), `src/data/referencia/resultado-calculado.json`, `package.json` (script `referencia`)
+- Modify: `vitest.config.ts` (proyecto o condición para esa corrida, con un comando del lado del servidor que agrega cada par terminado a un archivo, para poder retomar), `src/data/referencia-calculada/resultado-calculado.json`, `package.json` (script `referencia`)
 - Test: `tests/solvatacion-referencia-calculada.test.ts`
 
 - [ ] **Step 1: Tests en rojo**
