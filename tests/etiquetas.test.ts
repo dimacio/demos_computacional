@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { beforeAll, describe, expect, test } from 'vitest';
 import { registerOclResources } from '../src/engines/ocl3d';
 import { crearCampanaVacia } from '../src/lib/campanaBase';
@@ -43,11 +43,23 @@ function aEscanear(): string[] {
   );
 }
 
+// Excepción acotada (decisión del dueño, 31-dic-2026, issue #18): en
+// `src/data/referencia/` el SMILES de paracetamol es el soluto de una tabla
+// experimental con cita, no una molécula de relleno. Sólo esa cadena y sólo ese
+// directorio. Lo que impide que la excepción sea un agujero es el test de
+// `tests/solvatacion-referencia.test.ts` que exige que cada archivo de ese
+// directorio pase `leerConjunto` (cita, DOI, tabla, temperatura, unidad, forma
+// sólida).
+const EXENTO_EN_REFERENCIA = 'CC(=O)Nc1ccc(O)cc1';
+const DIR_REFERENCIA = join('src', 'data', 'referencia') + sep;
+
 function hallazgos(): string[] {
   const hits: string[] = [];
   for (const f of aEscanear()) {
+    const enReferencia = relative(RAIZ, f).startsWith(DIR_REFERENCIA);
     readFileSync(f, 'utf8').split('\n').forEach((linea, i) => {
       for (const p of PROHIBIDAS) {
+        if (enReferencia && p === EXENTO_EN_REFERENCIA) continue;
         if (linea.includes(p)) hits.push(`${relative(RAIZ, f)}:${i + 1}  «${p}»`);
       }
     });

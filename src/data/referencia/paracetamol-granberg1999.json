@@ -1,0 +1,148 @@
+{
+  "id": "paracetamol-granberg1999",
+  "soluto": {
+    "nombre": "paracetamol",
+    "smiles": "CC(=O)Nc1ccc(O)cc1"
+  },
+  "magnitud": "g_por_kg_solvente",
+  "unidad": "g de paracetamol por kg de solvente",
+  "temperaturaK": 303.15,
+  "formaSolida": "no informada por la fuente",
+  "fuente": {
+    "cita": "Granberg, R. A.; Rasmuson, Å. C. Solubility of Paracetamol in Pure Solvents. J. Chem. Eng. Data 1999, 44, 1391-1395.",
+    "doi": "10.1021/je990124v",
+    "tabla": "Table 1. Solubility, CS, Given in g of Paracetamol/kg of Solvent, of Paracetamol in Different Solvents at 30 °C with the Corresponding Standard Deviation (s.d.) and the Number of Samples (n)"
+  },
+  "filas": [
+    {
+      "solvente": "water",
+      "smiles": "[H]O[H]",
+      "valor": 17.39
+    },
+    {
+      "solvente": "methanol",
+      "smiles": "CO",
+      "valor": 371.61
+    },
+    {
+      "solvente": "ethanol",
+      "smiles": "CCO",
+      "valor": 232.75
+    },
+    {
+      "solvente": "1,2-ethanediol",
+      "smiles": "OCCO",
+      "valor": 144.3
+    },
+    {
+      "solvente": "1-propanol",
+      "smiles": "CCCO",
+      "valor": 132.77
+    },
+    {
+      "solvente": "2-propanol",
+      "smiles": "CC(C)O",
+      "valor": 135.01
+    },
+    {
+      "solvente": "1-butanol",
+      "smiles": "CCCCO",
+      "valor": 93.64
+    },
+    {
+      "solvente": "1-pentanol",
+      "smiles": "CCCCCO",
+      "valor": 67.82
+    },
+    {
+      "solvente": "1-hexanol",
+      "smiles": "CCCCCCO",
+      "valor": 49.71
+    },
+    {
+      "solvente": "1-heptanol",
+      "smiles": "CCCCCCCO",
+      "valor": 37.43
+    },
+    {
+      "solvente": "1-octanol",
+      "smiles": "CCCCCCCCO",
+      "valor": 27.47
+    },
+    {
+      "solvente": "acetone",
+      "smiles": "CC(C)=O",
+      "valor": 111.65
+    },
+    {
+      "solvente": "2-butanone",
+      "smiles": "CCC(C)=O",
+      "valor": 69.99
+    },
+    {
+      "solvente": "4-methyl-2-pentanone",
+      "smiles": "CC(=O)CC(C)C",
+      "valor": 17.81
+    },
+    {
+      "solvente": "tetrahydrofuran",
+      "smiles": "C1CCOC1",
+      "valor": 155.37
+    },
+    {
+      "solvente": "1,4-dioxane",
+      "smiles": "C1COCCO1",
+      "valor": 17.08
+    },
+    {
+      "solvente": "ethyl acetate",
+      "smiles": "CCOC(C)=O",
+      "valor": 10.73
+    },
+    {
+      "solvente": "acetonitrile",
+      "smiles": "CC#N",
+      "valor": 32.83
+    },
+    {
+      "solvente": "diethylamine",
+      "smiles": "CCNCC",
+      "valor": 1316.9
+    },
+    {
+      "solvente": "N,N-dimethylformamide",
+      "smiles": "[H]C(=O)N(C)C",
+      "valor": 1012.02
+    },
+    {
+      "solvente": "dimethyl sulfoxide",
+      "smiles": "CS(C)=O",
+      "valor": 1132.56
+    },
+    {
+      "solvente": "acetic acid",
+      "smiles": "CC(=O)O",
+      "valor": 82.72
+    },
+    {
+      "solvente": "dichloromethane",
+      "smiles": "[H]C([H])(Cl)Cl",
+      "valor": 0.32
+    },
+    {
+      "solvente": "chloroform",
+      "smiles": "[H]C(Cl)(Cl)Cl",
+      "valor": 1.54
+    },
+    {
+      "solvente": "carbon tetrachloride",
+      "smiles": "ClC(Cl)(Cl)Cl",
+      "valor": 0.89
+    },
+    {
+      "solvente": "toluene",
+      "smiles": "Cc1ccccc1",
+      "valor": 0.34
+    }
+  ]
+}

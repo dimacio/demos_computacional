@@ -1,0 +1,137 @@
+{
+  "id": "antraceno-acree2013",
+  "soluto": {
+    "nombre": "anthracene",
+    "smiles": "c1ccc2cc3ccccc3cc2c1"
+  },
+  "magnitud": "fraccion_molar",
+  "unidad": "fracción molar del soluto (x1)",
+  "temperaturaK": 298.15,
+  "formaSolida": "no informada por la fuente",
+  "fuente": {
+    "cita": "Acree, W. E., Jr. IUPAC-NIST Solubility Data Series. 98. Solubility of Polycyclic Aromatic Hydrocarbons in Pure and Organic Solvent Mixtures—Revised and Updated. Part 3. Neat Organic Solvents. J. Phys. Chem. Ref. Data 2013, 42, 013105.",
+    "doi": "10.1063/1.4775402",
+    "tabla": "Sección 3 «Solubility of Anthracene in Organic Solvents», subsecciones 3.2 a 3.9: cuadros «Experimental Values» de cada sistema (1) anthracene + (2) solvente, columna x1 (mole fraction solubility of the solute) a T/K = 298.15"
+  },
+  "excluidos": [
+    {
+      "solvente": "2,2'-oxybispropane",
+      "motivo": "estructura no verificada contra una base de datos (ver docs/validacion/solventes-referencia.md)"
+    }
+  ],
+  "filas": [
+    {
+      "solvente": "1,2-dimethylbenzene",
+      "smiles": "Cc1ccccc1C",
+      "valor": 0.008458
+    },
+    {
+      "solvente": "1,2-ethanediol",
+      "smiles": "OCCO",
+      "valor": 7.15e-05
+    },
+    {
+      "solvente": "1,3-dimethylbenzene",
+      "smiles": "Cc1cccc(C)c1",
+      "valor": 0.007956
+    },
+    {
+      "solvente": "1-hexanol",
+      "smiles": "CCCCCCO",
+      "valor": 0.001483
+    },
+    {
+      "solvente": "1-pentanol",
+      "smiles": "CCCCCO",
+      "valor": 0.001097
+    },
+    {
+      "solvente": "2,2,2-trifluoroethanol",
+      "smiles": "OCC(F)(F)F",
+      "valor": 8.65e-05
+    },
+    {
+      "solvente": "2,2,4-trimethylpentane",
+      "smiles": "CC(C)CC(C)(C)C",
+      "valor": 0.001187,
+      "nota": "Única entrada de la fuente para este solvente: medida a 298.2 K, no a 298.15 K (Shayanfar et al., J. Chem. Eng. Data 56, 2290 (2011), ref. 34 de la fuente)."
+    },
+    {
+      "solvente": "2-ethoxyethanol",
+      "smiles": "CCOCCO",
+      "valor": 0.002921
+    },
+    {
+      "solvente": "2-methoxy-2-methylpropane",
+      "smiles": "COC(C)(C)C",
+      "valor": 0.00305
+    },
+    {
+      "solvente": "2-methyl-2-propanol",
+      "smiles": "CC(C)(C)O",
+      "valor": 0.00043
+    },
+    {
+      "solvente": "N,N-dimethylacetamide",
+      "smiles": "CC(=O)N(C)C",
+      "valor": 0.01267
+    },
+    {
+      "solvente": "N,N-dimethylformamide",
+      "smiles": "[H]C(=O)N(C)C",
+      "valor": 0.007839
+    },
+    {
+      "solvente": "chlorobenzene",
+      "smiles": "Clc1ccccc1",
+      "valor": 0.009962
+    },
+    {
+      "solvente": "decane",
+      "smiles": "CCCCCCCCCC",
+      "valor": 0.002345
+    },
+    {
+      "solvente": "dichloromethane",
+      "smiles": "[H]C([H])(Cl)Cl",
+      "valor": 0.009387,
+      "nota": "La fuente imprime x2 = 0.9061 junto a x1 = 0.009387; con x1 = 0.009387 la fracción molar de solvente sería 0.9906. Errata de la fuente; se usa x1 tal como se imprime."
+    },
+    {
+      "solvente": "ethanenitrile",
+      "smiles": "CC#N",
+      "valor": 0.00083
+    },
+    {
+      "solvente": "ethanol",
+      "smiles": "CCO",
+      "valor": 0.00046,
+      "nota": "La fuente trae dos entradas para etanol; se usa la de Roy et al. 1999 a T/K = 298.15 (x1 = 0.000460). La otra (Shayanfar et al. 2011) da x1 = 0.000505 a 298.2 K."
+    },
+    {
+      "solvente": "methanol",
+      "smiles": "CO",
+      "valor": 0.000243
+    },
+    {
+      "solvente": "methyl ethanoate",
+      "smiles": "COC(C)=O",
+      "valor": 0.003639
+    },
+    {
+      "solvente": "nonane",
+      "smiles": "CCCCCCCCC",
+      "valor": 0.002085
+    },
+    {
+      "solvente": "propyl ethanoate",
+      "smiles": "CCCOC(C)=O",
+      "valor": 0.00588
+    },
+    {
+      "solvente": "trichloromethane",
+      "smiles": "[H]C(Cl)(Cl)Cl",
+      "valor": 0.01084
+    }
+  ]
+}
