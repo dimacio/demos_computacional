@@ -334,7 +334,7 @@ export class Lector {
   veredicto(v: unknown, ruta: string): VeredictoInterlock {
     const o = this.tabla(v, ruta, ['regla', 'estado', 'motivo', 'evaluadoEn'], ['criteriosArchivo', 'criteriosSha256']);
     return {
-      regla: this.uno(o, 'regla', ruta, ['S1', 'S2', 'S3'] as const),
+      regla: this.uno(o, 'regla', ruta, ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7'] as const),
       estado: this.uno(o, 'estado', ruta, ['pasa', 'bloquea', 'omitida'] as const),
       motivo: this.cadena(o, 'motivo', ruta),
       criteriosArchivo: 'criteriosArchivo' in o ? this.cadena(o, 'criteriosArchivo', ruta) : null,

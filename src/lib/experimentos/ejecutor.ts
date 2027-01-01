@@ -18,7 +18,10 @@ import { InterlockError } from '../interlocks';
 import { bytesToText, computeSha256, textToBytes } from '../provenance';
 import { DEFINICION_RT_LN_GAMMA, GEOMETRIA_GENERADA_DESDE, NOTA_ANILLOS, serializarSalidaSolvatacion } from '../solvatacion/salida';
 import { smilesCanonico } from '../solvatacion/referencia';
-import type { ArchivoRef, EntradaPaso, IdHerramienta, PasoRegistrado, SolventeRegistrado } from './formato';
+import { CRITERIO_ORDENAMIENTO, serializarArchivoOrdenamiento } from '../solvatacion/archivoOrdenamiento';
+import { armarOrdenamiento, buscarSalidas } from '../solvatacion/ordenamiento';
+import { resultadosDeReferencia } from '../solvatacion/referenciaCalculada';
+import type { ArchivoRef, EntradaPaso, Experimento, IdHerramienta, PasoRegistrado, SolventeRegistrado } from './formato';
 
 // Corre UN paso (una herramienta sobre un archivo) por las funciones gobernadas
 // de `calculos.ts` y devuelve el archivo de salida más el registro del paso.
@@ -27,9 +30,9 @@ import type { ArchivoRef, EntradaPaso, IdHerramienta, PasoRegistrado, SolventeRe
 
 /**
  * Las herramientas que corren sobre un solo archivo (las que la interfaz lanza
- * hoy). `solvation` también corre, pero necesita además el archivo del solvente
- * (`ContextoPaso.solvente`); `solvent_order` existe en el formato pero todavía no
- * se ejecuta.
+ * hoy). `solvation` necesita además el archivo del solvente
+ * (`ContextoPaso.solvente`) y `solvent_order` el experimento cuyos pasos ordena
+ * (`ContextoPaso.experimento`).
  */
 export type HerramientaImplementada = Exclude<IdHerramienta, 'solvation' | 'solvent_order'>;
 
@@ -66,19 +69,6 @@ export function motivoTipoNoAdmitido(herramienta: IdHerramienta, tipo: string): 
   return base;
 }
 
-/** Si la herramienta corre (hoy todas menos `solvent_order`). */
-export function esImplementada(herramienta: IdHerramienta): boolean {
-  return herramienta !== 'solvent_order';
-}
-
-/**
- * Mensaje de rechazo de una herramienta que el formato conoce pero que todavía no corre.
- * Nunca se devuelve un resultado ni se omite el paso en silencio.
- */
-export function motivoNoImplementada(herramienta: IdHerramienta): string {
-  return `La herramienta «${herramienta}» todavía no está implementada (llega en la Tarea 5 del plan de solvatación): no corre, no deja ningún número y el paso no se registra como hecho.`;
-}
-
 export interface ResultadoPaso {
   archivo: { nombre: string; kind: FileKind; bytes: Uint8Array };
   /** El texto que se le muestra al usuario al terminar la herramienta. */
@@ -113,6 +103,8 @@ export interface ContextoPaso {
   solvente?: WorkspaceFile;
   /** Sólo `solvation`: el nombre del solvente (el de la receta); si falta, el título del .smi o el nombre del archivo. */
   nombreSolvente?: string;
+  /** Sólo `solvent_order`: el experimento (su muestra y sus pasos) cuyos pasos `solvation` se ordenan; la entrada es su muestra. */
+  experimento?: Pick<Experimento, 'muestra' | 'pasos'>;
   parametros?: Partial<ParametrosPaso>;
   signal?: AbortSignal;
   ahora?: string;
@@ -186,7 +178,7 @@ export async function ejecutarPaso(
   entradaPaso: EntradaPaso,
   ctx: ContextoPaso
 ): Promise<ResultadoPaso> {
-  if (!esImplementada(herramienta)) throw new Error(motivoNoImplementada(herramienta));
+  if (herramienta === 'solvent_order') return ejecutarOrdenamiento(entrada, entradaPaso, ctx);
   if (herramienta === 'solvation' && entrada.kind !== 'smiles') throw new Error(`${entrada.name}: ${motivoTipoNoAdmitido(herramienta, entrada.kind)}`);
   if (!(tiposAdmitidos(herramienta) as FileKind[]).includes(entrada.kind)) {
     throw new Error(
@@ -355,4 +347,96 @@ export async function ejecutarPaso(
   };
   if (ionizacion) registro.ionizacion = ionizacion;
   return { archivo: { nombre, kind, bytes }, resumen, veredictos, registro };
+}
+
+/**
+ * `solvent_order`: ordena pasos `solvation` del experimento por `rt_ln_gamma`
+ * (reglas S4–S7 en `solvatacion/ordenamiento.ts`). La entrada es la muestra del
+ * experimento y `entradaPaso` la lista de pasos; las salidas se buscan en
+ * `ctx.files` y se vuelven a leer con su lector estricto. No tiene motor ni
+ * parámetros; su salida no trae números propios (`valores` vacío): cita los de
+ * los pasos de origen. S4 o S6 → `PasoBloqueado` sin archivo.
+ */
+async function ejecutarOrdenamiento(entrada: WorkspaceFile, entradaPaso: EntradaPaso, ctx: ContextoPaso): Promise<ResultadoPaso> {
+  const herramienta = 'solvent_order';
+  if (entradaPaso.tipo !== 'pasos') {
+    throw new Error(`La herramienta «${herramienta}» toma como entrada una lista de pasos solvation del experimento (llegó una entrada de tipo ${entradaPaso.tipo}): no corre.`);
+  }
+  const exp = ctx.experimento;
+  if (!exp) throw new Error(`La herramienta «${herramienta}» necesita el experimento cuyos pasos ordena y no se lo pasaron: no corre.`);
+  if (entrada.name !== exp.muestra.nombre || entrada.sha256 !== exp.muestra.sha256) {
+    throw new Error(
+      `La herramienta «${herramienta}» corre sobre la muestra del experimento («${exp.muestra.nombre}», SHA-256 ${exp.muestra.sha256}) y llegó «${entrada.name}» (SHA-256 ${entrada.sha256}): no corre.`
+    );
+  }
+  const pedidos = Object.entries(ctx.parametros ?? {}).filter(([, v]) => v !== undefined).map(([k]) => k);
+  if (pedidos.length > 0) throw new Error(`La herramienta «${herramienta}» no usa parámetros y llegaron: ${pedidos.map((k) => `«${k}»`).join(', ')}. Sacalos.`);
+  const criterios = resolveCampaignCriteria(ctx.files);
+  if (criterios.fileName === null || criterios.sha256 === null) {
+    throw new Error(`La herramienta «${herramienta}» no puede correr: la campaña no tiene archivo de criterios (${DEFAULT_CRITERIA_FILENAME}) que gobierne el paso.`);
+  }
+  const fecha = ctx.ahora ?? new Date().toISOString();
+  const refCriterios: ArchivoRef = { nombre: criterios.fileName, sha256: criterios.sha256 };
+  const numeros = [...entradaPaso.numeros];
+  const comun = {
+    herramienta,
+    parametros: {},
+    fecha,
+    entradaArchivo: { nombre: entrada.name, sha256: entrada.sha256 },
+    motores: MOTORES_POR_HERRAMIENTA[herramienta],
+    criterios: refCriterios,
+  } as const;
+
+  const salidas = await buscarSalidas(exp.pasos, numeros, ctx.files);
+  let o: ReturnType<typeof armarOrdenamiento>;
+  try {
+    o = armarOrdenamiento({
+      experimento: exp,
+      pasos: numeros,
+      salidas,
+      referencia: resultadosDeReferencia(),
+      motoresVigentes: MOTORES_POR_HERRAMIENTA.solvation,
+      criterios,
+      ahora: fecha,
+    });
+  } catch (e) {
+    if (e instanceof InterlockError) throw new PasoBloqueado(e, { ...comun, entrada: { tipo: 'pasos', numeros: [...numeros] }, motores: [...comun.motores], estado: 'bloqueado', veredictos: [e.veredicto] });
+    throw e;
+  }
+  const nombre = conSufijo(`${sanitizeBaseName(entrada.name)}_ordenamiento`, ctx.sufijo, '.json');
+  const bytes = textToBytes(
+    serializarArchivoOrdenamiento({
+      ordenamiento: o.filas,
+      criterio: CRITERIO_ORDENAMIENTO,
+      unidad: 'kJ/mol',
+      definicion: DEFINICION_RT_LN_GAMMA,
+      soluto: o.soluto,
+      temperaturaK: o.temperaturaK,
+      configuracion: o.configuracion,
+      metodo: o.metodo,
+      motores: o.motores,
+      parametros: o.parametros,
+      conformeros: o.conformeros,
+      entradas: o.entradas,
+      sinResultado: o.sinResultado,
+      repetidos: o.repetidos,
+      validacion: o.validacion,
+      dominio: o.dominio,
+      harness: { criterios: { archivo: refCriterios.nombre, sha256: refCriterios.sha256 }, veredictos: o.veredictos },
+    })
+  );
+  const lista = o.filas.map((f) => `${f.puesto}. ${f.solvente} (${f.rt_ln_gamma})`).join(', ');
+  const resumen =
+    `Ordenamiento de ${o.filas.length} solventes para ${entrada.name} a ${o.temperaturaK} K, de menor a mayor rt_ln_gamma (kJ/mol): ${lista}` +
+    `${o.sinResultado.length ? `; sin resultado: ${o.sinResultado.map((s) => s.solvente).join(', ')}` : ''}` +
+    `${o.dominio.fueraDeDominio.length ? `; ${o.dominio.fueraDeDominio.length} aviso(s) de fuera del dominio validado` : ''}. Orden relativo entre solventes.`;
+  const registro: PasoRegistrado = {
+    ...comun,
+    entrada: { tipo: 'pasos', numeros: [...numeros] },
+    motores: [...comun.motores],
+    estado: 'ok',
+    veredictos: o.veredictos,
+    salida: { nombre, sha256: await computeSha256(bytes), valores: {} },
+  };
+  return { archivo: { nombre, kind: 'solvent_order', bytes }, resumen, veredictos: o.veredictos, registro };
 }

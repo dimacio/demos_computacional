@@ -5,10 +5,8 @@ import { smilesCanonico } from '../solvatacion/referencia';
 import {
   clavesUsadas,
   ejecutarPaso,
-  esImplementada,
   leerSolvente,
   MOTORES_POR_HERRAMIENTA,
-  motivoNoImplementada,
   motivoTipoNoAdmitido,
   PasoBloqueado,
   PasoCancelado,
@@ -98,7 +96,8 @@ export function motivoSolventeAusente(solvente: SolventeReceta | SolventeRegistr
  * silencioso sería una afirmación falsa sobre lo que se corrió). El tipo de la
  * entrada es el de la muestra o el de la salida del paso anterior que la provee.
  * El solvente de cada paso `solvation` tiene que estar en `files` o ser la
- * muestra (por SMILES canónico, `resolverSolvente`).
+ * muestra (por SMILES canónico, `resolverSolvente`). Un `solvent_order` toma una
+ * lista de al menos dos pasos `solvation` anteriores, sin repetir, y ningún parámetro.
  * `falla` arma el error del que llama (método o experimento) con número de paso.
  */
 export function verificarCadena(
@@ -110,10 +109,15 @@ export function verificarCadena(
   muestra?: WorkspaceFile
 ): void {
   pasos.forEach((p, i) => {
-    // Una herramienta que el formato conoce pero que todavía no corre rechaza la cadena entera antes de correr nada.
-    if (!esImplementada(p.herramienta)) throw falla(i + 1, motivoNoImplementada(p.herramienta));
-    // `pasos` (la lista de un ordenamiento) sólo existe en `solvent_order`, que no llega hasta acá.
-    if (p.entrada.tipo === 'pasos') throw falla(i + 1, `«${p.herramienta}» no admite una lista de pasos como entrada.`);
+    // `pasos` (la lista de un ordenamiento) sólo existe en `solvent_order`, y `solvent_order` sólo la admite a ella.
+    if (p.entrada.tipo === 'pasos') {
+      if (p.herramienta !== 'solvent_order') throw falla(i + 1, `«${p.herramienta}» no admite una lista de pasos como entrada.`);
+      verificarOrdenamiento(p, pasos.slice(0, i), (motivo) => falla(i + 1, motivo));
+      return;
+    }
+    if (p.herramienta === 'solvent_order') {
+      throw falla(i + 1, '«solvent_order» toma como entrada una lista de pasos solvation anteriores, no la muestra ni un solo paso.');
+    }
     const kind = p.entrada.tipo === 'muestra' ? tipoMuestra : KIND_DE_SALIDA[pasos[p.entrada.numero - 1].herramienta];
     if (!(tiposAdmitidos(p.herramienta) as string[]).includes(kind)) {
       if (p.entrada.tipo === 'muestra') throw muestraNoAdmitida(p.herramienta, kind);
@@ -158,6 +162,20 @@ export function verificarCadena(
   });
 }
 
+/** Un `solvent_order` de una cadena: al menos dos pasos anteriores, todos `solvation`, sin repetir, y ningún parámetro. */
+function verificarOrdenamiento(p: PasoMetodo, previos: PasoMetodo[], falla: (motivo: string) => Error): void {
+  if (p.entrada.tipo !== 'pasos') return;
+  const numeros = p.entrada.numeros;
+  if (numeros.length < 2) throw falla(`«solvent_order» ordena al menos dos pasos solvation (la lista tiene ${numeros.length}).`);
+  numeros.forEach((n, j) => {
+    if (!Number.isInteger(n) || n < 1 || n > previos.length) throw falla(`«solvent_order» sólo ordena pasos anteriores (llegó ${String(n)}; hay ${previos.length}).`);
+    if (numeros.indexOf(n) !== j) throw falla(`«solvent_order»: el paso ${n} está dos veces en la lista.`);
+    if (previos[n - 1].herramienta !== 'solvation') throw falla(`«solvent_order» sólo ordena pasos solvation (el paso ${n} es ${previos[n - 1].herramienta}).`);
+  });
+  const escritas = Object.entries(p.parametros).filter(([, v]) => v !== undefined).map(([k]) => k);
+  if (escritas.length > 0) throw falla(`«solvent_order» no usa parámetros (llegaron: ${escritas.join(', ')}); sacalos.`);
+}
+
 export interface OpcionesCadena {
   pasos: PasoMetodo[];
   muestra: WorkspaceFile;
@@ -183,8 +201,6 @@ export async function correrCadena(o: OpcionesCadena): Promise<{ files: Workspac
   for (const [i, original] of o.pasos.entries()) {
     // Detenida la cadena (bloqueo o cancelación), el resto se registra `no_corrido` aunque la señal esté abortada.
     if (detenidoEn === undefined) o.signal?.throwIfAborted();
-    // Defensa en profundidad: `verificarCadena` ya rechaza estas herramientas antes de correr; acá ni un paso se omite en silencio.
-    if (!esImplementada(original.herramienta)) throw new Error(`Paso ${i + 1}: ${motivoNoImplementada(original.herramienta)}`);
     // El solvente de un `solvation` se busca en la campaña de partida (verificarCadena ya comprobó que está).
     let solvente: { archivo: WorkspaceFile; registrado: SolventeRegistrado } | undefined;
     if (original.herramienta === 'solvation') {
@@ -214,8 +230,10 @@ export async function correrCadena(o: OpcionesCadena): Promise<{ files: Workspac
       continue;
     }
     // La entrada es la muestra o la salida NUEVA del paso N de esta cadena; si ese paso no dejó salida, éste no corre.
-    if (original.entrada.tipo === 'pasos') throw new Error(`Paso ${i + 1}: «${original.herramienta}» no admite una lista de pasos como entrada.`);
-    const entrada = original.entrada.tipo === 'muestra' ? o.muestra : salidas[original.entrada.numero - 1];
+    // Un ordenamiento corre sobre la muestra y ordena los pasos de ESTA cadena (sus salidas nuevas).
+    const ordena = original.entrada.tipo === 'pasos' ? original.entrada.numeros : null;
+    if (ordena && original.herramienta !== 'solvent_order') throw new Error(`Paso ${i + 1}: «${original.herramienta}» no admite una lista de pasos como entrada.`);
+    const entrada = original.entrada.tipo === 'paso' ? salidas[original.entrada.numero - 1] : o.muestra;
     if (!entrada) {
       pasos.push(noCorrido());
       salidas.push(undefined);
@@ -229,7 +247,11 @@ export async function correrCadena(o: OpcionesCadena): Promise<{ files: Workspac
         ahora: o.ahora,
         sufijo: o.sufijo,
         ...(solvente ? { solvente: solvente.archivo, nombreSolvente: solvente.registrado.nombre } : {}),
+        ...(ordena ? { experimento: { muestra: { nombre: o.muestra.name, sha256: o.muestra.sha256, tipo: o.muestra.kind as 'smiles' | 'mol3d' }, pasos } } : {}),
       });
+      const padres = ordena
+        ? ordena.map((n) => salidas[n - 1]?.id).filter((id): id is string => id !== undefined)
+        : [entrada.id, ...(solvente ? [solvente.archivo.id] : [])];
       const bytes = r.archivo.bytes;
       const salida: WorkspaceFile = {
         id: idNuevo('f'),
@@ -240,7 +262,7 @@ export async function correrCadena(o: OpcionesCadena): Promise<{ files: Workspac
         sha256: r.registro.salida!.sha256,
         createdAt: o.ahora,
         version: 1,
-        origin: { type: 'generated', toolId: original.herramienta, toolLabel: o.etiqueta(original.herramienta), parentFileIds: [entrada.id, ...(solvente ? [solvente.archivo.id] : [])] },
+        origin: { type: 'generated', toolId: original.herramienta, toolLabel: o.etiqueta(original.herramienta), parentFileIds: padres },
         audit: auditFileContent(r.archivo.nombre, r.archivo.kind, bytes),
         selectedForContext: true,
         lineageNotes: [o.notaDeLinaje(i, original)],

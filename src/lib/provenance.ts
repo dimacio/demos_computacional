@@ -3,6 +3,7 @@ import { AuditReport, FileKind, ProvenanceNumber, Verdict, WorkspaceFile } from 
 import { buildHelpPlainTextForRag } from '../data/helpManual';
 import { parseCriteriaToml } from './criteria';
 import { discrepanciasDelHarness, leerHarnessDeJson, leerHarnessDeMol } from './harnessContenido';
+import { leerArchivoOrdenamiento } from './solvatacion/archivoOrdenamiento';
 
 const textDecoder = new TextDecoder('utf-8', { fatal: false });
 const textEncoder = new TextEncoder();
@@ -237,6 +238,17 @@ export function auditFileContent(name: string, kind: FileKind, bytes: Uint8Array
         discrepancies.push(...d);
         return { verdict: 'rechaza', findings, discrepancies };
       }
+      // Un ordenamiento no se acepta sólo por traer un bloque del harness: se lee entero con su lector estricto.
+      if (kind === 'solvent_order') {
+        try {
+          const o = leerArchivoOrdenamiento(text, name);
+          findings.push(`Ordenamiento de ${o.ordenamiento.length} solventes a ${o.temperaturaK} K, de ${o.entradas.length} paso(s) solvation con su huella.`);
+        } catch (e) {
+          if (!(e instanceof ErrorDeFormato)) throw e;
+          discrepancies.push(e.message);
+          return { verdict: 'rechaza', findings, discrepancies };
+        }
+      }
     } else if (esSalidaDeHerramientaGobernada(kind, text)) {
       // Corrección I4: una salida de geometría o electrónica sin bloque de
       // harness no se acepta: no se sabe qué criterios ni qué ionización la
@@ -266,7 +278,7 @@ function esSalidaDeHerramientaGobernada(kind: FileKind, text: string): boolean {
   if (kind === 'mol3d') return /^> <METHOD>\s*$/m.test(text);
   if (kind === 'electronic') return /"method"\s*:/.test(text);
   if (kind === 'solvation') return /"rt_ln_gamma"\s*:/.test(text);
-  // Hasta que el ordenamiento se implemente, un archivo de este tipo sin bloque del harness no se acepta.
+  // Todo archivo de este tipo es la salida de la herramienta de ordenamiento: sin bloque del harness no se acepta.
   if (kind === 'solvent_order') return true;
   return false;
 }

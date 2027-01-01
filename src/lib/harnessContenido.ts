@@ -8,8 +8,13 @@ import type { ProtonationDeclaration } from '../types/workspace';
 // archivo de criterios, o la ionización se omitió, el archivo queda rechazado y
 // sus discrepancias viajan al modelo (S2).
 
-/** Interlocks activos hoy (diseño 2026-12-31). S4–S9 no existen en el código hasta que tengan su control. */
-export type ReglaActiva = 'S1' | 'S2' | 'S3' | 'R1';
+/**
+ * Reglas con un control en el código (diseño 2026-12-31). S4–S7 las aplica el
+ * ordenamiento de solventes (`solvent_order`) y quedan en su archivo como
+ * veredictos; S8 y S9 no emiten veredictos. La lista que ven el usuario y el
+ * modelo es `INTERLOCKS_ACTIVOS`.
+ */
+export type ReglaActiva = 'S1' | 'S2' | 'S3' | 'R1' | 'S4' | 'S5' | 'S6' | 'S7';
 
 export type EstadoVeredicto = 'pasa' | 'bloquea' | 'omitida';
 

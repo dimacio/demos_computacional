@@ -622,7 +622,7 @@ describe('parámetros de solvatación', () => {
   });
 });
 
-describe('solvent_order no se ejecuta todavía (solvation corre desde la Tarea 4: tests/solvatacion-paso.test.ts)', () => {
+describe('solvent_order corre desde la Tarea 5 (tests/solvatacion-ordenamiento.test.ts); acá, sus rechazos de entrada', () => {
   const smiles: WorkspaceFile = {
     id: 'f1',
     name: 'soluto.smi',
@@ -637,14 +637,14 @@ describe('solvent_order no se ejecuta todavía (solvation corre desde la Tarea 4
     selectedForContext: true,
   };
 
-  test.each(['solvent_order'] as const)('ejecutarPaso rechaza «%s» nombrándola, sin resultado', async (h) => {
+  test.each(['solvent_order'] as const)('ejecutarPaso rechaza «%s» sobre la muestra (sin lista de pasos) nombrándola, sin resultado', async (h) => {
     const e = await ejecutarPaso(h, smiles, { tipo: 'muestra' }, { files: [smiles], parametros: { temperatura: 303.15 } }).catch((x: unknown) => x);
     expect(e).toBeInstanceOf(Error);
     expect((e as Error).message).toContain(h);
-    expect((e as Error).message).toContain('todavía no está implementada');
+    expect((e as Error).message).toContain('lista de pasos solvation');
   });
 
-  test('una cadena con solvent_order se rechaza entera antes de correr nada, con el número de paso', () => {
+  test('una cadena con un solvent_order que ordena un paso que no es solvation se rechaza entera antes de correr nada, con el número de paso', () => {
     const pasos = [
       { herramienta: 'descriptors' as const, entrada: { tipo: 'muestra' as const }, parametros: {} },
       { herramienta: 'solvent_order' as const, entrada: { tipo: 'pasos' as const, numeros: [1, 1] }, parametros: {} },
@@ -661,7 +661,7 @@ describe('solvent_order no se ejecuta todavía (solvation corre desde la Tarea 4
         () => new Error('muestra no admitida')
       )
     ).toThrow(/solvent_order/);
-    expect(dicho).toMatch(/^2: .*solvent_order.*todavía no está implementada/);
+    expect(dicho).toMatch(/^2: .*solvent_order.*sólo ordena pasos solvation \(el paso 1 es descriptors\)/);
   });
 
   test('tipos admitidos y motores de las dos herramientas', () => {

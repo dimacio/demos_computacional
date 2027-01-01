@@ -202,8 +202,8 @@ describe('etanol en etanol a 303.15 K, cálculo real, contra la línea de comand
   test(
     'términos dentro de la tolerancia, rt_ln_gamma = residual + combinatorial, solvente y motores registrados, salida completa',
     async () => {
-      // El solvente se escribe «CCO» como el soluto: la geometría sale del SMILES tal cual está escrito
-      // (otro orden de átomos da otro confórmero), y la del comando es la de «CCO».
+      // La geometría de las dos moléculas sale de su SMILES canónico de OpenChemLib («CCO» para etanol,
+      // se escriba «CCO» u «OCC»), y la entrada del comando es el confórmero de ese mismo «CCO».
       const soluto = etanol();
       const solvente = archivo('f_sol_etanol', 'solvente-etanol.smi', 'smiles', 'CCO\tetanol\n');
       const r = await ejecutarPaso('solvation', soluto, { tipo: 'muestra' }, {

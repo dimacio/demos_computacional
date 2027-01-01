@@ -312,8 +312,9 @@ export async function calcularElectronica(
 /**
  * Anillos de una molécula: número ciclomático (enlaces − átomos + fragmentos),
  * igual al tamaño del conjunto mínimo de anillos, con los átomos y enlaces de
- * OpenChemLib (todos los de la molécula leída: un H explícito suma un átomo y un
- * enlace y se cancela). No se usa `getRingSet().getSize()`: en sistemas
+ * OpenChemLib. Al leer el SMILES, OpenChemLib convierte los H explícitos comunes
+ * («[H]») en implícitos, que no cuentan; un H que queda como átomo (p. ej. un
+ * isótopo, «[2H]») suma un átomo y un enlace, y se cancela. No se usa `getRingSet().getSize()`: en sistemas
  * puenteados cuenta anillos de más (norbornano 3, cubano 22; el mínimo es 2 y 5).
  */
 export function anillosDe(smiles: string): number {
