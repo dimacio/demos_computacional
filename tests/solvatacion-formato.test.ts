@@ -665,7 +665,7 @@ describe('solvent_order no se ejecuta todavía (solvation corre desde la Tarea 4
   });
 
   test('tipos admitidos y motores de las dos herramientas', () => {
-    expect(tiposAdmitidos('solvation')).toEqual(['smiles', 'mol3d']);
+    expect(tiposAdmitidos('solvation')).toEqual(['smiles']);
     expect(tiposAdmitidos('solvent_order')).toEqual([]);
     expect(tiposAdmitidos('minimize')).toEqual(['mol3d', 'smiles']);
     expect(MOTORES_POR_HERRAMIENTA.solvation).toEqual([MOTORES.openchemlib, MOTORES.occjs]);

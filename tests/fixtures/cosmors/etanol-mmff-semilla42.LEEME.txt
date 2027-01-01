@@ -1,0 +1,22 @@
+Cómo se generó etanol-mmff-semilla42.xyz
+
+Script: tests/fixtures/cosmors/generar-etanol-mmff.mts (código de la app: src/engines/ocl3d.ts
+y smilesCanonico de src/lib/solvatacion/referencia.ts). Comando, desde la raíz del repo:
+
+  npx tsx tests/fixtures/cosmors/generar-etanol-mmff.mts > tests/fixtures/cosmors/etanol-mmff-semilla42.xyz
+
+Qué hace: SMILES «CCO» → SMILES canónico de OpenChemLib («CCO») → un confórmero de
+OpenChemLib con semilla 42 → MMFF94 con tope de 4000 iteraciones (convergió) → coordenadas
+con todos sus dígitos (String de JS), en ångström.
+
+Historia:
+- Generado por primera vez en el commit e915735 (rama solvatacion; código de ocl3d igual
+  al de 6396e72), dos veces, con salida idéntica byte a byte.
+- Regenerado con el script en la corrección de la Tarea 4 (la geometría pasa a salir del
+  SMILES canónico): salida idéntica byte a byte a la anterior, porque el canónico de «CCO»
+  es «CCO». Por eso cli-etanol-mmff-semilla42-en-etanol-303.15K.txt no cambió.
+
+Qué NO es: un valor esperado independiente. Es una instantánea del propio código de
+confórmero/MMFF94 de la app; sirve para atar la corrida del paso con la del comando
+`occ cosmo-rs` (primera línea de cli-etanol-mmff-semilla42-en-etanol-303.15K.txt). Lo
+independiente son los ocho términos que imprime ese comando.

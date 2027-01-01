@@ -9,6 +9,7 @@ import {
   leerSolvente,
   MOTORES_POR_HERRAMIENTA,
   motivoNoImplementada,
+  motivoTipoNoAdmitido,
   PasoBloqueado,
   PasoCancelado,
   tiposAdmitidos,
@@ -52,30 +53,35 @@ const KIND_DE_SALIDA: Record<IdHerramienta, FileKind> = {
 };
 
 /**
- * El archivo del solvente de un paso `solvation` en la campaña: un archivo smiles
- * con el mismo SMILES canónico que el solvente (la identidad es el SMILES, nunca
- * el nombre del solvente). Si el paso es de un experimento (trae la huella del
- * archivo con el que corrió) y hay varios candidatos, gana el de la misma huella
- * y después el del mismo nombre de archivo. Sin candidatos: null. Varios sin
- * forma de elegir: error que los nombra.
+ * El archivo del solvente de un paso `solvation` en la campaña. Candidatos: los
+ * archivos smiles con el mismo SMILES canónico que el solvente (la identidad es el
+ * SMILES, nunca el nombre), SIN contar la muestra. Uno solo: ése. Dos o más: error
+ * que los nombra a todos. Ninguno: si la muestra misma tiene ese SMILES, el
+ * solvente es la muestra (autosolvatación, p. ej. etanol en etanol; la salida lo
+ * dice con `mismo_archivo`); si no, null.
  */
-export function resolverSolvente(solvente: SolventeReceta | SolventeRegistrado, files: WorkspaceFile[]): WorkspaceFile | null {
+export function resolverSolvente(
+  solvente: SolventeReceta | SolventeRegistrado,
+  files: WorkspaceFile[],
+  muestra?: WorkspaceFile
+): WorkspaceFile | null {
   const buscado = smilesCanonico(solvente.smiles);
-  const candidatos = files.filter((f) => {
+  const esDelSolvente = (f: WorkspaceFile) => {
     if (f.kind !== 'smiles') return false;
     try {
       return leerSolvente(f).canonico === buscado;
     } catch {
       return false;
     }
-  });
-  if (candidatos.length <= 1) return candidatos[0] ?? null;
-  const archivo = 'archivo' in solvente ? solvente.archivo : undefined;
-  const elegido = archivo && (candidatos.find((f) => f.sha256 === archivo.sha256) ?? candidatos.find((f) => f.name === archivo.nombre));
-  if (elegido) return elegido;
-  throw new Error(
-    `Hay ${candidatos.length} archivos smiles con el SMILES del solvente «${solvente.nombre}» (${buscado}): ${candidatos.map((f) => f.name).join(', ')}; dejá uno solo: la app no elige uno por su cuenta.`
-  );
+  };
+  const candidatos = files.filter((f) => f.id !== muestra?.id && esDelSolvente(f));
+  if (candidatos.length === 1) return candidatos[0];
+  if (candidatos.length > 1) {
+    throw new Error(
+      `Hay ${candidatos.length} archivos smiles con el SMILES del solvente «${solvente.nombre}» (${buscado}): ${candidatos.map((f) => f.name).join(', ')}; dejá uno solo: la app no elige uno por su cuenta.`
+    );
+  }
+  return muestra && esDelSolvente(muestra) ? muestra : null;
 }
 
 /** Mensaje de un solvente que no está en la campaña. */
@@ -91,8 +97,8 @@ export function motivoSolventeAusente(solvente: SolventeReceta | SolventeRegistr
  * el motor usa con esa entrada (ni uno de más ni uno de menos: un valor por defecto
  * silencioso sería una afirmación falsa sobre lo que se corrió). El tipo de la
  * entrada es el de la muestra o el de la salida del paso anterior que la provee.
- * El solvente de cada paso `solvation` tiene que estar en `files` (por SMILES
- * canónico, `resolverSolvente`).
+ * El solvente de cada paso `solvation` tiene que estar en `files` o ser la
+ * muestra (por SMILES canónico, `resolverSolvente`).
  * `falla` arma el error del que llama (método o experimento) con número de paso.
  */
 export function verificarCadena(
@@ -100,7 +106,8 @@ export function verificarCadena(
   tipoMuestra: FileKind,
   falla: (paso: number, motivo: string) => Error,
   muestraNoAdmitida: (herramienta: IdHerramienta, tipo: string) => Error,
-  files?: WorkspaceFile[]
+  files?: WorkspaceFile[],
+  muestra?: WorkspaceFile
 ): void {
   pasos.forEach((p, i) => {
     // Una herramienta que el formato conoce pero que todavía no corre rechaza la cadena entera antes de correr nada.
@@ -110,7 +117,12 @@ export function verificarCadena(
     const kind = p.entrada.tipo === 'muestra' ? tipoMuestra : KIND_DE_SALIDA[pasos[p.entrada.numero - 1].herramienta];
     if (!(tiposAdmitidos(p.herramienta) as string[]).includes(kind)) {
       if (p.entrada.tipo === 'muestra') throw muestraNoAdmitida(p.herramienta, kind);
-      throw falla(i + 1, `«${p.herramienta}» parte de la salida del paso ${p.entrada.numero} (${kind}) y sólo admite ${tiposAdmitidos(p.herramienta).join(', ')}.`);
+      throw falla(
+        i + 1,
+        `«${p.herramienta}» parte de la salida del paso ${p.entrada.numero} (${kind}) y sólo admite ${tiposAdmitidos(p.herramienta).join(', ')}.${
+          p.herramienta === 'solvation' ? ` ${motivoTipoNoAdmitido(p.herramienta, kind)}` : ''
+        }`
+      );
     }
     const usadas: string[] = clavesUsadas(p.herramienta, kind);
     const escritas = Object.entries(p.parametros).filter(([, v]) => v !== undefined).map(([k]) => k);
@@ -137,7 +149,7 @@ export function verificarCadena(
       if (!files) throw falla(i + 1, `no se pasaron los archivos de la campaña: no se puede buscar el solvente «${p.solvente.nombre}».`);
       let archivo: WorkspaceFile | null;
       try {
-        archivo = resolverSolvente(p.solvente, files);
+        archivo = resolverSolvente(p.solvente, files, muestra);
       } catch (e) {
         throw falla(i + 1, e instanceof Error ? e.message : String(e));
       }
@@ -176,7 +188,7 @@ export async function correrCadena(o: OpcionesCadena): Promise<{ files: Workspac
     // El solvente de un `solvation` se busca en la campaña de partida (verificarCadena ya comprobó que está).
     let solvente: { archivo: WorkspaceFile; registrado: SolventeRegistrado } | undefined;
     if (original.herramienta === 'solvation') {
-      const archivo = original.solvente ? resolverSolvente(original.solvente, o.files) : null;
+      const archivo = original.solvente ? resolverSolvente(original.solvente, o.files, o.muestra) : null;
       if (!original.solvente || !archivo) {
         throw new Error(`Paso ${i + 1}: ${original.solvente ? motivoSolventeAusente(original.solvente) : '«solvation» no dice cuál es el solvente.'}`);
       }

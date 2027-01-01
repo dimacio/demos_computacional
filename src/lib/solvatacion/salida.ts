@@ -14,6 +14,9 @@ import type { BloqueHarness } from '../harnessContenido';
 
 export const DEFINICION_RT_LN_GAMMA = 'rt_ln_gamma = residual + combinatorial (kJ/mol)';
 /** occjs recibe un solo número de anillos, el del soluto; el del solvente se cuenta y se registra. */
+/** De qué SMILES sale la geometría 3D de las dos moléculas. */
+export const GEOMETRIA_GENERADA_DESDE =
+  'SMILES canónico de OpenChemLib (smiles_canonico) de cada molécula: la misma molécula escrita de otra forma da la misma geometría';
 export const NOTA_ANILLOS = 'occjs recibe los anillos del soluto; los del solvente se cuentan con el mismo criterio y se registran, no entran al cálculo';
 
 export interface GeometriaRegistrada {
@@ -24,9 +27,9 @@ export interface GeometriaRegistrada {
 
 export interface MoleculaRegistrada {
   archivo: ArchivoRef;
-  /** SMILES tal como está en el archivo. */
+  /** SMILES leído del archivo .smi, tal como está escrito (no es de donde sale la geometría). */
   smiles: string;
-  /** SMILES canónico de OpenChemLib: la identidad de la molécula. */
+  /** SMILES canónico de OpenChemLib: la identidad de la molécula y de donde sale su geometría. */
   smiles_canonico: string;
   /** Conjunto mínimo de anillos de OpenChemLib. */
   anillos: number;
@@ -48,6 +51,9 @@ export interface SalidaSolvatacion {
   temperatura_k: number;
   soluto: MoleculaRegistrada;
   solvente: MoleculaRegistrada & { nombre: string };
+  /** Verdadero si soluto y solvente son el mismo archivo (autosolvatación, p. ej. etanol en etanol). */
+  mismo_archivo: boolean;
+  geometria_generada_desde: typeof GEOMETRIA_GENERADA_DESDE;
   anillos_al_motor: typeof NOTA_ANILLOS;
   /** Qué se hizo con los confórmeros, generado de los parámetros. */
   confórmeros: string;
@@ -69,6 +75,8 @@ export function serializarSalidaSolvatacion(s: SalidaSolvatacion): string {
     temperatura_k: s.temperatura_k,
     soluto: s.soluto,
     solvente: s.solvente,
+    mismo_archivo: s.mismo_archivo,
+    geometria_generada_desde: s.geometria_generada_desde,
     anillos_al_motor: s.anillos_al_motor,
     confórmeros: s.confórmeros,
     configuracion: s.configuracion,
@@ -111,7 +119,7 @@ export function leerSalidaSolvatacion(texto: string, nombre: string): SalidaSolv
   }
   const L = new Lector(nombre);
   const o = L.tabla(crudo, '', [
-    'rt_ln_gamma', 'unidad', 'definicion', 'temperatura_k', 'soluto', 'solvente', 'anillos_al_motor', 'confórmeros',
+    'rt_ln_gamma', 'unidad', 'definicion', 'temperatura_k', 'soluto', 'solvente', 'mismo_archivo', 'geometria_generada_desde', 'anillos_al_motor', 'confórmeros',
     'configuracion', 'metodo', 'motor', 'terminos', 'harness',
   ]);
   const fijo = <T extends string>(k: string, valor: T): T => {
@@ -161,6 +169,8 @@ export function leerSalidaSolvatacion(texto: string, nombre: string): SalidaSolv
   if (temperatura <= 0) L.falla('temperatura_k', 'un número mayor que cero (kelvin)');
   const soluto = molecula(o.soluto, 'soluto', false);
   const solvente = molecula(o.solvente, 'solvente', true) as MoleculaRegistrada & { nombre: string };
+  const mismoArchivo = L.booleano(o, 'mismo_archivo', '');
+  const geometriaDesde = fijo('geometria_generada_desde', GEOMETRIA_GENERADA_DESDE);
   const anillosAlMotor = fijo('anillos_al_motor', NOTA_ANILLOS);
   const conformeros = L.cadena(o, 'confórmeros', '');
 
@@ -215,6 +225,8 @@ export function leerSalidaSolvatacion(texto: string, nombre: string): SalidaSolv
     temperatura_k: temperatura,
     soluto,
     solvente,
+    mismo_archivo: mismoArchivo,
+    geometria_generada_desde: geometriaDesde,
     anillos_al_motor: anillosAlMotor,
     confórmeros: conformeros,
     configuracion,

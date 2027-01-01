@@ -25,7 +25,12 @@ import { leerCli, leerXyz } from './fixtures/cosmors/leer';
 //   tests/fixtures/cosmors/cli-etanol-mmff-semilla42-en-etanol-303.15K.txt con
 //   el comando en su primera línea. La geometría de entrada de ese comando,
 //   tests/fixtures/cosmors/etanol-mmff-semilla42.xyz, es el confórmero de
-//   OpenChemLib (semilla 42) + MMFF94 (tope 4000) de «CCO» con todos sus dígitos.
+//   OpenChemLib (semilla 42) + MMFF94 (tope 4000) de «CCO» con todos sus dígitos
+//   (cómo se generó: etanol-mmff-semilla42.LEEME.txt). Comparar la geometría del
+//   paso con ese .xyz NO es un valor esperado independiente: es una instantánea
+//   del mismo código de confórmero/MMFF94 de la app, y sólo sirve para atar las
+//   dos corridas (la del paso y la del comando). Lo independiente son los ocho
+//   términos que imprime la línea de comandos.
 // - Términos de la lógica del paso: el fixture `TERMINOS` escrito a mano abajo;
 //   el motor se reemplaza (vi.mock) para no correr cálculos cuánticos largos.
 // - Hashes: node:crypto. Versiones: node_modules/<paquete>/package.json.
@@ -107,6 +112,63 @@ const solMetanol = () => archivo('f_sol_metanol', 'metanol.smi', 'smiles', 'CO\t
 const PARAM = { temperatura: 298.15, semilla: 42, max_iteraciones: 4000 };
 const conTerminos = (t: TerminosCosmoRs) => async () => ({ ...t });
 
+describe('la geometría sale del SMILES canónico: dos escrituras de la misma molécula dan lo mismo', () => {
+  test('solvente «OCC» y «CCO», soluto «OCC» y «CCO»: la misma entrada al motor', async () => {
+    motor.falso = conTerminos(TERMINOS);
+    const entradas: EntradaCosmoRs[] = [];
+    for (const [sol, solv] of [['CCO', 'CCO'], ['OCC', 'OCC'], ['CCO', 'OCC'], ['OCC', 'CCO']]) {
+      motor.llamadas = [];
+      const soluto = archivo('f_s', 'soluto.smi', 'smiles', `${sol}\tetanol\n`);
+      const solvente = archivo('f_v', 'solvente.smi', 'smiles', `${solv}\tetanol\n`);
+      const r = await ejecutarPaso('solvation', soluto, { tipo: 'muestra' }, { files: [...base, soluto, solvente], solvente, parametros: PARAM, ahora: AHORA });
+      const s = leerSalidaSolvatacion(bytesToText(r.archivo.bytes), r.archivo.nombre);
+      expect(s.soluto.smiles).toBe(sol);
+      expect(s.solvente.smiles).toBe(solv);
+      expect(s.soluto.smiles_canonico).toBe('CCO');
+      entradas.push(motor.llamadas[0]);
+    }
+    const numeros = (e: EntradaCosmoRs) => ({ s: [e.soluto.atomicNumbers, e.soluto.xyz], v: [e.solvente.atomicNumbers, e.solvente.xyz], t: e.temperaturaK, a: e.anillosSoluto });
+    for (const e of entradas.slice(1)) expect(numeros(e)).toEqual(numeros(entradas[0]));
+  });
+});
+
+describe('solvation admite sólo muestras smiles', () => {
+  test('una muestra mol3d se rechaza antes de correr, diciendo que el protocolo genera su geometría del SMILES', async () => {
+    motor.falso = conTerminos(TERMINOS);
+    const mol = archivo('f_mol', 'etanol.mol', 'mol3d', 'etanol\n\n\n  0  0  0  0  0  0  0  0  0  0999 V2000\nM  END\n');
+    const solvente = solMetanol();
+    const e = await ejecutarPaso('solvation', mol, { tipo: 'muestra' }, { files: [...base, mol, solvente], solvente, parametros: PARAM, ahora: AHORA }).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(Error);
+    expect((e as Error).message).toMatch(/genera su propia geometría/);
+    expect((e as Error).message).toMatch(/no usa una geometría 3D/);
+    expect(motor.llamadas).toHaveLength(0);
+  });
+
+  test('un método con solvation aplicado a una muestra mol3d: rechazado antes de correr, con el mismo motivo', async () => {
+    const met = archivo('f_met3', 's.metodo.toml', 'method', `formato = 1
+creado = "2026-12-31T12:00:00.000Z"
+tipoMuestra = ["smiles", "mol3d"]
+
+[[pasos]]
+herramienta = "solvation"
+[pasos.entrada]
+tipo = "muestra"
+[pasos.parametros]
+temperatura = 298.15
+semilla = 42
+max_iteraciones = 4000
+[pasos.solvente]
+nombre = "metanol"
+smiles = "CO"
+`);
+    const mol = archivo('f_mol', 'etanol.mol', 'mol3d', 'x\n');
+    const e = await aplicarMetodo(met, mol, { files: [...base, mol, solMetanol(), met], experimentosEscritos: [] }, { ahora: AHORA }).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(Error);
+    expect((e as Error).message).toMatch(/genera su propia geometría/);
+    expect(ejecutarPasoMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('anillosDe: conjunto mínimo de anillos de OpenChemLib', () => {
   test('paracetamol 1 (un benceno), antraceno 3 (tres anillos fusionados), etanol 0 (acíclico)', () => {
     expect(anillosDe('CC(=O)Nc1ccc(O)cc1')).toBe(1);
@@ -161,10 +223,13 @@ describe('etanol en etanol a 303.15 K, cálculo real, contra la línea de comand
       expect(s.soluto).toMatchObject({ smiles: 'CCO', archivo: { nombre: 'etanol.smi', sha256: soluto.sha256 } });
       expect(s.motor).toEqual({ nombre: occ.name, version: occ.version });
       expect(s.harness.motores).toEqual([{ nombre: ocl.name, version: ocl.version }, { nombre: occ.name, version: occ.version }]);
-      // La geometría que usó el paso es la de la entrada del comando (mismos números, sin tolerancia).
+      // Instantánea, no valor independiente: la geometría del paso es la de la entrada del comando
+      // (mismos números, sin tolerancia); ata las dos corridas.
       const xyz = leerXyz(readFileSync(join(FIX, 'cosmors', 'etanol-mmff-semilla42.xyz'), 'utf8'));
       expect(s.soluto.geometria).toEqual({ numeros_atomicos: xyz.atomicNumbers, xyz_angstrom: xyz.xyz });
       expect(s.solvente.geometria).toEqual({ numeros_atomicos: xyz.atomicNumbers, xyz_angstrom: xyz.xyz });
+      expect(s.mismo_archivo).toBe(false);
+      expect(s.geometria_generada_desde).toMatch(/SMILES canónico/);
     },
     TIMEOUT_REAL_MS
   );
@@ -196,6 +261,30 @@ describe('lógica del paso con el motor reemplazado por términos escritos a man
     const solvente = archivo('f_nm', 'nitrometano.smi', 'smiles', 'C[N+](=O)[O-]\tnitrometano\n');
     const r = await ejecutarPaso('solvation', soluto, { tipo: 'muestra' }, { files: [...base, soluto, solvente], solvente, parametros: PARAM, ahora: AHORA });
     expect(r.registro.estado).toBe('ok');
+  });
+
+  test('términos que no son números finitos: falla nombrando el motor, sin registro ni número', async () => {
+    motor.falso = conTerminos({ ...TERMINOS, residual: Number.NaN });
+    const soluto = etanol();
+    const solvente = solMetanol();
+    const e = await ejecutarPaso('solvation', soluto, { tipo: 'muestra' }, { files: [...base, soluto, solvente], solvente, parametros: PARAM, ahora: AHORA }).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(EngineError);
+    expect((e as Error).message).toMatch(/\[cosmors\].*residual/);
+    expect(e).not.toHaveProperty('registro');
+  });
+
+  test('MMFF94 sin convergencia (tope de 1 iteración): S3 bloquea nombrando MMFF94, nada llega al motor', async () => {
+    motor.falso = conTerminos(TERMINOS);
+    const soluto = etanol();
+    const solvente = solMetanol();
+    const e = await ejecutarPaso('solvation', soluto, { tipo: 'muestra' }, {
+      files: [...base, soluto, solvente], solvente, parametros: { ...PARAM, max_iteraciones: 1 }, ahora: AHORA,
+    }).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(PasoBloqueado);
+    expect((e as PasoBloqueado).causa.veredicto).toMatchObject({ regla: 'S3', estado: 'bloquea' });
+    expect((e as Error).message).toMatch(/MMFF94/);
+    expect((e as PasoBloqueado).registro.salida).toBeUndefined();
+    expect(motor.llamadas).toHaveLength(0);
   });
 
   test('occjs con un número de anillos distinto del pedido: error, sin número', async () => {
@@ -489,6 +578,20 @@ smiles = "CCO"
     expect(leida.solvente.smiles_canonico).toBe('CCO');
   });
 
+  test('un error del motor dentro de un método: rechaza, no devuelve campaña ni registra nada como ok', async () => {
+    motor.falso = async () => {
+      throw new EngineError('cosmors', 'No se pudo cargar occjs (openCOSMO-RS en WebAssembly): sin memoria');
+    };
+    const files = [...base, muestra(), solMetanol(), solEtanol(), metodo()];
+    const camp: Camp = { files, experimentosEscritos: [] };
+    const e = await aplicarMetodo(metodo(), muestra(), camp, { ahora: AHORA }).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(EngineError);
+    expect((e as Error).message).toMatch(/\[cosmors\]/);
+    expect(camp.files).toBe(files);
+    expect(camp.files).toHaveLength(files.length);
+    expect(camp.experimentosEscritos).toEqual([]);
+  });
+
   test('cancelar el primer solvation de un método: cancelado, el segundo no corrido con su solvente, sin números', async () => {
     const ac = new AbortController();
     motor.falso = (_e, o) =>
@@ -507,5 +610,90 @@ smiles = "CCO"
     expect(exp.pasos.every((p) => p.salida === undefined)).toBe(true);
     expect(r.campana.files.some((f) => f.kind === 'solvation')).toBe(false);
     expect(motor.llamadas).toHaveLength(1);
+  });
+});
+
+describe('el mismo archivo como soluto y solvente', () => {
+  const METODO_ETANOL = `formato = 1
+creado = "2026-12-31T12:00:00.000Z"
+tipoMuestra = ["smiles"]
+
+[[pasos]]
+herramienta = "solvation"
+[pasos.entrada]
+tipo = "muestra"
+[pasos.parametros]
+temperatura = 298.15
+semilla = 42
+max_iteraciones = 4000
+[pasos.solvente]
+nombre = "etanol"
+smiles = "CCO"
+`;
+  const met = () => archivo('f_met_et', 'etanol-en-etanol.metodo.toml', 'method', METODO_ETANOL);
+  const leer = (f: WorkspaceFile): Experimento => leerExperimento(bytesToText(f.bytes), f.name);
+
+  test('sin otro archivo de etanol: la muestra es el solvente, y la salida y el registro lo dicen', async () => {
+    motor.falso = conTerminos(TERMINOS);
+    const m = etanol();
+    const r = await aplicarMetodo(met(), m, { files: [...base, m, met()], experimentosEscritos: [] }, { ahora: AHORA });
+    const paso = leer(r.experimento).pasos[0];
+    expect(paso.estado).toBe('ok');
+    // En el experimento se ve porque las dos huellas coinciden.
+    expect(paso.solvente?.archivo).toEqual(paso.entradaArchivo);
+    expect(paso.solvente?.archivo).toEqual({ nombre: 'etanol.smi', sha256: m.sha256 });
+    const salida = r.campana.files.find((f) => f.kind === 'solvation')!;
+    expect(leerSalidaSolvatacion(bytesToText(salida.bytes), salida.name).mismo_archivo).toBe(true);
+  });
+
+  test('con un archivo de etanol aparte: ése es el solvente, no la muestra', async () => {
+    motor.falso = conTerminos(TERMINOS);
+    const m = etanol();
+    const r = await aplicarMetodo(met(), m, { files: [...base, m, solEtanol(), met()], experimentosEscritos: [] }, { ahora: AHORA });
+    const paso = leer(r.experimento).pasos[0];
+    expect(paso.solvente?.archivo).toEqual({ nombre: 'solvente-etanol.smi', sha256: solEtanol().sha256 });
+    const salida = r.campana.files.find((f) => f.kind === 'solvation')!;
+    expect(leerSalidaSolvatacion(bytesToText(salida.bytes), salida.name).mismo_archivo).toBe(false);
+  });
+
+  test('dos archivos de etanol aparte de la muestra: error que nombra los dos, nada corre', async () => {
+    const m = etanol();
+    const otro = archivo('f_et3', 'etanol-3.smi', 'smiles', 'CCO\tetanol\n');
+    const e = await aplicarMetodo(met(), m, { files: [...base, m, solEtanol(), otro, met()], experimentosEscritos: [] }, { ahora: AHORA }).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(MetodoInvalido);
+    expect((e as Error).message).toMatch(/solvente-etanol\.smi/);
+    expect((e as Error).message).toMatch(/etanol-3\.smi/);
+    expect((e as Error).message).toMatch(/dejá uno solo/);
+    // La lista son los dos archivos aparte; la muestra (etanol.smi) no cuenta como candidata.
+    expect((e as Error).message).toContain('Hay 2 archivos smiles');
+    expect((e as Error).message).toContain(': solvente-etanol.smi, etanol-3.smi;');
+    expect(ejecutarPasoMock).not.toHaveBeenCalled();
+  });
+
+  test('ningún archivo de etanol y la muestra es otra molécula: error de solvente ausente', async () => {
+    const m = archivo('f_acetona', 'acetona.smi', 'smiles', 'CC(C)=O\tacetona\n');
+    const e = await aplicarMetodo(met(), m, { files: [...base, m, met()], experimentosEscritos: [] }, { ahora: AHORA }).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(MetodoInvalido);
+    expect((e as Error).message).toMatch(/no hay en la campaña un archivo smiles.*«etanol»/);
+    expect(ejecutarPasoMock).not.toHaveBeenCalled();
+  });
+
+  test('ejecutarPaso con el mismo archivo: mismo_archivo verdadero', async () => {
+    motor.falso = conTerminos(TERMINOS);
+    const m = etanol();
+    const r = await ejecutarPaso('solvation', m, { tipo: 'muestra' }, { files: [...base, m], solvente: m, parametros: PARAM, ahora: AHORA });
+    expect(leerSalidaSolvatacion(bytesToText(r.archivo.bytes), r.archivo.nombre).mismo_archivo).toBe(true);
+    expect(r.registro.solvente?.archivo).toEqual(r.registro.entradaArchivo);
+  });
+
+  test('el lector exige mismo_archivo booleano', async () => {
+    motor.falso = conTerminos(TERMINOS);
+    const m = etanol();
+    const r = await ejecutarPaso('solvation', m, { tipo: 'muestra' }, { files: [...base, m], solvente: m, parametros: PARAM, ahora: AHORA });
+    const o = JSON.parse(bytesToText(r.archivo.bytes));
+    o.mismo_archivo = 'si';
+    expect(() => leerSalidaSolvatacion(JSON.stringify(o), 'x.json')).toThrow(/mismo_archivo/);
+    delete o.mismo_archivo;
+    expect(() => leerSalidaSolvatacion(JSON.stringify(o), 'x.json')).toThrow(/mismo_archivo/);
   });
 });

@@ -5,7 +5,7 @@ import { resolveCampaignCriteria } from '../criteria';
 import { InterlockError, veredicto } from '../interlocks';
 import { auditFileContent, bytesToText, computeSha256, textToBytes } from '../provenance';
 import { correrCadena, grabarExperimentoCerrado, idNuevo, motivoSolventeAusente, numeroLibre, resolverSolvente, verificarCadena } from './cadena';
-import { clavesUsadas, MOTORES_POR_HERRAMIENTA, tiposAdmitidos } from './ejecutor';
+import { clavesUsadas, MOTORES_POR_HERRAMIENTA, motivoTipoNoAdmitido, tiposAdmitidos } from './ejecutor';
 import {
   FORMATO_VIGENTE,
   leerExperimento,
@@ -131,7 +131,7 @@ export function diferenciasR1(exp: Experimento, archivoExp: WorkspaceFile, campa
 
   exp.pasos.forEach((p, i) => {
     if (p.herramienta !== 'solvation' || !p.solvente) return;
-    const vigente = resolverSolvente(p.solvente, campana.files);
+    const vigente = resolverSolvente(p.solvente, campana.files, muestra);
     if (!vigente) throw new SolventeAusente(i + 1, p.solvente);
     if (vigente.sha256 !== p.solvente.archivo.sha256) {
       difs.push({
@@ -233,8 +233,9 @@ export async function repetirExperimento(
     exp.pasos,
     muestra.kind,
     (paso, motivo) => new ExperimentoInvalido(archivoExp.name, paso, motivo),
-    (herramienta, tipo) => new ExperimentoInvalido(archivoExp.name, exp.pasos.findIndex((p) => p.herramienta === herramienta && p.entrada.tipo === 'muestra') + 1, `la herramienta «${herramienta}» no admite una muestra de tipo «${tipo}».`),
-    campana.files
+    (herramienta, tipo) => new ExperimentoInvalido(archivoExp.name, exp.pasos.findIndex((p) => p.herramienta === herramienta && p.entrada.tipo === 'muestra') + 1, motivoTipoNoAdmitido(herramienta, tipo)),
+    campana.files,
+    muestra
   );
 
   const shaOriginal = await computeSha256(archivoExp.bytes);
@@ -454,8 +455,9 @@ function verificarMetodo(metodo: Metodo, nombreMetodo: string, muestra: Workspac
     metodo.pasos,
     muestra.kind,
     (paso, motivo) => new MetodoInvalido(nombreMetodo, paso, motivo),
-    (herramienta, tipo) => new MuestraNoAdmitida(herramienta, tipo, `la herramienta «${herramienta}» no admite una muestra de tipo «${tipo}».`),
-    files
+    (herramienta, tipo) => new MuestraNoAdmitida(herramienta, tipo, motivoTipoNoAdmitido(herramienta, tipo)),
+    files,
+    muestra
   );
 }
 

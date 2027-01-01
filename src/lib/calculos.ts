@@ -1,5 +1,6 @@
 import { Molecule } from 'openchemlib';
 import { CONFIGURACION_COSMORS, cosmoRs, type TerminosCosmoRs } from '../engines/cosmors';
+import { smilesCanonico } from './solvatacion/referencia';
 import { EngineError } from '../engines/errors';
 import { generateConformer, minimizeMmff94, registerOclResources, type Geometry3D } from '../engines/ocl3d';
 import { parametrosEfectivos, parametrosUsados, type ParametrosPaso } from '../engines/parametros';
@@ -320,9 +321,10 @@ export interface SolvatacionGobernada {
   /** residual + combinatorial (kJ/mol). */
   rt_ln_gamma: number;
   temperaturaK: number;
-  soluto: { smiles: string; anillos: number; geometria: Geometry3D };
+  /** `smiles` tal como llegó; la geometría y los anillos salen de `canonico`. */
+  soluto: { smiles: string; canonico: string; anillos: number; geometria: Geometry3D };
   /** Los anillos del solvente se cuentan y se registran; occjs recibe sólo los del soluto. */
-  solvente: { nombre: string; smiles: string; anillos: number; geometria: Geometry3D };
+  solvente: { nombre: string; smiles: string; canonico: string; anillos: number; geometria: Geometry3D };
   configuracion: typeof CONFIGURACION_COSMORS;
   /** Qué se hizo con los confórmeros, armado de los parámetros. */
   confórmeros: string;
@@ -384,7 +386,8 @@ function geometriaMmff(
  * gobernada. Antes de calcular: soluto y solvente neutros y de un solo
  * fragmento (S1 bloquea), y el soluto además pasa por S1 como siempre. Cada
  * molécula: un confórmero de OpenChemLib + MMFF94 con la semilla y el tope de los
- * parámetros. Los anillos del soluto (OpenChemLib, conjunto mínimo) se pasan
+ * parámetros, generado desde su SMILES CANÓNICO (`smilesCanonico`): dos escrituras
+ * de la misma molécula dan la misma geometría y los mismos números. Los anillos del soluto (OpenChemLib, conjunto mínimo) se pasan
  * explícitos al motor. Sin convergencia (MMFF94 o un SCF de openCOSMO-RS) → S3,
  * sin número; un cálculo cancelado sale como el `EngineError` con `cancelado`
  * del motor; cualquier otro error del motor sale tal cual, nombrándolo. La
@@ -408,11 +411,13 @@ export async function calcularSolvatacion(
   exigirCarga(0, registro, criterios, ctx.ahora);
 
   await registerOclResources();
-  const gSoluto = geometriaMmff('soluto', soluto.smiles, efectivos, criterios, ctx.ahora);
-  const gSolvente = geometriaMmff('solvente', solvente.smiles, efectivos, criterios, ctx.ahora);
+  const canonicoSoluto = smilesCanonico(soluto.smiles);
+  const canonicoSolvente = smilesCanonico(solvente.smiles);
+  const gSoluto = geometriaMmff('soluto', canonicoSoluto, efectivos, criterios, ctx.ahora);
+  const gSolvente = geometriaMmff('solvente', canonicoSolvente, efectivos, criterios, ctx.ahora);
   exigirCarga(gSoluto.formalCharge, registro, criterios, ctx.ahora);
-  const anillos = anillosDe(soluto.smiles);
-  const anillosSolvente = anillosDe(solvente.smiles);
+  const anillos = anillosDe(canonicoSoluto);
+  const anillosSolvente = anillosDe(canonicoSolvente);
 
   let terminos: TerminosCosmoRs;
   try {
@@ -432,8 +437,8 @@ export async function calcularSolvatacion(
     terminos: { ...terminos },
     rt_ln_gamma: terminos.residual + terminos.combinatorial,
     temperaturaK,
-    soluto: { smiles: soluto.smiles, anillos, geometria: gSoluto },
-    solvente: { nombre: solvente.nombre, smiles: solvente.smiles, anillos: anillosSolvente, geometria: gSolvente },
+    soluto: { smiles: soluto.smiles, canonico: canonicoSoluto, anillos, geometria: gSoluto },
+    solvente: { nombre: solvente.nombre, smiles: solvente.smiles, canonico: canonicoSolvente, anillos: anillosSolvente, geometria: gSolvente },
     configuracion: CONFIGURACION_COSMORS,
     confórmeros: textoConformeros(efectivos),
     harness: bloque(criterios, registro, [v1, v3], motores, parametros),

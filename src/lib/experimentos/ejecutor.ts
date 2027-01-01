@@ -16,7 +16,7 @@ import { DEFAULT_CRITERIA_FILENAME, resolveCampaignCriteria } from '../criteria'
 import type { RegistroIonizacion, VeredictoInterlock } from '../harnessContenido';
 import { InterlockError } from '../interlocks';
 import { bytesToText, computeSha256, textToBytes } from '../provenance';
-import { DEFINICION_RT_LN_GAMMA, NOTA_ANILLOS, serializarSalidaSolvatacion } from '../solvatacion/salida';
+import { DEFINICION_RT_LN_GAMMA, GEOMETRIA_GENERADA_DESDE, NOTA_ANILLOS, serializarSalidaSolvatacion } from '../solvatacion/salida';
 import { smilesCanonico } from '../solvatacion/referencia';
 import type { ArchivoRef, EntradaPaso, IdHerramienta, PasoRegistrado, SolventeRegistrado } from './formato';
 
@@ -42,8 +42,9 @@ export const TIPOS_ADMITIDOS: Record<HerramientaImplementada, Array<'smiles' | '
 };
 
 const TIPOS_ADMITIDOS_NUEVAS: Record<Exclude<IdHerramienta, HerramientaImplementada>, Array<'smiles' | 'mol3d'>> = {
-  // El soluto; el solvente es siempre un archivo smiles (`ContextoPaso.solvente`).
-  solvation: ['smiles', 'mol3d'],
+  // Sólo smiles: el protocolo validado genera su propia geometría del SMILES (ver `motivoTipoNoAdmitido`).
+  // El solvente también es siempre un archivo smiles (`ContextoPaso.solvente`).
+  solvation: ['smiles'],
   // Su entrada son pasos anteriores, nunca un archivo de estructura.
   solvent_order: [],
 };
@@ -51,6 +52,18 @@ const TIPOS_ADMITIDOS_NUEVAS: Record<Exclude<IdHerramienta, HerramientaImplement
 /** Tipos de archivo de estructura que admite cualquier herramienta del formato, también las que todavía no corren. */
 export function tiposAdmitidos(herramienta: IdHerramienta): Array<'smiles' | 'mol3d'> {
   return herramienta === 'solvation' || herramienta === 'solvent_order' ? TIPOS_ADMITIDOS_NUEVAS[herramienta] : TIPOS_ADMITIDOS[herramienta];
+}
+
+/**
+ * Por qué una herramienta no admite un tipo de archivo. Para `solvation` con un
+ * .mol lo dice: la geometría 3D que dio el usuario no se descarta en silencio.
+ */
+export function motivoTipoNoAdmitido(herramienta: IdHerramienta, tipo: string): string {
+  const base = `la herramienta «${herramienta}» no admite una muestra de tipo «${tipo}».`;
+  if (herramienta === 'solvation' && tipo !== 'smiles') {
+    return `${base} En esta versión el protocolo validado de solvatación genera su propia geometría desde el SMILES (un confórmero MMFF94) y no usa una geometría 3D que se le dé: usá el archivo .smi de la molécula.`;
+  }
+  return base;
 }
 
 /** Si la herramienta corre (hoy todas menos `solvent_order`). */
@@ -174,6 +187,7 @@ export async function ejecutarPaso(
   ctx: ContextoPaso
 ): Promise<ResultadoPaso> {
   if (!esImplementada(herramienta)) throw new Error(motivoNoImplementada(herramienta));
+  if (herramienta === 'solvation' && entrada.kind !== 'smiles') throw new Error(`${entrada.name}: ${motivoTipoNoAdmitido(herramienta, entrada.kind)}`);
   if (!(tiposAdmitidos(herramienta) as FileKind[]).includes(entrada.kind)) {
     throw new Error(
       `La herramienta «${herramienta}» no admite archivos de tipo «${entrada.kind}» (${entrada.name}); admite: ${tiposAdmitidos(herramienta).join(', ')}.`
@@ -267,7 +281,7 @@ export async function ejecutarPaso(
         soluto: {
           archivo: entradaArchivo,
           smiles: smilesSoluto,
-          smiles_canonico: smilesCanonico(smilesSoluto),
+          smiles_canonico: r.soluto.canonico,
           anillos: r.soluto.anillos,
           geometria: geometria(r.soluto.geometria),
         },
@@ -275,10 +289,12 @@ export async function ejecutarPaso(
           nombre: sv.registrado.nombre,
           archivo: sv.registrado.archivo,
           smiles: sv.smiles,
-          smiles_canonico: sv.registrado.smiles,
+          smiles_canonico: r.solvente.canonico,
           anillos: r.solvente.anillos,
           geometria: geometria(r.solvente.geometria),
         },
+        mismo_archivo: ctx.solvente!.id === entrada.id,
+        geometria_generada_desde: GEOMETRIA_GENERADA_DESDE,
         anillos_al_motor: NOTA_ANILLOS,
         confórmeros: r.confórmeros,
         configuracion: { ...r.configuracion },
